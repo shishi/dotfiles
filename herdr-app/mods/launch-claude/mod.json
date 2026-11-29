@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "overlay": {
+    "kind": "popup",
+    "props": {
+      "name": "Claude Code",
+      "fish": ["fish", "-lic", "claude"],
+      "nushell": ["nu", "-e", "claude"]
+    }
+  }
+}

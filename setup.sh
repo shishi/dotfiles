@@ -138,7 +138,7 @@ if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
     echo "setup.sh: systemd user manager not reloaded; the Herdr Core drop-in applies after the next login"
 fi
 
-# Herdr app keeps its own state in the same folder, so link only the keymap.
+# Herdr app keeps its own state in the same folder, so link individual files.
 # Each OS starts from the app's own defaults (Cmd-based on macOS); the Ctrl+;
 # chords for navigating panes, tabs, spaces and agents are the same on every OS.
 # Package managers may move the app home with HERDR_APP_HOME (Scoop does).
@@ -156,6 +156,13 @@ else
   herdr_app_home="$XDG_CONFIG_HOME/herdr-app"
 fi
 mkdir -p "$herdr_app_home"
+if [ "$herdr_config_os" = windows ]; then
+  for mod in launch-codex launch-claude; do
+    mkdir -p "$herdr_app_home/mods/$mod"
+    ln -sfn "$DOTDIR/herdr-app/mods/launch-agent.js" "$herdr_app_home/mods/$mod/main.js"
+    ln -sfn "$DOTDIR/herdr-app/mods/$mod/mod.json" "$herdr_app_home/mods/$mod/mod.json"
+  done
+fi
 ln -sfn "$herdr_app_keys" "$herdr_app_home/keys.json"
 
 # Herdr's terminal takes Ctrl+J before macSKK sees it, so the skk-kana mod

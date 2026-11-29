@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "overlay": {
+    "kind": "popup",
+    "props": {
+      "name": "Codex",
+      "fish": ["fish", "-lic", "codex"],
+      "nushell": [
+        "nu", "-e",
+        "if (which codex | any {|entry| $entry.type != 'external'}) { codex } else { ^codex --no-daemon }"
+      ]
+    }
+  }
+}
