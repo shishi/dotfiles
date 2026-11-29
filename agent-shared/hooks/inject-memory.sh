@@ -165,6 +165,7 @@ emit_file() { # $1=repo 相対パス
   git -C "$MEMORY_DIR" show "${snapshot}:$1" 2>/dev/null
 }
 probe_file() { # $1=repo 相対パス; 0=存在、1=正常な不存在、2=Git異常
+  [ -n "$1" ] || return 1
   if tree_entry=$(git -C "$MEMORY_DIR" ls-tree --name-only "$snapshot" -- "$1" 2>/dev/null); then
     [ -n "$tree_entry" ]
     return
@@ -203,10 +204,49 @@ normalize_remote() {
   printf '%s' "$url"
 }
 
+remote_identity() {
+  local remote="$1" protocol host path authority
+  case "$remote" in
+    ssh://*|git+ssh://*|https://*|http://*|git://*)
+      protocol=${remote%%://*}
+      authority=${remote#*://}
+      [[ "$authority" == */* ]] || return 1
+      path=${authority#*/}
+      host=${authority%%/*}
+      host=${host##*@}
+      case "$protocol:$host" in
+        ssh:*:22|git+ssh:*:22|https:*:443|http:*:80|git:*:9418) host=${host%:*} ;;
+      esac
+      ;;
+    *)
+      [[ "$remote" == *://* || "$remote" =~ ^[A-Za-z]:[/\\] ]] && return 1
+      [[ "$remote" =~ ^([^/:@]+@)?([^/:]+):([^\\].*)$ ]] || return 1
+      host=${BASH_REMATCH[2]}
+      path=${BASH_REMATCH[3]}
+      ;;
+  esac
+  path=${path#/}
+  path=${path%/}
+  path=${path%.git}
+  [ -n "$host" ] && [ -n "$path" ] || return 1
+  printf '%s/%s' "$(printf '%s' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]')" "$path"
+}
+
 slug=""
+project_identity=""
 origin=$(git -C "$cwd" remote get-url origin 2>/dev/null | tr -d '\r' || true)
 if [ -n "$origin" ]; then
   slug=$(slugify "$(normalize_remote "$origin")")
+  project_identity=$(remote_identity "$origin" || true)
+  [ -z "$project_identity" ] || slug=$(slugify "$project_identity")
+fi
+if [ -z "$project_identity" ]; then
+  configured_id=$(git -C "$cwd" config --local --get agentMemory.projectId 2>/dev/null | tr -d '\r' || true)
+  if [[ "$configured_id" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+    project_identity="local:$configured_id"
+  else
+    project_identity="directory:$cwd"
+  fi
 fi
 
 if [ -z "$slug" ]; then
@@ -224,6 +264,47 @@ fi
 [ -n "$slug" ] || slug=$(slugify "$cwd")
 
 project_path="projects/${slug}.md"
+
+select_project_path() {
+  local hash known_path repository status
+  known_path=""
+  if [[ "$project_identity" != directory:* ]]; then
+    hash=$(printf '%s' "$project_identity" | git -C "$MEMORY_DIR" hash-object --stdin) || return 1
+    known_path="projects/repo-${hash%$'\r'}.md"
+  fi
+  probe_file "$known_path"
+  status=$?
+  if [ "$status" = 2 ]; then
+    return 1
+  fi
+  if [ "$status" = 1 ]; then
+    probe_file "$project_path"
+    status=$?
+    if [ "$status" = 2 ]; then
+      return 1
+    fi
+    if [ "$status" = 0 ]; then
+      local legacy
+      legacy=$(emit_file "$project_path") || return 1
+      repository=$(printf '%s\n' "$legacy" | awk 'NR == 1 && $0 != "---" {exit} NR > 1 && $0 == "---" {exit} /^repository: / {sub(/^repository: /, ""); print}')
+      if [ "$repository" = "$project_identity" ]; then
+        return 0
+      fi
+      if [ -z "$repository" ]; then
+        probe_file projects/.repository-routing-v1
+        status=$?
+        case "$status" in
+          1) return 0 ;;
+          2) return 1 ;;
+        esac
+      fi
+    fi
+  fi
+  project_path="$known_path"
+  slug=${known_path#projects/}
+  slug=${slug%.md}
+}
+
 secret_pattern="(^|[^[:alnum:]_])(password|passwd|secret|token|api[_-]?key|private[_-]?key|client[_-]?secret)[\"']?[[:space:]]*[:=][[:space:]]*(\"[^\"]{8,}\"|'[^']{8,}'|[^[:space:]\"'][^[:space:]\"']{7,})|(gh[pousr]_|github_pat_|xox[baprs]-|sk-)[[:alnum:]_=-]{20,}|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----"
 lookup_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/search-memory.py"
 py_bin=$(command -v python3 || command -v python) || py_bin=""
@@ -234,11 +315,17 @@ if [ "$mode" = lookup ]; then
     exit 2
   }
   snapshot=${snapshot%$'\r'}
+  select_project_path || exit 2
   if printf '%s' "$input" | "$py_bin" "$lookup_script" "$MEMORY_DIR" "$snapshot" lookup "$project_path" "$secret_pattern"; then
     trap - EXIT
     exit 0
   fi
   exit 2
+fi
+
+if ! select_project_path; then
+  echo "<personal-memory-warning>確定済みの記憶からプロジェクトを識別できません。起動時の記憶を省略しました。</personal-memory-warning>"
+  exit 0
 fi
 
 # 記憶未導入(索引なし)は正常系として無言スキップ。ただし worktree に索引が在るのに
@@ -355,7 +442,7 @@ if [ "$mode" = core ] || [ "$mode" = project ]; then
     tag=personal-memory
     header="個人永続記憶の全体価値観と方針。プロジェクト記憶は別の起動時 hook で渡します。${source_note}"
     project_note=""
-    if [ -n "$pre_sync" ] && [ "$pre_sync" != "$snapshot" ] \
+    if [ -n "$project_path" ] && [ -n "$pre_sync" ] && [ "$pre_sync" != "$snapshot" ] \
       && ! git -C "$MEMORY_DIR" diff --quiet "$pre_sync" "$snapshot" -- "$project_path" 2>/dev/null; then
       project_note="⚠ 起動時の同期でプロジェクト記憶(${project_path})が同期で更新された。別の起動時 hook が渡した本文は同期前の版なので、作業前に lookup で $(printf '%q' "$project_path") を取得し直すこと"
     fi
@@ -367,6 +454,8 @@ if [ "$mode" = core ] || [ "$mode" = project ]; then
     header="個人永続記憶のプロジェクト記憶。"
     if [ -n "$project_present" ]; then
       slug_note="現在のプロジェクト slug: ${slug}(プロジェクト記憶: ${project_path})"
+    elif [ -z "$slug" ]; then
+      slug_note="プロジェクト記憶の共有には Git の接続先か agentMemory.projectId が必要です。"
     elif [ -n "$degraded" ]; then
       slug_note="現在のプロジェクト slug: ${slug}(プロジェクト記憶: 最後の commit 時点ではなし)"
     else
@@ -424,6 +513,8 @@ render_startup() {
   [ -n "$sync_note" ] && echo "$sync_note"
   if [ -n "$project_present" ]; then
     echo "現在のプロジェクト slug: ${slug}(プロジェクト記憶: ${project_path})"
+  elif [ -z "$slug" ]; then
+    echo "プロジェクト記憶の共有には Git の接続先か agentMemory.projectId が必要です。"
   elif [ -n "$degraded" ]; then
     echo "現在のプロジェクト slug: ${slug}(プロジェクト記憶: 最後の commit 時点ではなし)"
   else

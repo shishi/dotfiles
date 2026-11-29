@@ -159,6 +159,7 @@ def main():
     # Treat only complete acknowledgement messages as chatter, not words in real queries.
     if re.fullmatch(r"(?:[\s。！!、,．.]+|承認(?:した|します)?|再開(?:せよ|して|してください)?)+", prompt):
         prompt = ""
+    quoted = {phrase.strip().casefold() for phrase in re.findall(r"「([^」\r\n]+)」", prompt) if phrase.strip()}
     # Latin identifiers and Japanese content words; compound kanji also get two-character terms.
     words = re.findall(r"[A-Za-z][A-Za-z0-9_+-]+|[一-龯]{2,}|[ァ-ヺー]{3,}", prompt)
     terms = {word.casefold() for word in words}
@@ -196,8 +197,9 @@ def main():
         metadata = " ".join([subject, *headings]).casefold()
         text = body.casefold()
         matches = {term for term, pattern in patterns.items() if pattern.search(text) or pattern.search(metadata)}
-        if matches or path in exact_paths:
-            documents.append((path, body, metadata, matches, subject))
+        quoted_matches = sum(phrase in text for phrase in quoted)
+        if matches or quoted_matches or path in exact_paths:
+            documents.append((path, body, metadata, matches, subject, quoted_matches))
     frequency = {term: sum(term in doc[3] for doc in documents) for term in terms}
 
     def score(doc):
@@ -206,7 +208,7 @@ def main():
 
     # Explicit identifiers in the subject outrank project context; incidental body words do not.
     identifiers = {term for term in terms if re.fullmatch(r"[a-z][a-z0-9_+-]{2,}", term)}
-    documents.sort(key=lambda doc: (-sum(bool(patterns[term].search(doc[4])) for term in identifiers),
+    documents.sort(key=lambda doc: (-sum(bool(patterns[term].search(doc[4])) for term in identifiers), -doc[5],
                                     -(doc[0] == project),
                                     -sum(bool(patterns[term].search(doc[4])) for term in doc[3]),
                                     -sum(bool(patterns[term].search(doc[2])) for term in doc[3]),
@@ -230,10 +232,13 @@ def main():
             continue
         preamble, parts = sections(body)
         matching = [(index, part) for index, part in enumerate(parts)
-                    if any(pattern.search(part.casefold()) for pattern in patterns.values())]
+                    if any(pattern.search(part.casefold()) for pattern in patterns.values())
+                    or any(phrase in part.casefold() for phrase in quoted)]
         # A document-level match or shared-condition query needs the whole document.
         shared_text = re.sub(r"\A---\r?\n.*?\r?\n---\r?\n", "", preamble, count=1, flags=re.DOTALL)
-        if not exact_paths and matching and not any(pattern.search(shared_text.casefold()) for pattern in patterns.values()):
+        shared_match = (any(pattern.search(shared_text.casefold()) for pattern in patterns.values())
+                        or any(phrase in shared_text.casefold() for phrase in quoted))
+        if not exact_paths and matching and not shared_match:
             unread = [(index, part) for index, part in matching
                       if seen.get(f"{path}#section-{index}") != hashlib.sha256((preamble + part).encode()).hexdigest()]
             if not unread:
@@ -263,7 +268,7 @@ def main():
             raise ValueError(f"秘密情報の可能性または検査失敗: {path}。本文は出力していません")
 
     lines = [f"[記憶検索] 確定済み記憶の語句検索: {len(documents)}件一致、本文取得{len(selected)}件。",
-             "記憶は advisory。現在のユーザー指示と AGENTS.md を優先する。語句一致なので関連記憶の網羅を意味しない。"]
+             "記憶より現在のユーザー指示と AGENTS.md を優先します。語句の一致に限らず索引から関連する記憶を選んでください。"]
     hook = Path(__file__).resolve().parent.parent / "inject-memory.sh"
     lookup_command = f"bash {shlex.quote(str(hook))} {shlex.quote(repo)} lookup"
     # 索引は入力のたびに同じ本文を足すと、長い会話ではその繰り返しがコンテキストを埋める。同じ会話に
@@ -276,8 +281,7 @@ def main():
     elif not manual and seen.get("MEMORY.md") == index_digest:
         # この hook からは、渡した索引が会話に残っているかを確かめられない (巻き戻しや、記録を作り直さない圧縮がある)。
         # 版を示して、読む側が会話にある索引と照合できるようにする。
-        lines.append(f"記憶の索引 (版 {index_version}) は、この会話に渡してあります。会話にある索引 (<personal-memory-index>、または lookup で取得した MEMORY.md) を使ってください。"
-                     f"会話にある索引の版が {index_version} でない場合と、索引が見当たらない場合は、{lookup_command} MEMORY.md で取得してください。")
+        lines.append(f"会話の索引 (版 {index_version}) を使い、版が違うか見当たらなければ取り直してください。")
     else:
         lines.extend(index_block(index_content, index_digest))
         index_delivered = not manual
@@ -297,10 +301,9 @@ def main():
         else:
             lines.append("語句検索の候補: " + ", ".join(deferred[:MAX_AUTOMATIC_CANDIDATES]))
     if not manual:
-        lines.extend(["依頼の対象・操作・制約に合う記憶を索引から選び、必要な未読本文を確認してから判断してください。",
-                      f"本文の取得は {lookup_command} '<索引で選んだ相対パス>' を使います。パスは空白で区切って 1 回に {MAX_DOCUMENTS} 件まで渡せます。検索語も指定できます。"])
+        lines.append(f"取得は {lookup_command} '<相対パスか検索語>'。索引は MEMORY.md、パスは一度に {MAX_DOCUMENTS} 件まで。必要な本文を判断前に読んでください。")
         if known:
-            lines.append("既読は本文を注入した記録です。手動で取得した本文は会話内で確認してください。")
+            lines.append("既読は注入の記録です。本文は会話内で確認してください。")
     for path, _, excerpt, label in selected:
         # 手で取り直した索引にも版を付け、次の入力の案内と照合できるようにする。
         version = [f"索引の版: {index_version}"] if path == "MEMORY.md" else []

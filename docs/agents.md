@@ -119,6 +119,10 @@ bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup '検索語'
 
 Claude Code では `~/.claude/memory` を指定します。同期できない場合はローカルの確定済み記憶を使います。
 
+Git の `origin` がある場合は、接続先を正規化した値からプロジェクトを識別します。SSH と HTTPS で同じ接続先を指定した clone は同じ記憶を読みます。`origin` がないリポジトリを複数の端末で共有する場合は、それぞれで同じ値を `git config --local agentMemory.projectId <ID>` に設定します。ID には英数字、ピリオド、ハイフン、アンダースコアを使えます。
+
+旧形式のプロジェクト記憶を移行するときは、既存のファイルの frontmatter に、認証情報を除いた `repository: ホスト名/所有者/リポジトリ名` を設定します。明示 ID を使う場合は `repository: local:<ID>`、特定の作業ディレクトリに限る場合は `repository: directory:<絶対パス>` を設定します。移行が揃った版に `projects/.repository-routing-v1` を置くと、接続先や適用範囲を確認できない旧形式のファイルを自動選択の対象から外します。
+
 ## 作業ワークフロー
 
 作業は [kata](../codex/skills/kata/SKILL.md) の入口で、結果・操作範囲・未決事項・確認方法から必要な準備を選びます。既存の情報で直接完了できる場合は、実行と結果確認へ進みます。設計や計画などの判断が必要になった場合に、詳細工程と該当する skill を読みます。作業名ごとの例外は設けません。

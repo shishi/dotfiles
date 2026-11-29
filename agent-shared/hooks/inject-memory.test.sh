@@ -41,6 +41,30 @@ else
   ng "healthy main snapshot injects index, core, and selected project memory"
 fi
 startup_commit=$(git -C "$MEMORY_DIR" rev-parse main)
+
+first_remote=github.com/office-name/project
+second_remote=github.com/office/name-project
+first_key=$(printf '%s' "$first_remote" | git -C "$MEMORY_DIR" hash-object --stdin)
+second_key=$(printf '%s' "$second_remote" | git -C "$MEMORY_DIR" hash-object --stdin)
+printf '# Project\nFIRST_REPOSITORY_MEMORY\n' >"$MEMORY_DIR/projects/repo-$first_key.md"
+printf '# Project\nSECOND_REPOSITORY_MEMORY\n' >"$MEMORY_DIR/projects/repo-$second_key.md"
+git -C "$MEMORY_DIR" add -- "projects/repo-$first_key.md" "projects/repo-$second_key.md"
+git -C "$MEMORY_DIR" commit -qm distinct-repositories
+git -C "$PROJECT_DIR" remote set-url origin git@github.com:office-name/project.git
+first_output=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project)
+git -C "$PROJECT_DIR" remote set-url origin https://github.com/office/name-project.git
+second_output=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project)
+git -C "$PROJECT_DIR" remote set-url origin https://github.com/office-name/project.git
+https_output=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$first_output" == *FIRST_REPOSITORY_MEMORY* && "$first_output" != *SECOND_REPOSITORY_MEMORY* \
+   && "$second_output" == *SECOND_REPOSITORY_MEMORY* && "$second_output" != *FIRST_REPOSITORY_MEMORY* \
+   && "$https_output" == *FIRST_REPOSITORY_MEMORY* ]]; then
+  ok "remote identity distinguishes colliding names across SSH and HTTPS"
+else
+  ng "remote identity distinguishes colliding names across SSH and HTTPS"
+fi
+git -C "$PROJECT_DIR" remote set-url origin git@github.com:shishi/dotfiles.git
+startup_commit=$(git -C "$MEMORY_DIR" rev-parse main)
 for startup_mode in startup core; do
   output="$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" "$startup_mode")"
   if printf '%s' "$output" | grep -qF "$startup_commit" \
@@ -51,6 +75,43 @@ for startup_mode in startup core; do
     ng "$startup_mode startup identifies the committed source and refers to checked lookup"
   fi
 done
+
+legacy_first="$MEMORY_DIR/projects/github.com-team-name-repo.md"
+printf '%s\n' '---' 'repository: github.com/team-name/repo' '---' 'LEGACY_OWNER_SENTINEL' >"$legacy_first"
+git -C "$MEMORY_DIR" add -- "$legacy_first"
+git -C "$MEMORY_DIR" commit -qm explicit-legacy-owner
+git -C "$PROJECT_DIR" remote set-url origin https://github.com/team/name-repo.git
+unrelated=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project)
+git -C "$PROJECT_DIR" remote set-url origin ssh://git@github.com:22/team-name/repo.git
+related=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$unrelated" != *LEGACY_OWNER_SENTINEL* && "$related" == *LEGACY_OWNER_SENTINEL* ]]; then
+  ok "an explicitly identified legacy memory only applies to its own repository"
+else
+  ng "an explicitly identified legacy memory only applies to its own repository"
+fi
+git -C "$PROJECT_DIR" remote set-url origin git@github.com:shishi/dotfiles.git
+
+identity_a="$TMP/no-origin-a"
+identity_b="$TMP/no-origin-b"
+git init -q "$identity_a"
+git init -q "$identity_b"
+anonymous_payload=$(jq -n --arg cwd "$identity_a" '{cwd:$cwd}')
+anonymous=$(printf '%s' "$anonymous_payload" | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$anonymous" == *agentMemory.projectId* && "$anonymous" != *'現在のプロジェクト slug:'* ]]; then
+  ok "an unidentified repository does not get a project slug from its directory"
+else
+  ng "an unidentified repository does not get a project slug from its directory"
+fi
+for local_repo in "$identity_a" "$identity_b"; do
+  git -C "$local_repo" config --local agentMemory.projectId shared-fixture
+done
+first_local_slug=$(printf '%s' "$anonymous_payload" | bash "$HOOK" "$MEMORY_DIR" project | rg '^現在のプロジェクト slug:')
+second_local_slug=$(jq -n --arg cwd "$identity_b" '{cwd:$cwd}' | bash "$HOOK" "$MEMORY_DIR" project | rg '^現在のプロジェクト slug:')
+if [[ -n "$first_local_slug" && "$first_local_slug" == "$second_local_slug" ]]; then
+  ok "a configured local project identity survives checkout path changes"
+else
+  ng "a configured local project identity survives checkout path changes"
+fi
 
 draft_value="UNCOMMITTED_DRAFT_SENTINEL"
 printf '\n%s\n' "$draft_value" >>"$MEMORY_DIR/MEMORY.md"
@@ -78,6 +139,16 @@ fi
 
 # 検索の fixture は秘密情報を含まない確定済み snapshot に戻す。
 git -C "$MEMORY_DIR" show HEAD^:MEMORY.md >"$MEMORY_DIR/MEMORY.md"
+printf '# 余分な記述を見分ける\n条件ではおなじやりかたでよい。\n' >"$MEMORY_DIR/conditional-threshold.md"
+git -C "$MEMORY_DIR" add MEMORY.md conditional-threshold.md
+git -C "$MEMORY_DIR" commit -qm conditional-retrieval
+quoted=$(jq -n --arg cwd "$PROJECT_DIR" '{cwd:$cwd,prompt:"「おなじやりかたでよい」はどれ？"}')
+output=$(printf '%s' "$quoted" | bash "$HOOK" "$MEMORY_DIR" lookup)
+if printf '%s' "$output" | jq -e '.hookSpecificOutput.additionalContext | contains("語句検索の候補: conditional-threshold.md")' >/dev/null; then
+  ok "automatic lookup finds a quoted sentence fragment outside memory headings"
+else
+  ng "automatic lookup finds a quoted sentence fragment outside memory headings"
+fi
 printf '# SpectralDB\n検索取得_SENTINEL\n承認後に再開する。\n' >"$MEMORY_DIR/spectraldb.md"
 printf '# Capture hardware\n映像の問題に対応する。\n無関係_SENTINEL\n' >"$MEMORY_DIR/capture.md"
 git -C "$MEMORY_DIR" add MEMORY.md spectraldb.md capture.md
@@ -561,7 +632,7 @@ first=$(index_prompt)
 second=$(index_prompt)
 if printf '%s' "$startup" | grep -q '</personal-memory-index>' \
   && ! printf '%s' "$first$second" | grep -q '</personal-memory-index>' \
-  && printf '%s' "$second" | jq -e '.hookSpecificOutput.additionalContext | contains("は、この会話に渡してあります") and contains("lookup MEMORY.md で取得")' >/dev/null \
+  && printf '%s' "$second" | jq -e '.hookSpecificOutput.additionalContext | contains("版が違うか見当たらなければ") and contains("索引は MEMORY.md") and (split(" lookup") | length == 2)' >/dev/null \
   && [ "$(printf '%s' "$startup" | grep -o '索引の版: [0-9a-f]*' | head -1 | cut -d' ' -f2)" = "$(printf '%s' "$second" | grep -o '(版 [0-9a-f]*)' | head -1 | tr -d '()' | cut -d' ' -f2)" ]; then
   ok "the index is delivered once per context and later prompts point back to it"
 else
