@@ -44,6 +44,91 @@ class MemoryUsageReportTest(unittest.TestCase):
     def write_jsonl(self, path, records):
         path.write_text("\n".join(json.dumps(record, ensure_ascii=False) for record in records) + "\n", encoding="utf-8")
 
+    def test_review_window_resumes_after_verified_prefix_and_retains_partial_line(self):
+        path = self.claude / "session.jsonl"
+        first = '{"type":"user","message":"old"}\n'
+        second = '{"type":"user","message":"new"}\n'
+        path.write_text(first + second[:-2], encoding="utf-8")
+        start, end, lines, checkpoint = usage.transcript_window(str(path), None)
+        self.assertEqual((start, end, lines), (0, 1, [first]))
+
+        path.write_text(first + second, encoding="utf-8")
+        start, end, lines, _ = usage.transcript_window(str(path), checkpoint)
+        self.assertEqual((start, end, lines), (1, 2, [first, second]))
+
+        rewritten = first.replace('old', 'edit')
+        path.write_text(rewritten + second, encoding="utf-8")
+        start, end, lines, _ = usage.transcript_window(str(path), checkpoint)
+        self.assertEqual((start, end, lines), (0, 2, [rewritten, second]))
+
+    def test_review_batch_reuses_prefix_for_both_clients_and_keeps_source_locations(self):
+        claude = self.claude / "chat.jsonl"
+        codex = self.codex / "chat.jsonl"
+        previous_path = Path(self.directory.name) / "first"
+        next_path = Path(self.directory.name) / "second"
+        old = {"type": "user", "message": {"content": "old preference"}}
+        latest = {"type": "user", "message": {"content": "new preference"}}
+        self.write_jsonl(claude, [old])
+        self.write_jsonl(codex, [{"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": "Codex preference"}]}}])
+        arguments = (str(self.repo), self.commit, [str(self.claude)], [str(self.codex)], "2026-01-01")
+        usage.build_report(*arguments, review_batch=previous_path)
+        self.write_jsonl(claude, [old, latest])
+        usage.build_report(*arguments, review_batch=next_path, confirmed=previous_path / "checkpoint.json")
+
+        messages = [json.loads(line) for line in (next_path / "messages.jsonl").read_text().splitlines()]
+        self.assertEqual([(message["line"], message["text"]) for message in messages], [(2, "new preference")])
+        checkpoint = json.loads((next_path / "checkpoint.json").read_text())
+        self.assertEqual(sorted(row["lines"] for row in checkpoint["transcripts"].values()), [1, 2])
+
+    @unittest.skipIf(usage.zstd is None, "Python does not support zstd")
+    def test_review_batch_recognizes_a_transcript_after_compression(self):
+        active = self.codex / "chat.jsonl"
+        self.write_jsonl(active, [{"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": "already reviewed"}]}}])
+        confirmed = Path(self.directory.name) / "confirmed"
+        resumed = Path(self.directory.name) / "resumed"
+        arguments = (str(self.repo), self.commit, [], [str(self.codex)], "")
+        usage.build_report(*arguments, review_batch=confirmed)
+        active.with_suffix(".jsonl.zst").write_bytes(usage.zstd.compress(active.read_bytes()))
+        active.unlink()
+        report = usage.build_report(*arguments, review_batch=resumed, confirmed=confirmed / "checkpoint.json")
+        self.assertEqual(report["review_batch"], {"messages": 0, "failures": 0})
+
+    def test_review_batch_with_invalid_complete_record_withholds_checkpoint(self):
+        batch = Path(self.directory.name) / "batch"
+        (self.claude / "chat.jsonl").write_text("{broken}\n", encoding="utf-8")
+        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "", review_batch=batch)
+        self.assertEqual(report["review_batch"]["failures"], 1)
+        self.assertTrue((batch / "failures.json").is_file())
+        self.assertFalse((batch / "checkpoint.json").exists())
+
+    def test_result_after_checkpoint_is_counted_without_repeating_preceding_prompt(self):
+        path = self.claude / "active.jsonl"
+        root = Path(self.directory.name)
+        args = (str(self.repo), self.commit, [str(self.claude)], [], "")
+        prompt = {"type": "attachment", "attachment": {"type": "hook_additional_context",
+                  "hookEvent": "UserPromptSubmit", "content": [lookup_context(["a.md"])]}}
+        call = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "read-1", "name": "Bash",
+                 "input": {"command": f"git -C ~/.claude/memory show {self.commit}:a.md"}}]}}
+        response = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "read-1"}]}}
+        self.write_jsonl(path, [prompt, call])
+        first = usage.build_report(*args, review_batch=root / "first")
+        self.write_jsonl(path, [prompt, call, response])
+        next_report = usage.build_report(*args, review_batch=root / "next", confirmed=root / "first/checkpoint.json")
+        self.assertEqual((first["prompts"], first["retrieved_total"]), (1, 0))
+        self.assertEqual((next_report["prompts"], next_report["files"]["a.md"]["retrieved"],
+                          next_report["continued_turn_retrievals"]), (0, 1, 1))
+        ranges = [json.loads(line) for line in (root / "next/ranges.jsonl").read_text().splitlines()]
+        self.assertEqual([(item["first_line"], item["last_line"], item["messages"], item["tool_outputs"])
+                          for item in ranges], [(3, 3, 0, [3])])
+
+        prompt["timestamp"] = call["timestamp"] = "2026-11-28T00:00:00Z"
+        response["timestamp"] = "2026-11-29T00:00:00Z"
+        self.write_jsonl(path, [prompt, call, response])
+        since = usage.build_report(*args[:4], "2026-11-29", review_batch=root / "since")
+        self.assertEqual((since["prompts"], since["continued_turn_retrievals"]), (0, 1))
+
     def test_claude_prompt_retrievals_are_attributed_to_the_preceding_lookup(self):
         self.write_jsonl(self.claude / "session.jsonl", [
             {"type": "attachment", "timestamp": "2026-10-30T00:00:00Z",

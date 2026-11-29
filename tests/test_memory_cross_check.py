@@ -36,6 +36,37 @@ class CrossCheckTest(unittest.TestCase):
                 "assertion": "a", "quote": quote}
 
 
+class ComparisonReuseTest(CrossCheckTest):
+    def test_comparison_plan_reuses_only_matching_evidence_and_requests_new_partners(self):
+        left = self.claim(1, "同じ対象を設定する")
+        right = self.claim(2, "設定を避ける", "instruction", "memory/b.md")
+        added = self.claim(3, "前提を変える", "instruction", "memory/c.md")
+        prior = self.work / "prior"
+        (prior / "text/memory").mkdir(parents=True)
+        for directory, claims in ((prior, [left, right]), (self.work, [left, right, added])):
+            write_jsonl(directory / "claims.jsonl", claims)
+            write_jsonl(directory / "topics.jsonl", [{"id": c["id"], "topics": ["settings"]} for c in claims])
+            (directory / "comparison-basis.json").write_text(json.dumps({"criteria": "rules-v1", "topics": {"settings": {"definition": "settings", "references": []}}}))
+            for claim in claims:
+                (directory / "text" / claim["file"]).write_text(claim["quote"], encoding="utf-8")
+        write_jsonl(prior / "judgments.jsonl", [{"id": left["id"], "topic": "settings", "compared": [right["id"]],
+                      "pairs": [{"with": right["id"], "verdict": "contradiction", "note": "適用条件が同じ"}], "outside": []}])
+
+        def plan():
+            result = subprocess.run([sys.executable, str(script), "plan", str(self.work), str(prior)],
+                                    capture_output=True, text=True, check=True)
+            return json.loads(result.stdout)
+
+        self.assertEqual(plan()["pending"], [{"id": left["id"], "topic": "settings", "with": [added["id"]]}])
+        self.assertEqual(plan()["reused"][0]["pairs"][0]["with"], right["id"])
+        write_jsonl(self.work / "judgments.jsonl", plan()["reused"])
+        self.assertEqual(self.run_check("coverage")[0], 1)
+        write_jsonl(self.work / "judgments.jsonl", [{**plan()["reused"][0], "compared": [right["id"], added["id"]]}])
+        self.assertEqual(self.run_check("coverage"), (0, ""))
+        (self.work / "text" / right["file"]).write_text("適用する場合を変えた", encoding="utf-8")
+        self.assertEqual(plan()["pending"][0]["with"], [right["id"], added["id"]])
+
+
 class ExtractionTest(CrossCheckTest):
     def test_passes_when_every_sentence_is_quoted(self):
         self.write_memory("---\nname: a\n---\n\n# 見出し\n\n- 一つ目の文です。二つ目の\n  文です。\n")

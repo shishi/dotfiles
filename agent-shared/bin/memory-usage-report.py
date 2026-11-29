@@ -1,6 +1,7 @@
 """Report how personal memories were offered and retrieved in Claude Code / Codex transcripts.
 
-usage: memory-usage-report.py [--since YYYY-MM-DD] [--json] <memory-repo> <commit>
+usage: memory-usage-report.py [--since YYYY-MM-DD | --confirmed-through FILE]
+                              [--review-batch DIRECTORY] [--json] <memory-repo> <commit>
 The counts are evidence for consolidation reviews, not a deletion criterion.
 A retrieval is a `git -C <memory repo> show` that the call's exit code shows ran (a failure hidden
 by a later command still counts), a body delivered by a hook lookup, or a Read of a memory file,
@@ -10,6 +11,7 @@ established are listed as unparsed, so the counts are a lower bound.
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -500,56 +502,135 @@ def transcripts(directories):
             yield from glob.glob(os.path.join(directory, "**", pattern), recursive=True)
 
 
-def transcript_lines(path):
+def transcript_lines(path, errors="replace"):
     """Lines of a transcript; OSError when it cannot be read, including a compressed one without zstd."""
     if not path.endswith(".zst"):
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        with open(path, encoding="utf-8", errors=errors) as handle:
             return handle.readlines()
     if zstd is None:
         raise OSError(f"compression.zstd is not available for {path}")
     try:
-        with zstd.open(path, "rt", encoding="utf-8", errors="replace") as handle:
+        with zstd.open(path, "rt", encoding="utf-8", errors=errors) as handle:
             return handle.readlines()
     except (zstd.ZstdError, EOFError) as error:
         raise OSError(str(error)) from error
 
 
-def build_report(repo, commit, claude_dirs, codex_dirs, since):
+def transcript_window(path, previous):
+    """Return the complete lines and the first line that needs review."""
+    lines = transcript_lines(path, errors="strict")
+    if lines and not lines[-1].endswith("\n"):
+        lines.pop()
+
+    def digest(count):
+        result = hashlib.sha256()
+        for index in range(count):
+            result.update(lines[index].encode("utf-8"))
+        return result.hexdigest()
+
+    count = len(lines)
+    start = 0
+    if previous:
+        position = previous["lines"]
+        if 0 <= position <= count and digest(position) == previous["sha256"]:
+            start = position
+    checksum = previous["sha256"] if previous and start == count == previous["lines"] else digest(count)
+    return start, count, lines, {"lines": count, "sha256": checksum}
+
+
+def review_message(record, client):
+    if client == "claude":
+        if record.get("isMeta"):
+            return None
+        role = record.get("type")
+        body = (record.get("message") or {}).get("content")
+    else:
+        payload = record.get("payload") or {}
+        if record.get("type") != "response_item" or payload.get("type") != "message":
+            return None
+        role = payload.get("role")
+        body = payload.get("content")
+    if role not in ("user", "assistant"):
+        return None
+    if isinstance(body, list):
+        body = "\n".join(item["text"] for item in body
+                         if isinstance(item, dict) and item.get("type") in ("text", "input_text", "output_text")
+                         and isinstance(item.get("text"), str))
+    return (role, body) if isinstance(body, str) and body.strip() else None
+
+
+def build_report(repo, commit, claude_dirs, codex_dirs, since, *, review_batch=None, confirmed=None):
     tree = [path for path in git(repo, "ls-tree", "-r", "--name-only", commit).splitlines() if path.endswith(".md")]
     files = {path: {"chars": len(git(repo, "show", f"{commit}:{path}")), "retrieved": 0, "candidate": 0, "outside": 0}
              for path in tree if path not in ("MEMORY.md", "CONVENTIONS.md")}
-    prompts = []
+    prompts, continued = [], []
+    previous = {}
+    if confirmed is not None:
+        checkpoint = json.loads(confirmed.read_text(encoding="utf-8"))
+        if checkpoint.get("version") != 1 or not isinstance(checkpoint.get("transcripts"), dict):
+            raise ValueError("確認済み位置の形式が違います。")
+        previous = checkpoint["transcripts"]
+    completed = {}
+    messages = []
+    ranges = []
+    failures = []
     unknown_results = unparsed_commands = unreadable = 0
-    for parse, directories in ((claude_events, claude_dirs), (codex_events, codex_dirs)):
-        for transcript in transcripts(directories):
+    for client, parse, directories in (("claude", claude_events, claude_dirs), ("codex", codex_events, codex_dirs)):
+        for transcript in sorted(set(transcripts(directories))):
             current = None
+            current_counted = False
             pending, state = {}, {}
+            start = 0
+            key = f"{client}:{str(Path(transcript).resolve()).removesuffix('.zst')}"
             try:
-                lines = transcript_lines(transcript)
-            except OSError:
+                if review_batch is None:
+                    lines = transcript_lines(transcript)
+                else:
+                    start, _, lines, completed[key] = transcript_window(transcript, previous.get(key))
+            except (OSError, UnicodeError):
                 # Left out of the counts and reported, not treated as read.
                 unreadable += 1
+                if review_batch is not None:
+                    failures.append({"source": transcript, "error": "unreadable"})
                 continue
-            for line in lines:
+            if start == len(lines):
+                continue
+            first_line = last_line = None
+            tool_outputs = []
+            message_count = 0
+            for number, line in enumerate(lines, 1):
                 try:
                     record = json.loads(line)
                 except ValueError:
+                    if review_batch is not None and number > start:
+                        failures.append({"source": transcript, "line": number, "error": "invalid-json"})
                     continue
-                if record.get("timestamp", since) < since:
+                if not isinstance(record, dict):
+                    if review_batch is not None and number > start:
+                        failures.append({"source": transcript, "line": number, "error": "invalid-record"})
                     continue
+                counted = number > start and (not since or (record.get("timestamp") or since) >= since)
+                if review_batch is not None and counted:
+                    first_line = first_line or number
+                    last_line = number
                 for event in parse(record, state):
+                    if review_batch is not None and counted and event[0] == "result":
+                        if not tool_outputs or tool_outputs[-1] != number:
+                            tool_outputs.append(number)
                     if event[0] == "input":
                         current, pending = None, {}
                     elif event[0] == "prompt":
                         listed = CANDIDATES.search(event[1])
                         names = {name.strip() for name in listed[1].split(",")} if listed else set()
                         current = {"chars": len(event[1]), "candidates": names & files.keys(), "retrieved": set()}
-                        prompts.append(current)
+                        current_counted = counted
+                        if counted:
+                            prompts.append(current)
                         pending = {}
                     elif current is None:
                         continue
                     elif event[0] == "unparsed":
-                        unparsed_commands += 1
+                        unparsed_commands += counted
                     elif event[0] == "attempt":
                         pending[event[1]] = event[2:]
                     else:
@@ -559,19 +640,43 @@ def build_report(repo, commit, claude_dirs, codex_dirs, since):
                             succeeded = None
                         # A lookup counts only the bodies it delivered, not the path it was asked for.
                         found = (reads | (delivered if lookup else set())) & files.keys()
-                        if succeeded:
+                        if succeeded and (counted or not current_counted):
+                            if counted and not current_counted and (new_retrievals := found - current["retrieved"]):
+                                continued.append({"retrieved": new_retrievals, "candidates": current["candidates"]})
                             current["retrieved"] |= found
-                        elif succeeded is None and (reads or lookup):
+                        elif counted and succeeded is None and (reads or lookup):
                             unknown_results += 1
+                if review_batch is not None and counted:
+                    message = review_message(record, client)
+                    if message:
+                        role, body = message
+                        messages.append({"client": client, "source": transcript, "line": number,
+                                         "role": role, "timestamp": record.get("timestamp"), "text": body})
+                        message_count += 1
+            if first_line is not None:
+                ranges.append({"client": client, "source": transcript, "first_line": first_line,
+                               "last_line": last_line, "messages": message_count, "tool_outputs": tool_outputs})
+    if review_batch is not None:
+        review_batch.mkdir(mode=0o700)
+        for filename, rows in (("messages.jsonl", messages), ("ranges.jsonl", ranges)):
+            with (review_batch / filename).open("w", encoding="utf-8") as handle:
+                for row in rows:
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        if failures:
+            (review_batch / "failures.json").write_text(json.dumps(failures, ensure_ascii=False), encoding="utf-8")
+        else:
+            (review_batch / "checkpoint.json").write_text(
+                json.dumps({"version": 1, "transcripts": previous | completed}, ensure_ascii=False), encoding="utf-8")
     for prompt in prompts:
         for path in prompt["candidates"]:
             files[path]["candidate"] += 1
+    for prompt in prompts + continued:
         for path in prompt["retrieved"]:
             files[path]["retrieved"] += 1
             if path not in prompt["candidates"]:
                 files[path]["outside"] += 1
     sizes = [prompt["chars"] for prompt in prompts]
-    return {
+    report = {
         "since": since,
         "commit": commit,
         "index_chars": len(git(repo, "show", f"{commit}:MEMORY.md")),
@@ -580,17 +685,22 @@ def build_report(repo, commit, claude_dirs, codex_dirs, since):
         "unparsed_commands": unparsed_commands,
         "unreadable_transcripts": unreadable,
         "prompts_with_retrieval": sum(bool(prompt["retrieved"]) for prompt in prompts),
-        "retrieved_in_candidates": sum(len(prompt["retrieved"] & prompt["candidates"]) for prompt in prompts),
-        "retrieved_total": sum(len(prompt["retrieved"]) for prompt in prompts),
+        "retrieved_in_candidates": sum(len(prompt["retrieved"] & prompt["candidates"]) for prompt in prompts + continued),
+        "retrieved_total": sum(len(prompt["retrieved"]) for prompt in prompts + continued),
         "candidates_total": sum(len(prompt["candidates"]) for prompt in prompts),
         "prompt_context_chars_median": statistics.median(sizes) if sizes else 0,
         "prompt_context_chars_total": sum(sizes),
         "files": files,
     }
+    if review_batch is not None:
+        report["review_batch"] = {"messages": len(messages), "failures": len(failures)}
+        report["continued_turn_retrievals"] = sum(len(prompt["retrieved"]) for prompt in continued)
+    return report
 
 
 def print_text(report):
-    print(f"期間: {report['since']} 以降 / 基準 commit: {report['commit']}")
+    scope = report["since"] + " 以降" if report["since"] else "確認位置以降（初回は保存されている全期間）"
+    print(f"期間: {scope} / 基準 commit: {report['commit']}")
     print(f"索引 MEMORY.md: {report['index_chars']} 文字（会話にまだ渡していない版だけ、入力時の注入に含まれる。Codex では起動時にも入る）")
     print(f"記憶検索 hook が動いた入力: {report['prompts']} 件、うち本文取得あり {report['prompts_with_retrieval']} 件")
     print(f"毎入力の記憶注入: 中央値 {report['prompt_context_chars_median']} 文字、合計 {report['prompt_context_chars_total']} 文字")
@@ -614,15 +724,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("repo")
     parser.add_argument("commit")
-    parser.add_argument("--since", default="2026-01-01")
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--since")
+    options.add_argument("--confirmed-through", type=Path)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--review-batch", type=Path)
     args = parser.parse_args()
+    if args.confirmed_through and not args.review_batch:
+        parser.error("--confirmed-through requires --review-batch")
     home = Path.home()
-    report = build_report(args.repo, args.commit, [str(home / ".claude/projects")], [str(home / ".codex/sessions")], args.since)
+    since = args.since or ("" if args.review_batch else "2026-01-01")
+    report = build_report(args.repo, args.commit, [str(home / ".claude/projects")], [str(home / ".codex/sessions")], since,
+                          review_batch=args.review_batch, confirmed=args.confirmed_through)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=1, default=sorted))
     else:
         print_text(report)
+    if report.get("review_batch", {}).get("failures"):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

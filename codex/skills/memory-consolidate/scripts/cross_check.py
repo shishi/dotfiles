@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """記憶群の突き合わせ (references/cross-check.md) の機械的な確認を行う。
 
-使い方: cross_check.py extraction|judgments <作業ディレクトリ>
+使い方: cross_check.py extraction|judgments|coverage <作業ディレクトリ>
+        cross_check.py plan <作業ディレクトリ> [前回の作業ディレクトリ]
 
 作業ディレクトリには次を置く。
   text/<file>       比べる版の本文 (file は主張の file 欄と同じ "<repo 名>/<相対パス>")
@@ -13,6 +14,7 @@
 問題を 1 件 1 行で標準出力に出し、問題があれば終了コード 1 で終わる。
 """
 import json
+import hashlib
 from pathlib import Path
 import re
 import sys
@@ -177,11 +179,117 @@ def check_judgments(work):
     return problems
 
 
+def evidence_digest(work, name):
+    root = (work / "text").resolve()
+    document = (root / name).resolve()
+    if not document.is_relative_to(root):
+        raise ValueError(f"作業領域外の参照: {name}")
+    return hashlib.sha256(document.read_bytes()).hexdigest()
+
+
+def comparison_inputs(work):
+    problems = []
+    claims = load_claims(work, problems)
+    topics = {}
+    members = {}
+    for row in load_jsonl(work / "topics.jsonl"):
+        claim_id = row["id"]
+        assignments = row["topics"]
+        if claim_id not in claims or claim_id in topics or not assignments or len(set(assignments)) != len(assignments):
+            problems.append(f"invalid-assignment {claim_id}")
+        topics[claim_id] = assignments
+        for topic in assignments:
+            members.setdefault(topic, []).append(claim_id)
+    if topics.keys() != claims.keys():
+        problems.append("incomplete-topic-assignments")
+    if problems:
+        raise ValueError("\n".join(problems))
+
+    documents = {claim["file"] for claim in claims.values()}
+    fingerprints = {name: evidence_digest(work, name) for name in documents}
+    path = work / "comparison-basis.json"
+    basis = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    described = basis.get("topics", {})
+    criteria = basis.get("criteria")
+    topic_basis = {}
+    for topic in members:
+        if not criteria or topic not in described:
+            continue
+        metadata = described[topic]
+        references = {name: evidence_digest(work, name)
+                      for name in set(basis.get("references", [])) | set(metadata["references"])}
+        topic_basis[topic] = (criteria, metadata["definition"], references)
+    sources = {claim_id: (claim, fingerprints[claim["file"]]) for claim_id, claim in claims.items()}
+    return claims, topics, members, sources, topic_basis
+
+
+def comparison_plan(work, prior=None):
+    claims, topics, members, sources, basis = comparison_inputs(work)
+    old_sources, old_basis, old_rows, old_members = {}, {}, {}, {}
+    if prior is not None and (prior / "comparison-basis.json").is_file() and (prior / "judgments.jsonl").is_file():
+        _, _, old_members, old_sources, old_basis = comparison_inputs(prior)
+        for row in load_jsonl(prior / "judgments.jsonl"):
+            key = (row["id"], row["topic"])
+            if key in old_rows:
+                raise ValueError(f"duplicate-judgment {key[0]} {key[1]}")
+            old_rows[key] = row
+
+    unchanged = {key for key in sources if sources[key] == old_sources.get(key)}
+    matching_basis = {topic for topic in basis if basis[topic] == old_basis.get(topic)}
+    known = {topic: set(assigned) for topic, assigned in old_members.items()}
+    reused, pending = [], []
+    for claim_id, claim in claims.items():
+        if claim["source"] != "memory":
+            continue
+        for topic in topics[claim_id]:
+            partners = set(members[topic]) - {claim_id}
+            row = old_rows.get((claim_id, topic), {})
+            covered = set()
+            pairs = []
+            if claim_id in unchanged and topic in matching_basis and claim_id in known[topic]:
+                covered = (set(row.get("compared", [])) & known[topic] & partners & unchanged)
+                pairs = [pair for pair in row.get("pairs", []) if pair["with"] in covered]
+                if any(pair.get("verdict") not in VERDICTS for pair in pairs):
+                    raise ValueError(f"bad-verdict {claim_id} {topic}")
+            if covered:
+                reused.append({"id": claim_id, "topic": topic, "compared": sorted(covered), "pairs": pairs,
+                               "outside": row.get("outside", [])})
+            elif not partners:
+                reused.append({"id": claim_id, "topic": topic, "compared": [], "pairs": [], "outside": []})
+            missing = partners - covered
+            if missing:
+                pending.append({"id": claim_id, "topic": topic, "with": sorted(missing)})
+    return {"reused": reused, "pending": pending}
+
+
+def check_coverage(work):
+    problems = check_judgments(work)
+    claims, _, members, _, basis = comparison_inputs(work)
+    for topic in members:
+        if topic not in basis:
+            problems.append(f"missing-comparison-basis {topic}")
+    for row in load_jsonl(work / "judgments.jsonl"):
+        claim_id, topic = row["id"], row["topic"]
+        if claim_id not in claims or topic not in members:
+            continue
+        expected = set(members[topic]) - {claim_id}
+        compared = row.get("compared", [])
+        if set(compared) != expected or len(set(compared)) != len(compared):
+            problems.append(f"incomplete-comparison {claim_id} {topic}")
+        if any(pair["with"] not in compared for pair in row.get("pairs", [])):
+            problems.append(f"uncompared-partner {claim_id} {topic}")
+    return problems
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("extraction", "judgments"):
+    command, *arguments = sys.argv[1:] or [""]
+    if command == "plan" and 1 <= len(arguments) <= 2:
+        print(json.dumps(comparison_plan(*map(Path, arguments)), ensure_ascii=False))
+        return
+    checks = {"extraction": check_extraction, "judgments": check_judgments, "coverage": check_coverage}
+    if command not in checks or len(arguments) != 1:
         sys.exit(__doc__)
-    work = Path(sys.argv[2])
-    problems = check_extraction(work) if sys.argv[1] == "extraction" else check_judgments(work)
+    problems = checks[command](Path(arguments[0]))
     for problem in problems:
         print(problem)
     sys.exit(1 if problems else 0)
