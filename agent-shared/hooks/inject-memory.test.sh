@@ -89,6 +89,41 @@ if [[ "$unrelated" != *LEGACY_OWNER_SENTINEL* && "$related" == *LEGACY_OWNER_SEN
 else
   ng "an explicitly identified legacy memory only applies to its own repository"
 fi
+git -C "$PROJECT_DIR" remote set-url origin https://github.com/TEAM-NAME/REPO.git
+case_alias=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$case_alias" == *LEGACY_OWNER_SENTINEL* ]]; then
+  ok "a GitHub case variant reads the same committed project memory"
+else
+  ng "a GitHub case variant reads the same committed project memory"
+fi
+
+git -C "$PROJECT_DIR" remote set-url origin https://github.com/TEAM/NAME-REPO.git
+case_collision=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$case_collision" != *LEGACY_OWNER_SENTINEL* ]]; then
+  ok "a case variant of another GitHub project does not read a matching slug"
+else
+  ng "a case variant of another GitHub project does not read a matching slug"
+fi
+git -C "$PROJECT_DIR" remote set-url origin https://github.com/Example-Org/Empty-Repo.git
+unassigned_mixed=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project | rg '^現在のプロジェクト slug:')
+git -C "$PROJECT_DIR" remote set-url origin git@github.com:example-org/empty-repo.git
+unassigned_lower=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project | rg '^現在のプロジェクト slug:')
+if [[ -n "$unassigned_lower" && "$unassigned_mixed" == "$unassigned_lower" ]]; then
+  ok "GitHub case variants share an identity before a project memory exists"
+else
+  ng "GitHub case variants share an identity before a project memory exists"
+fi
+lower_hash=$(printf %s github.com/old-hash/repo | git -C "$MEMORY_DIR" hash-object --stdin)
+printf 'LOWER_HASH_SENTINEL\n' > "$MEMORY_DIR/projects/repo-$lower_hash.md"
+git -C "$MEMORY_DIR" add -- "projects/repo-$lower_hash.md"
+git -C "$MEMORY_DIR" commit -qm lowercase-project-hash
+git -C "$PROJECT_DIR" remote set-url origin https://github.com/OLD-HASH/REPO.git
+hashed_alias=$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$hashed_alias" == *LOWER_HASH_SENTINEL* ]]; then
+  ok "a GitHub case variant reads an existing lowercase hashed memory without metadata"
+else
+  ng "a GitHub case variant reads an existing lowercase hashed memory without metadata"
+fi
 git -C "$PROJECT_DIR" remote set-url origin git@github.com:shishi/dotfiles.git
 
 identity_a="$TMP/no-origin-a"

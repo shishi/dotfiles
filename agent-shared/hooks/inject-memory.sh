@@ -265,6 +265,37 @@ fi
 
 project_path="projects/${slug}.md"
 
+project_repository() {
+  local body
+  body=$(emit_file "$1") || return 1
+  printf '%s\n' "$body" | awk 'NR == 1 && $0 != "---" {exit} NR > 1 && $0 == "---" {exit} /^repository: / {sub(/^repository: /, ""); print}'
+}
+
+github_project_variant() (
+  local candidates candidate repository matched="" canonical hash fallback="$known_path" status LC_ALL=C
+  canonical=$(printf '%s' "$project_identity" | tr '[:upper:]' '[:lower:]')
+  if [ "$canonical" != "$project_identity" ]; then
+    hash=$(printf '%s' "$canonical" | git -C "$MEMORY_DIR" hash-object --stdin) || return 1
+    fallback="projects/repo-${hash%$'\r'}.md"
+    probe_file "$fallback"
+    status=$?
+    case "$status" in
+      0) printf '%s\n' "$fallback"; return 0 ;;
+      2) return 1 ;;
+    esac
+  fi
+  shopt -s nocasematch
+  candidates=$(git -C "$MEMORY_DIR" ls-tree -r --name-only "$snapshot" -- projects/) || return 2
+  while IFS= read -r candidate; do
+    [[ "$candidate" == "$project_path" || "$candidate" == projects/repo-*.md ]] || continue
+    repository=$(project_repository "$candidate") || return 2
+    [[ "$repository" == "$project_identity" ]] || continue
+    [ -z "$matched" ] || return 2
+    matched=$candidate
+  done <<<"$candidates"
+  printf '%s\n' "${matched:-$fallback}"
+)
+
 select_project_path() {
   local hash known_path repository status
   known_path=""
@@ -284,9 +315,7 @@ select_project_path() {
       return 1
     fi
     if [ "$status" = 0 ]; then
-      local legacy
-      legacy=$(emit_file "$project_path") || return 1
-      repository=$(printf '%s\n' "$legacy" | awk 'NR == 1 && $0 != "---" {exit} NR > 1 && $0 == "---" {exit} /^repository: / {sub(/^repository: /, ""); print}')
+      repository=$(project_repository "$project_path") || return 1
       if [ "$repository" = "$project_identity" ]; then
         return 0
       fi
@@ -298,6 +327,9 @@ select_project_path() {
           2) return 1 ;;
         esac
       fi
+    fi
+    if [[ "$project_identity" == github.com/* ]]; then
+      known_path=$(github_project_variant) || return 1
     fi
   fi
   project_path="$known_path"
