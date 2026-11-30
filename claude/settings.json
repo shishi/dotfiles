@@ -404,5 +404,10 @@
   "autoUpdates": false,
   "feedbackSurveyState": {
     "lastShownTime": 1754089004345
+  },
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    }
   }
 }
