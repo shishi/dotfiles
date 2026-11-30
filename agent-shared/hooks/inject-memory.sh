@@ -244,6 +244,10 @@ if [ -z "$project_identity" ]; then
   configured_id=$(git -C "$cwd" config --local --get agentMemory.projectId 2>/dev/null | tr -d '\r' || true)
   if [[ "$configured_id" =~ ^[a-zA-Z0-9._-]+$ ]]; then
     project_identity="local:$configured_id"
+  elif [[ "$configured_id" =~ ^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$ ]]; then
+    configured_host=${configured_id%%/*}
+    project_identity="$(printf '%s' "$configured_host" | LC_ALL=C tr '[:upper:]' '[:lower:]')/${configured_id#*/}"
+    slug=$(slugify "$project_identity")
   else
     project_identity="directory:$cwd"
   fi

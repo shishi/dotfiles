@@ -119,9 +119,11 @@ bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup '検索語'
 
 Claude Code では `~/.claude/memory` を指定します。同期できない場合はローカルの確定済み記憶を使います。
 
-Git の `origin` がある場合は、接続先を正規化した値からプロジェクトを識別します。SSH と HTTPS で同じ接続先を指定した clone は同じ記憶を読みます。 GitHub では所有者名とリポジトリ名の大文字・小文字が違う表記も同じ記憶を読みます。`origin` がないリポジトリを複数の端末で共有する場合は、それぞれで同じ値を `git config --local agentMemory.projectId <ID>` に設定します。ID には英数字、ピリオド、ハイフン、アンダースコアを使えます。
+プロジェクトは Git の `origin` から識別します。SSH と HTTPS で同じ接続先を指定した clone は同じ記憶を読みます。GitHub では所有者名とリポジトリ名の大文字・小文字が違う表記も同じ記憶を読みます。
 
-旧形式のプロジェクト記憶を移行するときは、既存のファイルの frontmatter に、認証情報を除いた `repository: ホスト名/所有者/リポジトリ名` を設定します。明示 ID を使う場合は `repository: local:<ID>`、特定の作業ディレクトリに限る場合は `repository: directory:<絶対パス>` を設定します。移行が揃った版に `projects/.repository-routing-v1` を置くと、接続先や適用範囲を確認できない旧形式のファイルを自動選択の対象から外します。
+`origin` から識別できないリポジトリでは、各端末で `git config --local agentMemory.projectId <ID>` に同じ値を設定します。英数字、ピリオド、ハイフン、アンダースコアからなる単独の ID で、接続先を持たないリポジトリを識別できます。既存の接続先と同じ記憶を選ぶには、記憶の `repository` と同じ `ホスト名/所有者/リポジトリ名` を指定します。この値は記憶の選択にだけ使います。
+
+旧形式のプロジェクト記憶を移行するときは、既存のファイルの frontmatter に、認証情報を除いた `repository: ホスト名/所有者/リポジトリ名` を設定します。単独の ID を使う場合は `repository: local:<ID>`、特定の作業ディレクトリに限る場合は `repository: directory:<絶対パス>` を設定します。移行が揃った版に `projects/.repository-routing-v1` を置くと、接続先や適用範囲を確認できない旧形式のファイルを自動選択の対象から外します。
 
 ## 作業ワークフロー
 

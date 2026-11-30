@@ -148,6 +148,43 @@ else
   ng "a configured local project identity survives checkout path changes"
 fi
 
+git -C "$identity_a" config --local agentMemory.projectId github.com/team-name/repo
+git -C "$identity_b" config --local agentMemory.projectId github.com/TEAM-NAME/REPO
+first_named_output=$(printf '%s' "$anonymous_payload" | bash "$HOOK" "$MEMORY_DIR")
+second_named_output=$(jq -n --arg cwd "$identity_b" '{cwd:$cwd}' | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$first_named_output" == *LEGACY_OWNER_SENTINEL* && "$second_named_output" == *LEGACY_OWNER_SENTINEL* ]]; then
+  ok "an explicit remote identity selects existing memory in both startup paths without an origin"
+else
+  ng "an explicit remote identity selects existing memory in both startup paths without an origin"
+fi
+
+git -C "$identity_b" remote add origin https://github.com/team/name-repo.git
+origin_output=$(jq -n --arg cwd "$identity_b" '{cwd:$cwd}' | bash "$HOOK" "$MEMORY_DIR" project)
+git -C "$identity_a" config --local agentMemory.projectId github.com/team/name-repo
+unrelated_named_output=$(printf '%s' "$anonymous_payload" | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$origin_output" != *LEGACY_OWNER_SENTINEL* && "$unrelated_named_output" != *LEGACY_OWNER_SENTINEL* ]]; then
+  ok "an origin takes priority and an explicit identity does not select a colliding name"
+else
+  ng "an origin takes priority and an explicit identity does not select a colliding name"
+fi
+
+plain_key=$(printf '%s' git.example.invalid/team/work | git -C "$MEMORY_DIR" hash-object --stdin)
+dotgit_key=$(printf '%s' git.example.invalid/team/work.git | git -C "$MEMORY_DIR" hash-object --stdin)
+printf 'PLAIN_NAME_SENTINEL\n' >"$MEMORY_DIR/projects/repo-$plain_key.md"
+printf 'DOTGIT_NAME_SENTINEL\n' >"$MEMORY_DIR/projects/repo-$dotgit_key.md"
+git -C "$MEMORY_DIR" add -- "projects/repo-$plain_key.md" "projects/repo-$dotgit_key.md"
+git -C "$MEMORY_DIR" commit -qm project-name-ending-in-dotgit
+git -C "$identity_b" remote set-url origin https://git.example.invalid/team/work.git.git
+git -C "$identity_a" config --local agentMemory.projectId GIT.EXAMPLE.INVALID/team/work.git
+named_dotgit_output=$(printf '%s' "$anonymous_payload" | bash "$HOOK" "$MEMORY_DIR" project)
+origin_dotgit_output=$(jq -n --arg cwd "$identity_b" '{cwd:$cwd}' | bash "$HOOK" "$MEMORY_DIR" project)
+if [[ "$named_dotgit_output" == *DOTGIT_NAME_SENTINEL* && "$named_dotgit_output" != *PLAIN_NAME_SENTINEL* \
+   && "$origin_dotgit_output" == *DOTGIT_NAME_SENTINEL* ]]; then
+  ok "an explicit identity preserves a dotgit suffix in the repository name"
+else
+  ng "an explicit identity preserves a dotgit suffix in the repository name"
+fi
+
 draft_value="UNCOMMITTED_DRAFT_SENTINEL"
 printf '\n%s\n' "$draft_value" >>"$MEMORY_DIR/MEMORY.md"
 output="$(printf '%s' "$payload" | bash "$HOOK" "$MEMORY_DIR")"
