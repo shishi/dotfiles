@@ -18,6 +18,8 @@ Claude Code と Codex が常に守る規則はこのファイルに書く。Clau
 
 ## 作業環境
 
+- ブラウザー、デスクトップアプリ、デスクトップ画面の操作や動作確認が必要になったら、操作方法やツールを選ぶ前に必ず `browser-desktop-operation` を開く。作業の途中で必要になった場合も同じとする。Claude Code では Skill ツールで呼び出し、Codex ではユーザースコープの `browser-desktop-operation/SKILL.md` を読む。
+
 コードを修正する前に、タスク用 worktree かブランチのどちらかを必ず用意する。worktree を基本とし、アプリケーションの性質で worktree が合わない場合はブランチでよい。既存のタスク用があれば再利用する。修正しない調査だけの作業は例外とする。別途の指示で master (デフォルトブランチ) だけで運用する場合は、その指示に従う。読解・編集だけで環境を起動しない。flake.nix のあるプロジェクトは `nix develop -c <command>` (許可済みの `.envrc` があれば `direnv exec . <command>`) で実行し、devShell が使えない具体的な理由がある場合だけ repo の Docker 手順を使い、それも無ければ repo のセットアップ手順に従う。devShell に無い CLI は `missing-tools` に従う。
 
 ## 着手から完了まで
