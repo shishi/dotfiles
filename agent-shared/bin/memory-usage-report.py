@@ -538,6 +538,27 @@ def transcript_window(path, previous):
     return start, count, lines, {"lines": count, "sha256": checksum}
 
 
+def codex_review_content(payload):
+    body = payload.get("content")
+    metadata = payload.get("internal_chat_message_metadata_passthrough")
+    if not isinstance(body, list) or not isinstance(metadata, dict):
+        return body
+    kinds = metadata.get("content_item_kinds")
+    origins = metadata.get("content_item_metadata")
+    if not all(isinstance(items, list) and len(items) == len(body) for items in (kinds, origins)):
+        return body
+
+    attached_context = (("agents_md.instructions", "agents_md"),
+                        ("environments.environment_context", "harness"))
+    retained = []
+    for item, kind, origin in zip(body, kinds, origins):
+        provenance = origin.get("provenance") if isinstance(origin, dict) else None
+        if isinstance(provenance, dict) and (kind, provenance.get("type")) in attached_context:
+            continue
+        retained.append(item)
+    return retained
+
+
 def review_message(record, client):
     if client == "claude":
         if record.get("isMeta"):
@@ -549,7 +570,7 @@ def review_message(record, client):
         if record.get("type") != "response_item" or payload.get("type") != "message":
             return None
         role = payload.get("role")
-        body = payload.get("content")
+        body = codex_review_content(payload) if role == "user" else payload.get("content")
     if role not in ("user", "assistant"):
         return None
     if isinstance(body, list):

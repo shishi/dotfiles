@@ -95,6 +95,36 @@ class MemoryUsageReportTest(unittest.TestCase):
         report = usage.build_report(*arguments, review_batch=resumed, confirmed=confirmed / "checkpoint.json")
         self.assertEqual(report["review_batch"], {"messages": 0, "failures": 0})
 
+    def test_review_batch_excludes_only_classified_codex_context(self):
+        def message(items, kinds, sources):
+            return {"type": "response_item", "payload": {
+                "type": "message", "role": "user",
+                "content": [{"type": "input_text", "text": text} for text in items],
+                "internal_chat_message_metadata_passthrough": {
+                    "content_item_kinds": kinds,
+                    "content_item_metadata": [{"provenance": {"type": source}} for source in sources],
+                },
+            }}
+
+        self.write_jsonl(self.codex / "chat.jsonl", [
+            message(["attached instructions", "attached environment"],
+                    ["agents_md.instructions", "environments.environment_context"], ["agents_md", "harness"]),
+            message(["keep my preference", "attached instructions", "keep my goal"],
+                    ["user.text", "agents_md.instructions", "user.goal"], ["user", "agents_md", "harness"]),
+            message(["keep when provenance conflicts"], ["agents_md.instructions"], ["user"]),
+            message(["keep when metadata is incomplete"], ["agents_md.instructions"], []),
+        ])
+        batch = Path(self.directory.name) / "batch"
+        usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "", review_batch=batch)
+        messages = [json.loads(line) for line in (batch / "messages.jsonl").read_text().splitlines()]
+        self.assertEqual([(message["line"], message["text"]) for message in messages], [
+            (2, "keep my preference\nkeep my goal"),
+            (3, "keep when provenance conflicts"),
+            (4, "keep when metadata is incomplete"),
+        ])
+        review_range = json.loads((batch / "ranges.jsonl").read_text())
+        self.assertEqual((review_range["first_line"], review_range["last_line"]), (1, 4))
+
     def test_review_batch_with_invalid_complete_record_withholds_checkpoint(self):
         batch = Path(self.directory.name) / "batch"
         (self.claude / "chat.jsonl").write_text("{broken}\n", encoding="utf-8")
