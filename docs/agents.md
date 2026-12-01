@@ -67,37 +67,15 @@ skill には、この repo で書いたものと、外部の成果物に由来�
 |---|---|---|---|
 | own | この repo で書いた skill | `claude/skills/`・`codex/skills/` の本文 | 無し |
 | adapted | 外部の本文を取り込んで書き直し、Git で管理する skill | 同上 | 上流の差分を読み、必要な内容を取り込む。出典は由来の一覧で確認する |
-| managed | `managed-skills.sh` が取得し、Git で管理しない skill | 直接編集しない。変更するときは `fork NAME` で導入先をすべて Git 管理へ移し、由来の一覧で種類を adapted にする。両側に導入した skill の片側だけを fork すると、両側を同じ内容に保つ規約を満たさないので、片側だけの fork は使わない | `managed-skills.sh sync` |
+| managed | 外部から取得する skill | fork 後に Git で管理 | [managed-skills](../codex/skills/managed-skills/SKILL.md) |
 | generated | 端末の CLI が出力する手引きから生成し、Git で管理しない skill | `agent-shared/skill-overlays/<skill 名>.md`。生成した SKILL.md は直接編集しない | `herdr-skills.sh sync` |
 | entry | 本文を実行時に CLI から取得する、この repo で書いた入口 | 入口の SKILL.md | CLI の更新で反映される |
 
-`poteto-mode` が参照する pstack 本体の更新条件は [作業ワークフロー](#作業ワークフロー) に記載しています。
-
 外部に由来する skill の出所と著作権表示は `claude/skills/*.LICENSE` にあります。plugin が配布する skill と Codex の system skill はこの由来の一覧の対象外で、修正は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) の手順で配布物とは別の場所に修正版を置きます。
-
-外部の skill をそのまま導入するときは、次の節の `managed-skills.sh add` を使います。`npx skills add` や `gh skill install` を直接実行しません。`setup.sh` が作る `~/.claude/skills` と `~/.agents/skills` はこの repo の `claude/skills` と `codex/skills` を指すため、これらのコマンドが利用者全体へ導入すると、同じ名前の skill をこの repo の中で置き換えます。CLI が同名の skill の導入を案内していても (Hunk の `hunk-review` など)、この repo の入口を使います。skill を新設・fork・廃止したら、同じ変更で由来の一覧も直します。
 
 ## 外部 skill
 
-外部 skill は `managed-skills.sh` で管理します。追加時に導入先を省略すると Claude Code と Codex の両方に導入します。
-
-```sh
-bash ~/.agent-shared/bin/managed-skills.sh add OWNER/REPO SKILL
-bash ~/.agent-shared/bin/managed-skills.sh list
-bash ~/.agent-shared/bin/managed-skills.sh sync
-bash ~/.agent-shared/bin/managed-skills.sh remove NAME
-bash ~/.agent-shared/bin/managed-skills.sh fork NAME
-```
-
-片方だけに導入するときは `add` の末尾に `claude` または `codex` を指定します。外部 skill を変更するときは、`fork NAME` で Git 管理に移してから編集します。`setup.sh` は登録済みの skill を同期します。
-
-次の外部 skill は、既存の skill や既定の動作で足りるため導入しません。`add` で入れ直さず、同じ用途は右の列の skill を使います。
-
-| 導入しない skill | 出所 | 代わりに使うもの |
-|---|---|---|
-| grill-me | mattpocock/skills | grilling |
-| grill-with-docs | mattpocock/skills | grilling と domain-modeling |
-| show-me | humanlayer/skills | 指定なし (図や要約は skill なしで書ける) |
+導入・同期・削除・fork の手順は [managed-skills](../codex/skills/managed-skills/SKILL.md) にあります。
 
 ### Herdr の skill
 
@@ -131,7 +109,7 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 Codex は共通指示から [poteto-mode](../codex/skills/poteto-mode/SKILL.md) を開き、依頼に合うプレイブックを選びます。Claude Code は `CLAUDE.md` から同じ入口を起動時に読み込みます。利用者から直接指定する場合は Claude Code の `/poteto-mode` と Codex の `$poteto-mode` が入口です。
 
-pstack の本文と参照資料は [取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットで固定します。配備、別端末での再現、ほかの skill の更新には、その dotfiles のコミットに含まれる pstack を使います。pstack の版を変更するのは、利用者が pstack の更新を明示的に承認した場合に限ります。承認後は上流の変更と取り込み元を同じコミットに含め、両 CLI の `skills/poteto-mode/SKILL.md` でツールの読み替えを照合します。
+pstack の本文と参照資料は [取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットのものです。取り込み時は両 CLI の `skills/poteto-mode/SKILL.md` でツールの読み替えを照合します。
 
 pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
 
