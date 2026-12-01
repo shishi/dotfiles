@@ -71,6 +71,8 @@ skill には、この repo で書いたものと、外部の成果物に由来�
 | generated | 端末の CLI が出力する手引きから生成し、Git で管理しない skill | `agent-shared/skill-overlays/<skill 名>.md`。生成した SKILL.md は直接編集しない | `herdr-skills.sh sync` |
 | entry | 本文を実行時に CLI から取得する、この repo で書いた入口 | 入口の SKILL.md | CLI の更新で反映される |
 
+`poteto-mode` が参照する pstack 本体の更新条件は [作業ワークフロー](#作業ワークフロー) に記載しています。
+
 外部に由来する skill の出所と著作権表示は `claude/skills/*.LICENSE` にあります。plugin が配布する skill と Codex の system skill はこの由来の一覧の対象外で、修正は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) の手順で配布物とは別の場所に修正版を置きます。
 
 外部の skill をそのまま導入するときは、次の節の `managed-skills.sh add` を使います。`npx skills add` や `gh skill install` を直接実行しません。`setup.sh` が作る `~/.claude/skills` と `~/.agents/skills` はこの repo の `claude/skills` と `codex/skills` を指すため、これらのコマンドが利用者全体へ導入すると、同じ名前の skill をこの repo の中で置き換えます。CLI が同名の skill の導入を案内していても (Hunk の `hunk-review` など)、この repo の入口を使います。skill を新設・fork・廃止したら、同じ変更で由来の一覧も直します。
@@ -129,7 +131,9 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 Codex は共通指示から [poteto-mode](../codex/skills/poteto-mode/SKILL.md) を開き、依頼に合うプレイブックを選びます。Claude Code は `CLAUDE.md` から同じ入口を起動時に読み込みます。利用者から直接指定する場合は Claude Code の `/poteto-mode` と Codex の `$poteto-mode` が入口です。
 
-上流の本文と参照資料は [pstack の取り込み元](../agent-shared/pstack/UPSTREAM)に記したコミットのものです。更新時は上流の変更をこのディレクトリへ取り込み、両 CLI の `skills/poteto-mode/SKILL.md` でホストのツールの読み替えを照合します。pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
+pstack の本文と参照資料は [取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットで固定します。配備、別端末での再現、ほかの skill の更新には、その dotfiles のコミットに含まれる pstack を使います。pstack の版を変更するのは、利用者が pstack の更新を明示的に承認した場合に限ります。承認後は上流の変更と取り込み元を同じコミットに含め、両 CLI の `skills/poteto-mode/SKILL.md` でツールの読み替えを照合します。
+
+pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 
