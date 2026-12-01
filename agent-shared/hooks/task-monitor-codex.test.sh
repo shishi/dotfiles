@@ -29,14 +29,12 @@ run post-bash '{tool_use_id:"t1", tool_response:"ok"}'
 [ -z "$(stop)" ] || fail "終わったコマンドで止めた"
 ok "組が閉じたコマンドでは止めない"
 
-# kata の計画を実装中のセッションでは、Stop の判定を kata-completion.sh に任せ、そこから呼ばれたときだけ判定する
 mkdir -p "$KATA_STATE_DIR/codex/s1" && : > "$KATA_STATE_DIR/codex/s1/plan"
-live k1; run pre-bash '{tool_use_id:"k1", tool_input:{command:"make k"}}'
-[ -z "$(stop)" ] || fail "計画の実装中に、監視 hook 自身の Stop で判定した"
-out=$(jq -cn --arg r "$R" '{session_id:"s1", transcript_path:$r}' | bash "$HOOK" stop from-kata)
-has "$out" "make k" "kata-completion から呼ばれた Stop"
-stop_pids; rm -rf "$KATA_STATE_DIR/codex/s1" "$work/state/codex/s1/running/cmd-k1"; run prompt '{prompt:"x"}'
-ok "計画の実装中は、kata-completion から呼ばれたときだけ判定する"
+run subagent-start '{agent_id:"a1"}'
+out=$(stop); has "$out" "子エージェント: a1" "旧計画の記録があるセッションの Stop"
+run subagent-stop '{agent_id:"a1"}'
+[ -z "$(stop)" ] || fail "子が終了しても親を待たせた"
+ok "旧計画の記録が残っていても、Stop が子の終了まで監視する"
 
 # PreToolUse の別の hook や承認で止められたコマンドは実行されず、PostToolUse も来ない。
 # 動いているかをプロセスから確かめられるのは Linux と macOS だけなので、ここではその 2 つで確かめる

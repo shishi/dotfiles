@@ -34,8 +34,7 @@ git log --oneline -10      # style reference
   the reason at the level a later reader of the history needs to judge the change.
   For work finished without a PR, make the verification conclusions, the
   conditions needed to interpret them, and constraints on use and maintenance
-  traceable from the commit. Follow the
-  [record policy](../kata/references/workflow.md#作業メモの置き場) for related documents.
+  traceable from the commit or the reader-facing documentation.
   Use temporary working notes for individual trial logs and investigation steps.
   Apply writing-prose's
   publication rules to the message: include reader-relevant reasons, not private
@@ -75,8 +74,4 @@ git log --oneline -10      # style reference
 
 ## After the final commit
 
-After the final commit succeeds, open [kata-finish](../kata-finish/SKILL.md)
-before reporting completion, including for work without a kata plan and work
-that finishes with a local commit. If you used a kata plan, first finish the
-[post-commit recording in step 6](../kata/references/workflow.md#開始から終了まで).
-Keep the working notes available after intermediate commits.
+After the final commit succeeds, verify its destination and record the commit and evidence in the work notes when the task uses them. Follow [git-lossless-integrate](../git-lossless-integrate/SKILL.md) when integrating or cleaning up branches and worktrees. Keep notes needed for follow-up available.

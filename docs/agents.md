@@ -66,7 +66,7 @@ skill には、この repo で書いたものと、外部の成果物に由来�
 | 種類 | 内容 | 編集先 | 上流の更新 |
 |---|---|---|---|
 | own | この repo で書いた skill | `claude/skills/`・`codex/skills/` の本文 | 無し |
-| adapted | 外部の本文を取り込んで書き直し、Git で管理する skill | 同上 | 上流のファイルで置き換えず、上流の差分を読んで必要な内容を移す。superpowers は[下の手順](#superpowers-の取り込み)に従う |
+| adapted | 外部の本文を取り込んで書き直し、Git で管理する skill | 同上 | 上流の差分を読み、必要な内容を取り込む。出典は由来の一覧で確認する |
 | managed | `managed-skills.sh` が取得し、Git で管理しない skill | 直接編集しない。変更するときは `fork NAME` で導入先をすべて Git 管理へ移し、由来の一覧で種類を adapted にする。両側に導入した skill の片側だけを fork すると、両側を同じ内容に保つ規約を満たさないので、片側だけの fork は使わない | `managed-skills.sh sync` |
 | generated | 端末の CLI が出力する手引きから生成し、Git で管理しない skill | `agent-shared/skill-overlays/<skill 名>.md`。生成した SKILL.md は直接編集しない | `herdr-skills.sh sync` |
 | entry | 本文を実行時に CLI から取得する、この repo で書いた入口 | 入口の SKILL.md | CLI の更新で反映される |
@@ -127,62 +127,11 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 ## 作業ワークフロー
 
-作業は [kata](../codex/skills/kata/SKILL.md) の入口で、結果・操作範囲・未決事項・確認方法から必要な準備を選びます。既存の情報で直接完了できる場合は、実行と結果確認へ進みます。設計や計画などの判断が必要になった場合に、詳細工程と該当する skill を読みます。作業名ごとの例外は設けません。
+Codex は共通指示から [poteto-mode](../codex/skills/poteto-mode/SKILL.md) を開き、依頼に合うプレイブックを選びます。Claude Code は `CLAUDE.md` から同じ入口を起動時に読み込みます。利用者から直接指定する場合は Claude Code の `/poteto-mode` と Codex の `$poteto-mode` が入口です。
 
-| 工程 | skill |
-|---|---|
-| 1. 設計 | [kata-design](../codex/skills/kata-design/SKILL.md) |
-| 2. 作業場所 | [kata-workspace](../codex/skills/kata-workspace/SKILL.md) |
-| 3. 計画 | [kata-plan](../codex/skills/kata-plan/SKILL.md) |
-| 4. 実装 | [kata-build](../codex/skills/kata-build/SKILL.md) (テストは test-red-first、不具合の調査は investigation-discipline) |
-| 5. 独立レビュー | review-gate |
-| 6. 完了前の確認 | [kata-verify](../codex/skills/kata-verify/SKILL.md) |
-| 7. 統合と後片付け | [kata-finish](../codex/skills/kata-finish/SKILL.md) |
+上流の本文と参照資料は [pstack の取り込み元](../agent-shared/pstack/UPSTREAM)に記したコミットのものです。更新時は上流の変更をこのディレクトリへ取り込み、両 CLI の `skills/poteto-mode/SKILL.md` で承認・レビュー・実行方法の差を照合します。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
 
-SessionStart hook の `kata-entry.sh` が kata と工程ごとの skill を案内します。`kata-first.sh` は利用者の入力ごとに、最初に kata を開いて調査の要否を判断するよう伝えます (UserPromptSubmit)。kata を開くまで、PreToolUse の対象になる通常のツールを止めます。子エージェントのツール呼出しと委譲された子のセッションにはこの停止を適用しません。委譲先には、担当範囲で調査を進め、設計・統合・利用者への質問は司令塔へ返すよう案内します。Codex で hook の登録を追加・変更した場合は、`/hooks` で信頼し直すまで動きません。
-
-調査・真偽判定・方式選定などでは、kata が [investigation-discipline](../codex/skills/investigation-discipline/SKILL.md#外部情報と現物を並行して調べる) の入口になります。エージェントは外部の資料を手元の実物と照合してから、結論・設計・実装へ進みます。hook が制御するのは kata を開く順序で、資料の関連性や照合の成否はエージェントが判断します。
-
-### superpowers の取り込み
-
-工程 skill は [superpowers](https://github.com/obra/superpowers) (MIT License) の手順を取り込んだものです。plugin は両 CLI の設定で無効にしています (アンインストールはしていません)。有効にすると、上流と自前の同じ手順を二重に読むためです。ただし Codex は、アカウントに導入された plugin について、この無効化を反映しません。そのため Codex では、`codex/config.toml` の `[[skills.config]]` で superpowers の skill を一つずつ一覧から外しています。著作権表示は `claude/skills/superpowers.LICENSE` にあります。
-
-| 上流の skill | 取り込み先 |
-|---|---|
-| brainstorming | kata-design |
-| using-git-worktrees | kata-workspace |
-| writing-plans | kata-plan |
-| executing-plans・subagent-driven-development | kata-build |
-| test-driven-development | test-red-first |
-| systematic-debugging | investigation-discipline |
-| requesting-code-review・receiving-code-review | review-gate |
-| verification-before-completion | kata-verify |
-| finishing-a-development-branch | kata-finish |
-| using-superpowers | kata・`kata-entry.sh` |
-| dispatching-parallel-agents | agent-delegation |
-| writing-skills | create-rule・improving-skills・empirical-prompt-tuning |
-| diagnosing-superpowers | 取り込まない (superpowers 自体の不具合を報告するための skill) |
-
-brainstorming のうち、ブラウザで図を見せる visual companion は取り込まず、kata-design ではテキストの図を使います。
-
-取り込み済みの版は `agent-shared/superpowers-imported-version` にあります。`kata-entry.sh` は 30 日に一度上流のタグを確かめ、新しい版があれば `agent-shared/bin/superpowers-import` をバックグラウンドで起動します。この script は状態ディレクトリ (既定は `~/.local/state/agent-shared`) の `import-<版>/repo` に dotfiles を clone し、その master で Codex に次の手順を進めさせます。作業中の checkout には触れず、push もしません。
-
-1. 上流の `git diff v<取り込み済みの版> v<新しい版> -- skills/` を読みます。
-2. 作業の結果を変える変更を、表の取り込み先へ移します。共通指示と衝突するものや、共通指示・自前 skill が既に担う内容は移しません。上流で表に無い skill が増えた場合、無人の取り込みでは自前の skill を新設しません。表の既存の取り込み先へ移すか、取り込まない判断と理由、新設が要ると考える理由を報告に書き、利用者の判断に回します。表の skill を統合・削除した場合も、この表の取り込み先を書き換えて、上流の取り込みで元の skill が作り直されないようにします。
-3. `tests/skills-sync.sh` で Claude 側と Codex 側をそろえます。
-4. 独立レビューを通し、`superpowers-imported-version` を更新して commit します。移すものが無い版も値を更新します。
-
-取り込みが完了・失敗・停止すると、次のセッションで結果ごとに一度だけ、依頼への回答の後に知らせます。`import-<版>/report.md` を確かめてから、`import-<版>/repo` の master を `git-lossless-integrate` で取り込みます。取り込まないと決めた場合は、作業中の checkout の `superpowers-imported-version` をその版にします。失敗・停止したら `import-<版>/codex.log` と `report.md` で原因を確かめ、`import-<版>/status` を消すと、次のセッションで clone の成果を引き継いで再実行します。
-
-依頼された作業を途中で止めないよう、`kata-completion.sh` が両 CLI の Stop hook として動きます。エージェントがターンを終えようとするたびに、判定役の Sonnet へ、計画・進捗・このセッションのやり取り・会話記録の末尾の操作と結果・最後の応答を渡し、次の 3 つのどれかを返させます。計画は、kata-plan の最後に `kata-active <claude|codex> start <計画ファイル>` で実装中を記録したセッションだけにあります。計画が無いセッションでは、利用者がそのセッションで頼んだことが作業の範囲です。後から質問されても、前の依頼は終わるか取り下げられるまで残ります。計画が無いセッションを判定するのは、Claude Code の対話のセッションだけです。やり取りは、利用者の発言ごとに、その発言と、そのターンでエージェントが最後に書いた文を古い順に渡します。前の依頼を終えたのか一時停止したのかを、判定役が知るためです。長い発言は先頭と末尾を残し、全体が 6 万字を超えたら古いターンから省きます。そのため、長い発言の中ほどにだけ書いた指示や、省いた古いターンの依頼は、判定役に届かないことがあります。バックグラウンドのタスクの完了通知、圧縮後の要約、コマンドの出力は、利用者の発言として渡しません。計画が無いときは、Codex のセッション、委譲された子のセッション (`lib/delegated-session.sh` の判定)、プログラムから起動した実行 (`claude -p`、`codex exec`) は判定しません。Codex は下のとおり判定のたびに利用者を待たせるため、委譲された子とプログラムからの実行は、完了を呼び出し元が確かめ、続けさせると呼び出し元が受け取る出力が変わるためです。
-
-| 判定 | 条件 | hook の動作 |
-|---|---|---|
-| 完了 | 作業を検証の証拠つきで終えた、利用者が作業を終えた・取り下げた、または利用者が質問・説明だけを求め、答えて、前の依頼も残っていない | 記録を消し、終了させる |
-| 本人待ち | 本人の認証・判断・承認が必要な理由を具体的に報告した、別の手段を試しても進めない理由と再開の条件を報告した、または利用者が一時停止や説明だけを求めて応じた | 記録を残して終了させる。返答の後も作業を続ける |
-| 継続 | それ以外 (途中報告、「続けますか」、証拠のない完了報告、このセッションで自分が作ったものの不足を挙げて「直すなら言って」と止まったなど) | 残りを進めるよう差し戻す |
-
-Claude Code では `asyncRewake` で登録し、ターンを終えてから判定します。利用者は判定を待たず、続けさせる場合だけ hook がエージェントを起こします。判定の間に利用者が発言した場合と、次のターンが終わった場合は起こしません。Codex は待機中のエージェントを起こせないため、ターンの終わりに判定し、そのぶん終了が遅れます。hook 全体の所要時間は、測ったところ短い会話で約 2〜3 秒、長いセッション (会話記録 17 MB) で約 7〜11 秒でした。バックグラウンドのタスク (シェルのコマンド・子エージェント) を待つためのターン終了は判定せず、待ち方は下の監視 hook に任せます。判定役を呼べなかった場合と、利用者の同じ発言のあいだに差し戻しが 10 回続いた場合は終了させます。回数は、利用者が新しく発言すると数え直します。10 回は、Claude Code が同期の hook の連続した差し戻しを打ち切る回数に合わせています。記録は `/tmp/claude-<uid>/kata/<CLI>/<セッション ID>/` に置きます。両 CLI の sandbox からエージェントが書ける場所だからです。セッションは Claude Code の `CLAUDE_CODE_SESSION_ID`、Codex の `CODEX_THREAD_ID` で区別するため、同じ checkout で動く別のセッションには影響しません。一方の CLI から他方を起動すると子の環境に親の変数も残るため、どちらの変数を使うかは `kata-active` の最初の引数と hook の登録時の引数で指定します。Claude Code の `/goal` と併用できます。
+切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 
 ## バックグラウンド処理の確認
 
@@ -192,6 +141,6 @@ Claude Code では `task-monitor-claude.sh` が Stop hook (`asyncRewake`) とし
 
 前面で動くコマンドの間は、エージェントもこの監視も動けません。Claude Code は上限を過ぎた前面のコマンドをバックグラウンドへ移すため、移った後はこの監視の対象になります。前面で監視されずに待つ時間を短く保つため、`claude/settings.json` で上限の最大値 (`BASH_MAX_TIMEOUT_MS`) を既定の上限と同じ 5 分にしています。
 
-Codex は待機中のエージェントを起こせないため、`task-monitor-codex.sh` が実行中の子エージェントとバックグラウンドのコマンドを記録し、残っている間はターンの終了を止めます。Linux と macOS では、hook がターン終了時にコマンドの呼び出し ID を実行中のプロセスと照合します。起動を拒否されたコマンドや終了済みのコマンドは待機対象から外します。OS がプロセスの環境変数を隠す場合や、ほかの OS でプロセスを照合できない場合、hook は Codex の終了記録を確認します。状態が分からない呼び出しが残れば、hook はエージェントに元のツールの返答を一度だけ確認させます。エージェントは返答にある実行中のセッション ID で結果を回収します。止めるときは、`wait_agent` または空の `write_stdin` で予定の時間だけ待ってから最新の内容を確かめるよう指示します。`wait_agent` の待ち時間は hook が予定の値へ書き換え、戻るたびに子の rollout の直近の操作と本文を渡します。進んでいるかはエージェント自身が判断します。停滞と意図した待機の見分け方は、Claude Code の判定役に渡す基準と共通です。待ち時間は、利用者の入力、子の起動・再依頼、新しいバックグラウンドのコマンドで 10 分から数え直します。エージェントがツールを一度も呼ばないままターンを終えることが 3 回続いたら、止めるのをやめ、残っているタスクを報告させます。空の `write_stdin` で 40 分待てるよう、`codex/config.toml` の `background_terminal_max_timeout` を 40 分にしています。Codex の Stop hook (`kata-completion.sh`) は、先にタスクの監視を呼び、監視が続行を求めず計画がある場合に完了を確かめます。計画がない場合の監視は 10 秒で打ち切ります。Codex の `/hooks` ではこの Stop hook を信頼してください。
+Codex は待機中のエージェントを起こせないため、`task-monitor-codex.sh` が実行中の子エージェントとバックグラウンドのコマンドを記録し、残っている間はターンの終了を止めます。Linux と macOS では、hook がターン終了時にコマンドの呼び出し ID を実行中のプロセスと照合します。起動を拒否されたコマンドや終了済みのコマンドは待機対象から外します。OS がプロセスの環境変数を隠す場合や、ほかの OS でプロセスを照合できない場合、hook は Codex の終了記録を確認します。状態が分からない呼び出しが残れば、hook はエージェントに元のツールの返答を一度だけ確認させます。エージェントは返答にある実行中のセッション ID で結果を回収します。止めるときは、`wait_agent` または空の `write_stdin` で予定の時間だけ待ってから最新の内容を確かめるよう指示します。`wait_agent` の待ち時間は hook が予定の値へ書き換え、戻るたびに子の rollout の直近の操作と本文を渡します。進んでいるかはエージェント自身が判断します。停滞と意図した待機の見分け方は、Claude Code の判定役に渡す基準と共通です。待ち時間は、利用者の入力、子の起動・再依頼、新しいバックグラウンドのコマンドで 10 分から数え直します。エージェントがツールを一度も呼ばないままターンを終えることが 3 回続いたら、止めるのをやめ、残っているタスクを報告させます。空の `write_stdin` で 40 分待てるよう、`codex/config.toml` の `background_terminal_max_timeout` を 40 分にしています。Codex の Stop hook は `task-monitor-codex.sh stop` を直接呼び出します。Codex の `/hooks` でこの登録を信頼すると、未回収の処理がある間だけターンの終了を止めます。既存の起動時 hook の信頼設定を引き継ぐため、取り除いた起動時の登録位置には空のグループを置いています。
 
 Codex の hook を変更した場合は `/hooks` で信頼し直してください。

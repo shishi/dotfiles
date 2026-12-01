@@ -1,6 +1,6 @@
 ---
 name: review-gate
-description: レビューを依頼されたとき (他者の PR・差分・文書を含む) は、kata の入口から常にこの skill へ進む。自分が作った仕様・実装・設定・文書の独立レビュー、受けたレビュー指摘の採否、issue 投稿更新や commit・PR・merge・release 前にも使う。作業の途中で reviewer の agent・他方の CLI にレビューを渡す前にも、この skill で対象と担当を決める。
+description: レビューを依頼されたとき (他者の PR・差分・文書を含む) は、この skill で編成する。自分が作った仕様・実装・設定・文書の独立レビュー、受けたレビュー指摘の採否、issue 投稿更新や commit・PR・merge・release 前にも使う。作業の途中で reviewer の agent・他方の CLI にレビューを渡す前にも、この skill で対象と担当を決める。
 ---
 
 # 独立レビューの実行
@@ -11,12 +11,12 @@ description: レビューを依頼されたとき (他者の PR・差分・文�
 
 担当の割当・起動前に `agent-delegation` を使い、該当する参照本文で認証・送信先・モデル選択・実行記録を確認します。
 
-この skill が独立レビューの対象組成・担当編成・結果の回収と通過判定、受けた指摘への対応を運営します。工程上の位置は [kata](../kata/SKILL.md) に従います。利用者としての受入は [user-acceptance](../user-acceptance/SKILL.md) が担い、その記録をこの skill の入力にします。
+この skill が独立レビューの対象組成・担当編成・結果の回収と通過判定、受けた指摘への対応を運営します。利用者としての受入は [user-acceptance](../user-acceptance/SKILL.md) が担い、その記録をこの skill の入力にします。
 
 - 指摘を受け取った実装者・司令塔は、「指摘の価値から採否を決める」に従って対応します。対象を検査する reviewer にはこの採否の手順を割り当てません。
-- 成功・修正済み・完了を主張する担当は、主張前に [kata-verify](../kata-verify/SKILL.md) で証拠を確認します。独立レビューの通過だけで完了とはしません。
+- 成功・修正済み・完了を主張する担当は、主張前に [poteto-mode の結果確認](../poteto-mode/SKILL.md#結果を確かめる) で証拠を確認します。独立レビューの通過だけで完了とはしません。
 
-発動・省略条件と全範囲の完遂は AGENTS.md に従います。kata-build の task ごとのレビューなど、他の工程が reviewer を要求したときも以下の編成を使います。その工程が求める確認目的・入力・返す結果を担当の focus へ引き継ぎ、同じ目的の reviewer を重ねません。既存の観点へ割り当てたことだけで、その工程固有の確認目的まで満たしたとは判定しません。
+発動・省略条件と全範囲の完遂は AGENTS.md に従います。委譲した task ごとのレビューなど、他の工程が reviewer を要求したときも以下の編成を使います。その工程が求める確認目的・入力・返す結果を担当の focus へ引き継ぎ、同じ目的の reviewer を重ねません。既存の観点へ割り当てたことだけで、その工程固有の確認目的まで満たしたとは判定しません。
 
 観点は `~/.claude/agents/*-reviewer.md` に書いてあります。Codex では同名の `~/.codex/agents/*-reviewer.toml` が同じ本文を持ち、`tests/reviewer-agents-sync.sh` で同期を検査します。
 

@@ -32,13 +32,6 @@ hunk-review	entry	https://github.com/modem-dev/hunk
 improving-memory	own	-
 improving-skills	adapted	https://github.com/obra/superpowers
 investigation-discipline	adapted	https://github.com/obra/superpowers
-kata	adapted	https://github.com/obra/superpowers
-kata-build	adapted	https://github.com/obra/superpowers,https://github.com/atusy/dotfiles
-kata-design	adapted	https://github.com/obra/superpowers
-kata-finish	adapted	https://github.com/obra/superpowers
-kata-plan	adapted	https://github.com/obra/superpowers
-kata-verify	adapted	https://github.com/obra/superpowers
-kata-workspace	adapted	https://github.com/obra/superpowers
 lan-diagnostics	own	-
 leaf-preview	own	-
 logging	own	-
@@ -49,6 +42,7 @@ modern-web-guidance	own	-
 nix-binary-cache	own	-
 nixos-binary-runtime	own	-
 openwhispr-dictionary-tuning	own	-
+poteto-mode	adapted	https://github.com/cursor/plugins/tree/main/pstack
 precedent-research	own	-
 relational-data-modeling	own	-
 review-gate	adapted	https://github.com/obra/superpowers
