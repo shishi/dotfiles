@@ -135,6 +135,8 @@ if [ "$patch_mode" = true ]; then
   case "$summary" in
     *' rename '*|*' copy '*) warn "renamed memory paths are unsupported"; exit 1 ;;
   esac
+  "$BIN_DIR/memory-decision" audit --patch "$patch_snapshot" >/dev/null \
+    || { warn "proposed memory decisions did not pass audit"; exit 1; }
   git -C "$repo" apply --index -- "$patch_snapshot" \
     || { warn "memory patch could not be applied"; exit 1; }
 fi

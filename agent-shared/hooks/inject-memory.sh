@@ -341,7 +341,10 @@ select_project_path() {
   slug=${slug%.md}
 }
 
-secret_pattern="(^|[^[:alnum:]_])(password|passwd|secret|token|api[_-]?key|private[_-]?key|client[_-]?secret)[\"']?[[:space:]]*[:=][[:space:]]*(\"[^\"]{8,}\"|'[^']{8,}'|[^[:space:]\"'][^[:space:]\"']{7,})|(gh[pousr]_|github_pat_|xox[baprs]-|sk-)[[:alnum:]_=-]{20,}|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY( BLOCK)?-----"
+if ! IFS= read -r secret_pattern <"$(dirname "${BASH_SOURCE[0]}")/lib/memory-secret-pattern.ere" || [ -z "$secret_pattern" ]; then
+  echo "記憶の秘密情報検査の設定を読み取れません。" >&2
+  exit 2
+fi
 lookup_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/search-memory.py"
 py_bin=$(command -v python3 || command -v python) || py_bin=""
 if [ "$mode" = lookup ]; then
@@ -461,6 +464,17 @@ if [ -n "$core_present" ]; then
 fi
 if [ -n "$project_present" ]; then
   scan_path "$project_path" "$project_content" && exit 0
+fi
+
+if [ -n "$py_bin" ]; then
+  for field in core_content project_content; do
+    if [[ "${!field}" == *'<!-- decision:'* ]]; then
+      source_path=CORE.md
+      [ "$field" = project_content ] && source_path="$project_path"
+      visible=$(printf '%s' "${!field}" | "$py_bin" "$lookup_script" "$MEMORY_DIR" "$snapshot" visible-body "$source_path" "$secret_pattern") || exit 2
+      printf -v "$field" '%s' "$visible"
+    fi
+  done
 fi
 
 # 確定版の索引を起動時と入力時で同じ形式にする。末尾の改行も含めて索引の版を計算する。

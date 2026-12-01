@@ -10,43 +10,14 @@ import shlex
 import subprocess
 import sys
 
+from memory_snapshot import file_scope, git, read_bodies, visible_body
+
 
 # Transcript replay found 5 observed reads among 40 second suggestions and 2 among 39 third suggestions.
 MAX_AUTOMATIC_CANDIDATES = 2
 MAX_DOCUMENTS = 3
 MAX_BODY_CHARS = 16000
 
-
-def git(repo, *args):
-    return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.PIPE).decode("utf-8")
-
-
-def read_bodies(repo, snapshot, paths):
-    """Return what `git show snapshot:path` prints for each path.
-
-    Starting a git process costs tens of milliseconds on Windows, so blobs are read through
-    one cat-file batch instead of one git show per file. Anything that is not a blob falls
-    back to git show, so its output or failure stays the same.
-    """
-    batch = subprocess.run(["git", "-C", repo, "cat-file", "--batch"],
-                           input="".join(f"{snapshot}:{path}\n" for path in paths).encode("utf-8"),
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
-    bodies = {}
-    offset = 0
-    for path in paths:
-        end = batch.index(b"\n", offset)
-        # "<oid> <type> <size>" is followed by the content; a missing object has no content.
-        header = batch[offset:end].rsplit(b" ", 2)
-        offset = end + 1
-        if len(header) == 3 and header[2].isdigit():
-            start, offset = offset, offset + int(header[2]) + 1
-            if offset > len(batch):
-                raise ValueError(f"記憶 snapshot の読み取りが途中で切れました: {path}")
-            if header[1] == b"blob":
-                bodies[path] = batch[start:offset - 1].decode("utf-8")
-                continue
-        bodies[path] = git(repo, "show", f"{snapshot}:{path}")
-    return bodies
 
 
 def sections(body):
@@ -80,6 +51,9 @@ def index_block(body, digest):
 
 def main():
     repo, snapshot, mode, project, secret_pattern, *record = sys.argv[1:]
+    if mode == "visible-body":
+        sys.stdout.buffer.write(visible_body(sys.stdin.buffer.read().decode(), project).encode())
+        return
     if mode == "format-index":
         raw = sys.stdin.buffer.read()
         block = index_block(raw.decode("utf-8"), hashlib.sha256(raw).hexdigest())
@@ -195,7 +169,7 @@ def main():
         subject = " ".join([path, *(heading for heading in headings if heading.startswith("# ")),
                             description[1] if description else "", index_entries.get(path, "")]).casefold()
         metadata = " ".join([subject, *headings]).casefold()
-        text = body.casefold()
+        text = visible_body(body, path).casefold()
         matches = {term for term, pattern in patterns.items() if pattern.search(text) or pattern.search(metadata)}
         quoted_matches = sum(phrase in text for phrase in quoted)
         if matches or quoted_matches or path in exact_paths:
@@ -231,13 +205,14 @@ def main():
             deferred.append(path)
             continue
         preamble, parts = sections(body)
-        matching = [(index, part) for index, part in enumerate(parts)
-                    if any(pattern.search(part.casefold()) for pattern in patterns.values())
-                    or any(phrase in part.casefold() for phrase in quoted)]
+        def matches_prompt(content):
+            text = visible_body(content, path).casefold()
+            return any(pattern.search(text) for pattern in patterns.values()) or any(phrase in text for phrase in quoted)
+
+        matching = [(index, part) for index, part in enumerate(parts) if matches_prompt(part)]
         # A document-level match or shared-condition query needs the whole document.
         shared_text = re.sub(r"\A---\r?\n.*?\r?\n---\r?\n", "", preamble, count=1, flags=re.DOTALL)
-        shared_match = (any(pattern.search(shared_text.casefold()) for pattern in patterns.values())
-                        or any(phrase in shared_text.casefold() for phrase in quoted))
+        shared_match = matches_prompt(shared_text)
         if not exact_paths and matching and not shared_match:
             unread = [(index, part) for index, part in matching
                       if seen.get(f"{path}#section-{index}") != hashlib.sha256((preamble + part).encode()).hexdigest()]
@@ -251,13 +226,16 @@ def main():
             excerpt = body
             updates = None
             label = "全文取得"
+        if "<!-- decision:" in excerpt:
+            label += f"（決定の既定範囲 {file_scope(path)}）"
+        excerpt = visible_body(excerpt, path, source=body if updates is not None else None)
         if size + len(excerpt) <= MAX_BODY_CHARS:
             selected.append((path, body, excerpt, label))
             deliveries.append((path, body, updates))
             size += len(excerpt)
         else:
             deferred.append(path)
-            if len(body) > MAX_BODY_CHARS:
+            if len(visible_body(body, path)) > MAX_BODY_CHARS:
                 oversized.append((path, body))
 
     # Scan whole documents before giving out an excerpt or a pinned read command.

@@ -99,6 +99,8 @@ bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup '検索語'
 
 Claude Code では `~/.claude/memory` を指定します。同期できない場合はローカルの確定済み記憶を使います。
 
+現在の方針は、同じ Markdown の中で適用範囲とキーを持つ決定として保存します。たとえば `~/.agent-shared/bin/memory-decision get KEY --scope project:SLUG` は、そのプロジェクトで使う値を返します。個別の値がなければ全体の値を使います。経験は、当時の条件と結果を含む文章として残ります。事例を検索する端末には `uv` が必要です。各端末で初回に `~/.agent-shared/bin/memory-cases.py setup` を実行して公開モデルと推論環境を導入すると、`~/.agent-shared/bin/memory-cases.py search '調べたい状況'` で関連する経験をローカル検索できます。
+
 プロジェクトは Git の `origin` から識別します。SSH と HTTPS で同じ接続先を指定した clone は同じ記憶を読みます。GitHub では所有者名とリポジトリ名の大文字・小文字が違う表記も同じ記憶を読みます。
 
 `origin` から識別できないリポジトリでは、各端末で `git config --local agentMemory.projectId <ID>` に同じ値を設定します。英数字、ピリオド、ハイフン、アンダースコアからなる単独の ID で、接続先を持たないリポジトリを識別できます。既存の接続先と同じ記憶を選ぶには、記憶の `repository` と同じ `ホスト名/所有者/リポジトリ名` を指定します。この値は記憶の選択にだけ使います。
