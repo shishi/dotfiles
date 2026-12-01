@@ -238,6 +238,8 @@ def connect_cache(name):
         database = directory / (name + ".sqlite3")
         if database.is_symlink():
             raise ValueError("Case cache database must not be a symbolic link")
+        if not os.access(directory, os.W_OK) or (database.exists() and not os.access(database, os.W_OK)):
+            raise PermissionError(errno.EACCES, "Case cache is read-only")
         connection = sqlite3.connect(database, timeout=90)
         try:
             connection.execute("begin immediate")

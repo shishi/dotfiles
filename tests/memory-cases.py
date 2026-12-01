@@ -35,7 +35,7 @@ class CaseSearchTest(unittest.TestCase):
                         "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], check=True)
 
     def call(self, *args, ok=True, data=None):
-        env = dict(os.environ, XDG_CACHE_HOME=str(self.work / "cache"))
+        env = dict(os.environ, XDG_CACHE_HOME=str(self.work / "cache"), TMPDIR=str(self.work))
         if data:
             env["XDG_DATA_HOME"] = str(data)
         result = subprocess.run([CLI, "--repo", self.repo, "--guidance-repo", self.guide, *args],
@@ -128,6 +128,17 @@ class CaseSearchTest(unittest.TestCase):
         for index in range(len(examples)):
             self.assertIn({f"{index}-a.md", f"{index}-b.md"}, nominated)
         self.assertNotIn({"6-a.md", "6-c.md"}, nominated)
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "requires POSIX file permissions")
+    def test_existing_read_only_cache_uses_private_temporary_storage(self):
+        self.call("audit")
+        folder = self.work / "cache/agent-memory-cases"
+        folder.chmod(0o500)
+        self.addCleanup(folder.chmod, 0o700)
+        result = self.call("audit")
+        self.assertEqual(result["cache"], "temporary")
+        self.call("ack", result["fingerprint"])
+        self.assertEqual(self.call("audit", data=self.work / "absent")["status"], "unchanged")
 
     def test_blocks_suspected_secret_without_echo(self):
         fake = "ghp_" + "x" * 28
