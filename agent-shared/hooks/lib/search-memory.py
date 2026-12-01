@@ -268,7 +268,7 @@ def main():
             raise ValueError(f"秘密情報の可能性または検査失敗: {path}。本文は出力していません")
 
     lines = [f"[記憶検索] 確定済み記憶の語句検索: {len(documents)}件一致、本文取得{len(selected)}件。",
-             "記憶より現在のユーザー指示と AGENTS.md を優先します。語句の一致に限らず索引から関連する記憶を選んでください。"]
+             "現在のユーザー指示と AGENTS.md が記憶より優先。候補外も索引で探す。"]
     hook = Path(__file__).resolve().parent.parent / "inject-memory.sh"
     lookup_command = f"bash {shlex.quote(str(hook))} {shlex.quote(repo)} lookup"
     # 索引は入力のたびに同じ本文を足すと、長い会話ではその繰り返しがコンテキストを埋める。同じ会話に
@@ -281,7 +281,7 @@ def main():
     elif not manual and seen.get("MEMORY.md") == index_digest:
         # この hook からは、渡した索引が会話に残っているかを確かめられない (巻き戻しや、記録を作り直さない圧縮がある)。
         # 版を示して、読む側が会話にある索引と照合できるようにする。
-        lines.append(f"会話の索引 (版 {index_version}) を使い、版が違うか見当たらなければ取り直してください。")
+        lines.append(f"会話の索引 (版 {index_version}) を参照。版が違うか見当たらなければ再取得。")
     else:
         lines.extend(index_block(index_content, index_digest))
         index_delivered = not manual
@@ -301,9 +301,9 @@ def main():
         else:
             lines.append("語句検索の候補: " + ", ".join(deferred[:MAX_AUTOMATIC_CANDIDATES]))
     if not manual:
-        lines.append(f"取得は {lookup_command} '<相対パスか検索語>'。索引は MEMORY.md、パスは一度に {MAX_DOCUMENTS} 件まで。必要な本文を判断前に読んでください。")
+        lines.append(f"取得は {lookup_command} '<相対パスか検索語>'。索引は MEMORY.md。パスは1回{MAX_DOCUMENTS}件まで。判断前に必要な本文を読む。")
         if known:
-            lines.append("既読は注入の記録です。本文は会話内で確認してください。")
+            lines.append("既読は注入記録。本文は会話で確認。")
     for path, _, excerpt, label in selected:
         # 手で取り直した索引にも版を付け、次の入力の案内と照合できるようにする。
         version = [f"索引の版: {index_version}"] if path == "MEMORY.md" else []
