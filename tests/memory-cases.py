@@ -1,4 +1,4 @@
-"""Offline integration tests. Install the public model with memory-cases.py setup first."""
+"""Offline integration tests for memory audit checkpoints."""
 import json
 import os
 from pathlib import Path
@@ -10,7 +10,7 @@ import unittest
 CLI = Path(__file__).resolve().parents[1] / "agent-shared/bin/memory-cases.py"
 
 
-class CaseSearchTest(unittest.TestCase):
+class CaseAuditTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -34,100 +34,69 @@ class CaseSearchTest(unittest.TestCase):
         subprocess.run(["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                         "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], check=True)
 
-    def call(self, *args, ok=True, data=None):
+    def call(self, *args, ok=True):
         env = dict(os.environ, XDG_CACHE_HOME=str(self.work / "cache"), TMPDIR=str(self.work))
-        if data:
-            env["XDG_DATA_HOME"] = str(data)
+        env["XDG_DATA_HOME"] = str(self.work / "empty-data")
         result = subprocess.run([CLI, "--repo", self.repo, "--guidance-repo", self.guide, *args],
                                 env=env, capture_output=True, text=True)
         if ok:
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
         self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
         return result.stderr
 
-    def test_semantic_search_audit_and_checkpoint(self):
-        query = "Recovering family images from a backup after accidental deletion"
-        ranking = self.call("search", query, "--limit", "0")
-        self.assertEqual(len(ranking["candidates"]), 3)
-        self.assertEqual(ranking["candidates"][0]["path"], "projects/k.md")
-        self.assertIn(4, range(ranking["candidates"][0]["lines"][0], ranking["candidates"][0]["lines"][1] + 1))
+    def test_audit_and_checkpoint(self):
         report = self.call("audit")
-        self.assertEqual(report["examined_cases"], 3)
-        self.assertEqual(report["candidates"], {})
-        self.call("ack", report["fingerprint"])
-        self.assertEqual(self.call("audit", data=self.work / "absent")["status"], "unchanged")
-        self.assertIn("setup", self.call("search", query, ok=False, data=self.work / "absent"))
-        self.assertEqual(set(self.call("audit", "--full")["candidates"]), set(report["candidates"]))
+        self.assertEqual(report["changed"], ["a.md", "projects/k.md", "z.md"])
+        self.assertEqual({row["path"] for row in report["catalog"]}, set(report["changed"]))
+        self.assertEqual(self.call("ack", report["fingerprint"]), {"acknowledged": report["fingerprint"]})
+        self.assertEqual(self.call("audit")["status"], "unchanged")
+        self.assertEqual(self.call("audit", "--full")["catalog"], report["catalog"])
         (self.repo / "a.md").write_text("事故で消した画像をバックアップから復元した。")
         (self.repo / "new.md").write_text("保存していた画像の控えで失われたデータを取り戻せた。")
         self.commit(self.repo)
         self.assertIn("stale", self.call("ack", report["fingerprint"], ok=False))
         update = self.call("audit")
         self.assertEqual(update["changed"], ["a.md", "new.md"])
-        self.assertEqual(update["examined_cases"], 2)
-        self.assertTrue(update["candidates"])
+        self.assertEqual([r["path"] for r in update["catalog"]], update["changed"])
+        self.assertIn("z.md", update["unindexed"])
         self.call("ack", update["fingerprint"])
         (self.repo / "new.md").unlink()
         self.commit(self.repo)
         deletion = self.call("audit")
         self.assertEqual(deletion["removed"], ["new.md"])
-        self.assertNotIn("new.md", deletion["candidates"])
+        self.assertNotIn("new.md", [row["path"] for row in deletion["catalog"]])
         self.call("ack", deletion["fingerprint"])
         (self.guide / "AGENTS.md").write_text("Trace provenance when restoring files.")
         self.commit(self.guide)
         rerun = self.call("audit")
         self.assertEqual(rerun["guidance_changed"], ["AGENTS.md"])
-        self.assertEqual(rerun["examined_cases"], 3)
+        self.assertEqual(len(rerun["catalog"]), 3)
+        self.assertFalse((self.work / "empty-data").exists())
 
-    def test_distinct_cases_inside_one_document_and_decision_only_exclusion(self):
-        (self.repo / "CORE.md").write_text("# Values\n\n## Values in practice\n"
-                                          "<!-- decision: policy -->\n- Restore the backup regularly.")
-        (self.repo / "projects/k.md").write_text("# Operations\n\n## Photos\n大切な写真を誤って消した。"
-                                                  "予備の複製から元に戻せた。\n\n"
-                                                  "## Recovery\nDeleted pictures were recovered from the backup.\n")
-        (self.repo / "a.md").write_text("<!-- decision: bicycle -->\n- 点検は毎週実施する。\n")
+    def test_catalog_excerpts_exclude_decisions_and_keep_original_line_ranges(self):
+        (self.repo / "CORE.md").write_text("# Values\n\n## Policy\n"
+                                           "<!-- decision: policy -->\n- Restore the backup regularly.")
+        (self.repo / "projects/k.md").write_text(
+            "---\ntitle: test\n---\n# Operations\n\n## 2026-09-10\n"
+            "<!-- decision: policy -->\n- Use snapshots.\n\nPhotos recovered from backup.\n"
+            "## Recovery\nDeleted files recovered from the archive.\n")
         self.commit(self.repo)
-        result = self.call("search", "家族の画像を取り戻した", "--limit", "0")
-        paths = [r["path"] for r in result["candidates"]]
-        self.assertEqual(paths.count("projects/k.md"), 2)
-        self.assertNotIn("a.md", paths)
-        self.assertNotIn("CORE.md", paths)
-        audit = self.call("audit", "--full", "--min-score", "-1", "--limit", "0")
-        same = [row for row in audit["candidates"]["projects/k.md"] if row["path"] == "projects/k.md"]
-        self.assertEqual(len(same), 1)
-        for row in same:
-            left, right = sorted((row["source_lines"], row["case_lines"]))
-            self.assertLess(left[1], right[0])
+        (self.repo / "projects/k.md").write_text("Uncommitted content")
+        result = self.call("audit", "--full")
+        self.assertNotIn("CORE.md", [row["path"] for row in result["catalog"]])
+        rows = [row for row in result["catalog"] if row["path"] == "projects/k.md"]
+        self.assertEqual([(r["heading"], r["lines"], r["excerpt"]) for r in rows],
+                         [("2026-09-10", [6, 10], "Photos recovered from backup."),
+                          ("Recovery", [11, 12], "Deleted files recovered from the archive.")])
 
-    def test_core_historical_observation_before_decision_sections_is_searchable(self):
-        (self.repo / "CORE.md").write_text("# History\nWe recovered the lost photos from last week's archive.\n"
-                                          "## Policy\n<!-- decision: storage -->\nKeep two backups.")
+        self.call("ack", result["fingerprint"])
+        (self.repo / "projects/k.md").write_text(
+            subprocess.check_output(["git", "-C", self.repo, "show", "HEAD:projects/k.md"], text=True)
+            .replace("Deleted files", "Deleted notes"))
         self.commit(self.repo)
-        result = self.call("search", "Retrieve missing pictures", "--limit", "0")
-        locations = [row["case_lines"] for row in result["candidates"] if row["path"] == "CORE.md"]
-        self.assertEqual(locations, [[1, 2]])
-
-    def test_default_audit_keeps_japanese_paraphrases_and_opposing_decisions(self):
-        examples = [
-            ("誤って消した家族の写真は、以前に取ったバックアップから復元できた。","削除した画像を、別に保管していた複製から取り戻した。","写真の保管容量が足りず、重複した画像を削除した。"),
-            ("認証の期限が切れてリクエストを拒否された。再ログインしたら通った。","セッションが失効してアクセスできなかったが、サインインし直すと画面が開いた。","認証後はアクセスできたが、画面の画像が読み込まれなかった。"),
-            ("混雑して席がすぐ埋まるので、前日に予約した。","当日は満席になる店のテーブルを、前もって確保した。","予約を取り消したので、店の席が一つ空いた。"),
-            ("雨で運動場が使えず、体育館で練習した。","屋外のグラウンドがぬかるんだため、屋内施設に場所を移して体を動かした。","体育館の屋根を修理し、雨漏りを止めた。"),
-            ("ネットワークの接続を有線に切り替えたら、会議で音が途切れなくなった。","ビデオ通話の音切れは、無線をやめてケーブルを挿すと収まった。","音が録れなかったので、会議室のマイクを交換した。"),
-            ("ファイルの更新通知を見る前に手動で送ったため、同じ連絡が二度届いた。","自動配信を待たず自分でも送信した結果、相手に重複して届いた。","更新通知の内容を読んでから、問い合わせに一度だけ返信した。"),
-            ("混雑しているため、窓口の営業時間を一時間長くした。",
-             "混雑しているため、窓口の営業時間を一時間短くした。", "雪が解けてスキー場は閉鎖した。"),
-        ]
-        for index, group in enumerate(examples):
-            for kind, body in zip("abc", group):
-                (self.repo / f"{index}-{kind}.md").write_text(body)
-        self.commit(self.repo)
-        result = self.call("audit")
-        nominated = {frozenset([path, row["path"]]) for path, rows in result["candidates"].items() for row in rows}
-        for index in range(len(examples)):
-            self.assertIn({f"{index}-a.md", f"{index}-b.md"}, nominated)
-        self.assertNotIn({"6-a.md", "6-c.md"}, nominated)
+        self.assertEqual([r["heading"] for r in self.call("audit")["catalog"]], ["Recovery"])
 
     @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "requires POSIX file permissions")
     def test_existing_read_only_cache_uses_private_temporary_storage(self):
@@ -138,7 +107,23 @@ class CaseSearchTest(unittest.TestCase):
         result = self.call("audit")
         self.assertEqual(result["cache"], "temporary")
         self.call("ack", result["fingerprint"])
-        self.assertEqual(self.call("audit", data=self.work / "absent")["status"], "unchanged")
+        self.assertEqual(self.call("audit")["status"], "unchanged")
+
+    def test_suspect_guidance_name_is_withheld_but_change_is_reviewed(self):
+        folder = self.guide / "agent-shared/hooks"
+        folder.mkdir(parents=True)
+        private_name = "sk-" + "x" * 24
+        path = folder / private_name
+        path.write_text("initial")
+        self.commit(self.guide)
+        report = self.call("audit")
+        names = [name for name in report["guidance_changed"] if name.startswith("[withheld] ")]
+        self.assertEqual(len(names), 1)
+        self.assertNotIn(private_name, json.dumps(report))
+        self.call("ack", report["fingerprint"])
+        path.unlink()
+        self.commit(self.guide)
+        self.assertEqual(self.call("audit")["guidance_changed"], names)
 
     def test_blocks_suspected_secret_without_echo(self):
         fake = "ghp_" + "x" * 28

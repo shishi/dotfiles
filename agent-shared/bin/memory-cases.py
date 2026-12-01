@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Search committed memories by meaning with a local multilingual sentence encoder."""
+"""List committed case sections and track reviewed memory and guidance changes."""
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import errno
@@ -9,73 +10,21 @@ import stat
 import os
 from pathlib import Path
 import re
-import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
-import urllib.request
 
 BIN = Path(__file__).resolve().parent
 LIB = BIN.parent / "hooks/lib"
 sys.path.insert(0, str(LIB))
 from memory_snapshot import FENCE, block_end, git, marker_lines, read_bodies, resolve_repo
 
-REV = "2c4055b12046f11709e9df2c122e59ffbdc2f900"
-URL = f"https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/resolve/{REV}"
-ASSETS = {
-    "onnx/model_quantized.onnx": "66fc00f5f29afcaff34092e1bdd20008ca3918265a82fb9695a551e510cc4ebc",
-    "tokenizer.json": "b60b6b43406a48bf3638526314f3d232d97058bc93472ff2de930d43686fa441",  # gitleaks:allow
-}
-DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "agent-memory-cases"
-MODEL = DATA / REV
-PYTHON = DATA / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "agent-memory-cases"
 
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
-
-
-def setup():
-    MODEL.mkdir(mode=0o700, parents=True, exist_ok=True)
-    subprocess.run(["uv", "venv", "--allow-existing", "--python", ">=3.12,<3.15", DATA / "venv"], check=True)
-    subprocess.run(["uv", "pip", "install", "--python", PYTHON, "onnxruntime==1.32.0",
-                    "tokenizers==0.23.3", "numpy==2.5.5"], check=True)
-    for source, expected in ASSETS.items():
-        dest = MODEL / Path(source).name
-        if dest.exists() and digest_file(dest) == expected:
-            continue
-        with tempfile.NamedTemporaryFile(dir=MODEL, delete=False) as stream:
-            tmp = Path(stream.name)
-        try:
-            with urllib.request.urlopen(f"{URL}/{source}") as response, tmp.open("wb") as stream:
-                shutil.copyfileobj(response, stream)
-            if digest_file(tmp) != expected:
-                raise ValueError(f"Model file checksum mismatch: {dest.name}")
-            tmp.replace(dest)
-        finally:
-            tmp.unlink(missing_ok=True)
-    print("Local model installed.")
-
-
-def digest_file(path):
-    checksum = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            checksum.update(block)
-    return checksum.hexdigest()
-
-
-def start_runtime():
-    if Path(sys.prefix) == PYTHON.parent.parent:
-        return
-    if not PYTHON.exists() or any(not (MODEL / Path(f).name).exists() for f in ASSETS):
-        raise ValueError("Local semantic model unavailable. Run memory-cases.py setup first.")
-    env = os.environ.copy()
-    if env.get("NIX_LD_LIBRARY_PATH"):
-        env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [env.get("LD_LIBRARY_PATH"), env["NIX_LD_LIBRARY_PATH"]]))
-    os.execve(PYTHON, [str(PYTHON), str(Path(__file__).resolve()), *sys.argv[1:]], env)
 
 
 def tree(repo, rev):
@@ -99,42 +48,25 @@ def guidance(path):
             path.startswith(("agent-shared/hooks/", "agent-shared/bin/memory-")))
 
 
-def check_text(value):
+def screen(value, flags):
     pattern = (LIB / "memory-secret-pattern.ere").read_text().strip()
     if not pattern:
         raise ValueError("Missing secret screening pattern")
-    code = subprocess.run(["grep", "-Eiq", "--", pattern], input=value.encode(),
-                          env={**os.environ, "LC_ALL": "C"}).returncode
-    if code != 1:
-        raise ValueError("Secret screening blocked case search. No excerpts or candidate paths emitted.")
+    result = subprocess.run(["grep", flags, "--", pattern], input=value.encode(), stdout=subprocess.PIPE,
+                            env={**os.environ, "LC_ALL": "C"})
+    if result.returncode not in (0, 1):
+        raise ValueError("Secret screening failed")
+    return result
 
 
-class Encoder:
-    def __init__(self):
-        import onnxruntime as ort
-        from tokenizers import Tokenizer
-        ort.disable_telemetry_events()
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 2
-        self.runtime = ort.InferenceSession(str(MODEL / "model_quantized.onnx"), options,
-                                           providers=["CPUExecutionProvider"])
-        self.tokenizer = Tokenizer.from_file(str(MODEL / "tokenizer.json"))
-        self.tokenizer.no_padding()
-        self.tokenizer.enable_truncation(max_length=128, stride=24)
+def check_text(value):
+    if screen(value, "-Eiq").returncode == 0:
+        raise ValueError("Secret screening blocked the memory audit. No excerpts or candidate paths emitted.")
 
-    def encode(self, text):
-        import numpy as np
-        encoded = self.tokenizer.encode(text)
-        spans, vectors = [], []
-        for window in [encoded, *encoded.overflowing]:
-            ids = np.array([window.ids], dtype=np.int64)
-            inputs = {"input_ids": ids, "attention_mask": np.ones_like(ids), "token_type_ids": np.zeros_like(ids)}
-            vector = self.runtime.run(None, inputs)[0][0].mean(axis=0)
-            vectors.append(vector / max(np.linalg.norm(vector), 1e-12))
-            offsets = [pair for pair in window.offsets if pair != (0, 0)]
-            spans.append((text.count("\n", 0, offsets[0][0]) + 1,
-                          text.count("\n", 0, offsets[-1][1]) + 1) if offsets else (1, 1))
-        return spans, np.array(vectors, dtype=np.float32)
+
+def safe_guidance_names(guide):
+    allowed = set(screen("\n".join(guide), "-Eiv").stdout.decode().split("\n"))
+    return {p if p in allowed else "[withheld] " + digest(p.encode()): oid for p, oid in guide.items()}
 
 
 def case_areas(body):
@@ -162,66 +94,36 @@ def case_areas(body):
     for left, right in zip(boundaries, boundaries[1:]):
         observations = [idx for idx in range(left, right) if idx not in decisions
                         and idx not in headings and lines[idx].strip()]
-        if not observations:
-            continue
-        if left in headings:
-            portions = [(left, right)]
-        else:
-            portions = []
-            first = left
-            for idx in observations:
-                if idx + 1 < right and not lines[idx + 1].strip():
-                    portions.append((first, idx + 1))
-                    first = idx + 1
-            if any(idx >= first for idx in observations):
-                portions.append((first, right))
-        for first, end in portions:
-            while first < end and not lines[first].strip():
-                first += 1
-            while end > first and not lines[end - 1].strip():
-                end -= 1
-            prose = "".join("\n" if idx in markers else lines[idx] for idx in range(first, end))
-            yield first + 1, end, prose
+        if observations:
+            heading = lines[left].lstrip("#").strip() if left in headings else ""
+            yield dict(heading=heading, lines=[left + 1, right],
+                       excerpt=lines[observations[0]].strip()[:120])
 
 
-def load_vectors(db, repo, snapshot, files, encoder, version):
-    import numpy as np
-    rows = {key: (json.loads(spans), vectors) for key, spans, vectors in
-            db.execute("select oid, spans, vectors from embeddings where version=?", (version,))}
-    keys = files
-    missing = [p for p, key in keys.items() if key not in rows]
-    bodies = read_bodies(repo, snapshot, missing) if missing else {}
+def catalog(repo, snapshot, files, previous):
+    bodies = read_bodies(repo, snapshot, files)
+    check_text("\n".join(bodies.values()))
+    sections = []
     for path, body in bodies.items():
-        key = keys[path]
-        if key in rows:
-            continue
-        check_text(body)
-        data, vectors = [], []
-        for first, last, prose in case_areas(body):
-            spans, block = encoder.encode(prose)
-            data.extend((first, last, a + first - 1, b + first - 1) for a, b in spans)
-            vectors.append(block.tobytes())
-        rows[key] = (data, b"".join(vectors))
-        db.execute("insert or replace into embeddings values(?,?,?,?)", (version, key, json.dumps(data), rows[key][1]))
-    locations, blocks = [], []
-    for path, key in keys.items():
-        spans, vectors = rows[key]
-        if spans:
-            locations.extend((path, *row) for row in spans)
-            blocks.append(np.frombuffer(vectors, dtype=np.float32).reshape(len(spans), -1))
-    return locations, np.concatenate(blocks) if blocks else np.empty((0, 384), dtype=np.float32)
-
-
-def nearest(query, matrix, locations, limit, omit=None):
-    if not locations:
-        return []
-    scores = (query @ matrix.T).max(axis=0)
-    best = {}
-    for (path, first, last, a, b), score in zip(locations, scores):
-        case = (path, first, last)
-        if case != omit and (case not in best or score > best[case]["score"]):
-            best[case] = dict(path=path, lines=[a, b], case_lines=[first, last], score=float(score))
-    return sorted(best.values(), key=lambda row: (-row["score"], row["path"], row["lines"]))[:limit]
+        old_sections = Counter()
+        if path in previous:
+            try:
+                old = git(repo, "cat-file", "blob", previous[path])
+            except subprocess.CalledProcessError:
+                old = ""
+            old_lines = old.splitlines(keepends=True)
+            for section in case_areas(old):
+                first, last = section["lines"]
+                old_sections["".join(old_lines[first - 1:last])] += 1
+        lines = body.splitlines(keepends=True)
+        for section in case_areas(body):
+            first, last = section["lines"]
+            passage = "".join(lines[first - 1:last])
+            if old_sections[passage]:
+                old_sections[passage] -= 1
+            else:
+                sections.append(dict(path=path, **section))
+    return sections
 
 
 def output(**values):
@@ -269,28 +171,10 @@ def main():
     parser.add_argument("--guidance-repo", type=Path, default=BIN.parent.parent,
                         help="Compare committed guidance in this dotfiles checkout")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("setup", help="Install public inference dependencies and the pinned model")
-    search = commands.add_parser("search")
-    search.add_argument("query")
     audit = commands.add_parser("audit")
-    audit.add_argument("--full", action="store_true")
-    audit.add_argument("--min-score", type=float, default=0.31,
-                       help="Nominate cosine scores >= this threshold (default 0.31); use -1 for raw rankings")
-    for cmd in (search, audit):
-        cmd.add_argument("--limit", type=int, default=3, help="Candidate passages per case (default 3); use 0 for all")
+    audit.add_argument("--full", action="store_true", help="List all case sections even after acknowledgement")
     commands.add_parser("ack").add_argument("fingerprint")
     args = parser.parse_args()
-    if args.command == "setup":
-        setup()
-        return
-    if args.command == "audit" and not -1 <= args.min_score <= 1:
-        parser.error("--min-score must be between -1 and 1")
-    if getattr(args, "limit", 0) < 0:
-        parser.error("--limit must be nonnegative")
-    if args.command == "search":
-        if not args.query.strip():
-            parser.error("query must contain text")
-        check_text(args.query)
     repo = (args.repo or Path(resolve_repo())).resolve()
     snapshot = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
     all_files = tree(repo, snapshot)
@@ -301,19 +185,16 @@ def main():
     for p in ("MEMORY.md", "CONVENTIONS.md"):
         if p in all_files:
             guide["memory/" + p] = all_files[p]
-    version = digest((digest_file(Path(__file__)) + digest_file(LIB / "memory-secret-pattern.ere") + digest_file(LIB / "memory_snapshot.py") + REV).encode())
+    guide = safe_guidance_names(guide)
+    version = digest(b"".join(p.read_bytes() for p in
+                              (Path(__file__), LIB / "memory-secret-pattern.ere", LIB / "memory_snapshot.py")))
     manifest = dict(version=version, files=files, guidance=guide)
     name = digest((str(repo) + "\0" + str(args.guidance_repo.resolve())).encode())
     connection, cache_location = connect_cache(name)
     with connection as db:
         db.execute("create table if not exists state(key text primary key, value text)")
-        db.execute("create table if not exists embeddings(version text, oid text, spans text, vectors blob, primary key(version,oid))")
         prior = dict(db.execute("select key,value from state"))
         baseline = json.loads(prior.get("baseline", "{}"))
-        if args.command == "audit":
-            manifest["criteria"] = {"min_score": args.min_score, "limit": args.limit}
-        if args.command == "ack":
-            manifest["criteria"] = json.loads(prior.get("offered_criteria", "null"))
         encoded = json.dumps(manifest, sort_keys=True).encode()
         fingerprint = digest(encoded)
         if args.command == "ack":
@@ -327,40 +208,20 @@ def main():
         changed = sorted(p for p in files if files[p] != old_docs.get(p))
         old_guide = baseline.get("guidance", {})
         guide_changes = sorted(p for p in guide.keys() | old_guide.keys() if guide.get(p) != old_guide.get(p))
-        if args.command == "audit" and not args.full and baseline == manifest:
-            output(status="unchanged", cache=cache_location, fingerprint=fingerprint, snapshot=snapshot, documents=len(files), candidates={})
+        if not args.full and baseline == manifest:
+            output(status="unchanged", cache=cache_location, fingerprint=fingerprint, snapshot=snapshot,
+                   documents=len(files), catalog=[])
             return
-        start_runtime()
-        encoder = Encoder()
-        locations, matrix = load_vectors(db, repo, snapshot, files, encoder, version)
-        limit = args.limit or None
-        if args.command == "search":
-            _, query = encoder.encode(args.query)
-            output(cache=cache_location, snapshot=snapshot, documents=len(files), candidates=nearest(query, matrix, locations, limit))
-            return
-        targets = sorted(files) if (args.full or removed or guide_changes or baseline.get("version") != version
-                                    or baseline.get("criteria") != manifest["criteria"]) else changed
-        candidates = {}
-        targets = set(targets)
-        areas = {}
-        for idx, location in enumerate(locations):
-            if location[0] in targets:
-                areas.setdefault(location[:3], []).append(idx)
-        shown = set()
-        for case, indices in areas.items():
-            path, first, last = case
-            matches = nearest(matrix[indices], matrix, locations, limit, omit=case)
-            for match in matches:
-                other = (match["path"], *match["case_lines"])
-                pair = tuple(sorted((case, other)))
-                if match["score"] >= args.min_score and pair not in shown:
-                    candidates.setdefault(path, []).append(dict(source_lines=[first, last], **match))
-                    shown.add(pair)
-        db.execute("insert or replace into state values('offered_criteria',?)", (json.dumps(manifest["criteria"]),))
+        check_text("\n".join(removed))
+        guide_changes = sorted(safe_guidance_names(dict.fromkeys(guide_changes)))
+        full_catalog = args.full or bool(guide_changes) or baseline.get("version") != version
+        sections = catalog(repo, snapshot, files if full_catalog else changed, {} if full_catalog else old_docs)
+        index = git(repo, "show", f"{snapshot}:MEMORY.md") if "MEMORY.md" in all_files else ""
+        indexed = set(re.findall(r"^[-*] \[[^\]]+\]\(([^)]+)\)", index, re.MULTILINE))
         db.execute("insert or replace into state values('offered',?)", (fingerprint,))
-        output(status="review", cache=cache_location, fingerprint=fingerprint, snapshot=snapshot, documents=len(files), changed=changed,
-               removed=removed, guidance_changed=guide_changes, examined_cases=len(areas),
-               criteria=manifest["criteria"], candidates=candidates)
+        output(status="review", cache=cache_location, fingerprint=fingerprint, snapshot=snapshot,
+               documents=len(files), changed=changed, removed=removed, guidance_changed=guide_changes,
+               catalog=sections, unindexed=sorted(files.keys() - indexed))
 
 
 if __name__ == "__main__":
