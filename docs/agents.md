@@ -129,7 +129,7 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 Codex は共通指示から [poteto-mode](../codex/skills/poteto-mode/SKILL.md) を開き、依頼に合うプレイブックを選びます。Claude Code は `CLAUDE.md` から同じ入口を起動時に読み込みます。利用者から直接指定する場合は Claude Code の `/poteto-mode` と Codex の `$poteto-mode` が入口です。
 
-上流の本文と参照資料は [pstack の取り込み元](../agent-shared/pstack/UPSTREAM)に記したコミットのものです。更新時は上流の変更をこのディレクトリへ取り込み、両 CLI の `skills/poteto-mode/SKILL.md` で承認・レビュー・実行方法の差を照合します。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
+上流の本文と参照資料は [pstack の取り込み元](../agent-shared/pstack/UPSTREAM)に記したコミットのものです。更新時は上流の変更をこのディレクトリへ取り込み、両 CLI の `skills/poteto-mode/SKILL.md` でホストのツールの読み替えを照合します。pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 
