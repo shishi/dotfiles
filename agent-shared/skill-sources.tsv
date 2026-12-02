@@ -17,7 +17,6 @@ claude-review	own	-
 code-comments	own	-
 codex-delegate	own	-
 codex-review	own	-
-compact-prep	own	-
 create-rule	adapted	https://github.com/obra/superpowers
 domain-modeling	adapted	https://github.com/mattpocock/skills
 empirical-prompt-tuning	adapted	https://github.com/obra/superpowers
