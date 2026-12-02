@@ -13,7 +13,7 @@ import tempfile
 BIN = Path(__file__).resolve().parent
 LIB = BIN.parent / "hooks" / "lib"
 sys.path.insert(0, str(LIB))
-from memory_snapshot import KEY, SCOPE, block_end, file_scope, git, marker_lines, read_bodies, resolve_repo
+from memory_snapshot import BASH, KEY, SCOPE, block_end, file_scope, git, marker_lines, read_bodies, resolve_repo
 
 def scope_order(scope):
     project, separator, environment = scope.partition("/")
@@ -94,7 +94,7 @@ def publish(repo, snapshot, path, before, after):
                                     cwd=draft, stdout=output)
         if result.returncode != 1:
             raise ValueError("記憶の変更差分を生成できません")
-        subprocess.run(["bash", BIN / "memory-write-finish.sh", "--patch", repo, snapshot, patch,
+        subprocess.run([BASH, BIN / "memory-write-finish.sh", "--patch", repo, snapshot, patch,
                         "memory: update scoped decision", path], check=True)
 
 
@@ -119,7 +119,7 @@ def main():
     repo = resolve_repo()
     writing = args.command in ("set", "unset")
     if writing:
-        subprocess.run(["bash", BIN / "memory-write-preflight.sh", repo, "--read-sync"],
+        subprocess.run([BASH, BIN / "memory-write-preflight.sh", repo, "--read-sync"],
                        stdout=subprocess.DEVNULL, check=True)
     snapshot = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
     if args.command == "audit":

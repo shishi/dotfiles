@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 
 
@@ -12,6 +13,8 @@ SCOPE = rf"(?:global|env:{NAME}|project:{NAME}(?:/env:{NAME})?)"
 MARK = re.compile(rf"<!-- decision: ({KEY})(?: scope=({SCOPE}))? -->")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+# Windows の CreateProcess は PATH より System32 の bash.exe(WSL)を先に選ぶ。
+BASH = shutil.which("bash") or "bash"
 
 
 def block_end(lines, start):
@@ -61,7 +64,7 @@ def visible_body(body, path, source=None):
 
 def resolve_repo():
     resolver = Path(__file__).resolve().parents[2] / "bin/resolve-memory-dir.sh"
-    repo = subprocess.check_output(["bash", resolver], encoding="utf-8").rstrip("\r\n")
+    repo = subprocess.check_output([BASH, resolver], encoding="utf-8").rstrip("\r\n")
     if os.name == "nt":
         repo = subprocess.check_output(["cygpath", "-am", repo], encoding="utf-8").rstrip("\r\n")
     return repo
