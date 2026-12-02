@@ -53,3 +53,24 @@ ok "Codex の rollout を操作と本文の行にする"
 out=$(tm_excerpt "$work/claude.jsonl" 8)
 [ "${#out}" -le 8 ] || fail "長さの上限: ${#out}"
 ok "抜粋は指定した長さで切る"
+
+if [ -d /proc/self/fd ]; then
+  sh -c 'printf started; sleep 30; :' > "$work/task.output" 2>&1 &
+  task=$!
+  sleep 1
+  out=$(tm_activity "$work/task.output")
+  for c in /proc/[0-9]*; do read -r l < "$c/stat" 2>/dev/null || continue; set -- ${l##*) }
+    [ "$2" != "$task" ] || kill "${c#/proc/}" 2>/dev/null || true; done
+  kill $task 2>/dev/null || true; wait $task 2>/dev/null || true
+  sleep 1
+  has "$out" "output: 7 bytes" "動作状況の出力ファイル"
+  has "$out" "processes: 2 alive" "動作状況のプロセス"
+  has "$out" "sleep" "動作状況のプロセス名"
+  out=$(tm_activity "$work/task.output")
+  has "$out" "processes: none" "終わったタスクの動作状況"
+  ok "出力ファイルに書いているプロセスと子孫の生死・CPU を報告する"
+else
+  out=$(tm_activity "$work/claude.jsonl")
+  has "$out" "processes: not observable" "/proc の無い OS"
+  ok "/proc の無い OS ではプロセスを見られないと報告する"
+fi

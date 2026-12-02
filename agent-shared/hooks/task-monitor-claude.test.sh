@@ -45,7 +45,9 @@ has "$out" "Retrying (1/inf)" "停滞の起床文"
 [ "$(grep -c '^---$' "$work/judge.in")" = 3 ] || fail "判定は 3 回のはず"
 has "$(cat "$work/judge.in")" "(first check)" "1 回目の判定入力"
 has "$(cat "$work/judge.in")" "sh deps.sh" "判定入力のコマンド"
-ok "進んでいる間は起こさず、停滞したら起こす"
+has "$(cat "$work/judge.in")" "CURRENT ACTIVITY:" "判定入力の動作状況"
+has "$out" "動作状況:" "停滞の起床文の動作状況"
+ok "進んでいる間は起こさず、停滞したら動作状況を添えて起こす"
 
 answers fail
 set +e
@@ -61,8 +63,8 @@ for a in progressing-rc1 noreason; do
 done
 ok "判定役が失敗したら、出力の形が正しく見えても unclear として起こす"
 
-ln -s "$work/sub.jsonl" "$work/tasks/a1.output"
 printf '%s\n' '{"type":"assistant","sessionId":"x","message":{"content":[{"type":"tool_use","name":"Grep","input":{"pattern":"onFailure"}}]}}' > "$work/sub.jsonl"
+ln -s "$work/sub.jsonl" "$work/tasks/a1.output"
 answers stalled
 set +e
 stop '[{"id":"a1","type":"subagent","status":"running","description":"レビュー","agent_type":"correctness-reviewer"},{"id":"m1","type":"monitor","status":"running","description":"x"}]' | bash "$HOOK" >/dev/null 2>&1; rc=$?
@@ -79,7 +81,8 @@ out=$(stop "$SHELL_TASK" | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash
 e=$(( $(date +%s) - s ))
 set -e
 [ $rc = 2 ] || fail "上限: rc=$rc"; has "$out" "b1" "上限の起床文"; has "$out" "progressing" "上限の起床文"
-[ "$e" -ge 9 ] && [ "$e" -le 13 ] || fail "上限: 1 回確認した直後に起こすはず (経過 ${e}s)"
+# 2 回目の確認は 10 + 20 秒後。外部コマンドの起動が遅い Git Bash では 1 回の確認に 3 秒ほどかかるため、上限を 19 秒にする
+[ "$e" -ge 9 ] && [ "$e" -le 19 ] || fail "上限: 1 回確認した直後に起こすはず (経過 ${e}s)"
 ok "hook の制限時間が尽きる前に状態を添えて起こす"
 
 answers progressing progressing progressing progressing

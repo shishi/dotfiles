@@ -70,12 +70,14 @@ while :; do
     desc=$(jq -r '.description + " :: " + (.command // .agent_type // "")' <<<"$task")
     out="$tasks_dir/$id.output"
     if [ -e "$out" ]; then
-      if [ "$(jq -r .type <<<"$task")" = subagent ]; then cur=$(tm_excerpt "$out"); else cur=$(tail -c 3000 "$out"); fi
+      if [ "$(jq -r .type <<<"$task")" = subagent ]; then cur=$(tm_excerpt "$out") act=; else cur=$(tail -c 3000 "$out") act=$(tm_activity "$out"); fi
       prev=$(cat "$state/prev-$id" 2>/dev/null || echo "(first check)")
+      prev_act=$(cat "$state/prev-act-$id" 2>/dev/null || echo "(first check)")
       now=$(date +%s)
       since=$(( now - $(cat "$state/prev-time-$id" 2>/dev/null || echo $((now - interval * 60 * TASK_MONITOR_MINUTE / 60))) ))
-      if raw=$(printf 'TASK: %s\nSECONDS SINCE PREVIOUS CHECK: %s\n\nPREVIOUS:\n%s\n\nCURRENT:\n%s\n' \
-                 "$desc" "$since" "$prev" "$cur" | judge 2>/dev/null); then
+      if raw=$( { printf 'TASK: %s\nSECONDS SINCE PREVIOUS CHECK: %s\n\nPREVIOUS:\n%s\n\nCURRENT:\n%s\n' \
+                    "$desc" "$since" "$prev" "$cur"
+                  [ -z "$act" ] || printf '\nPREVIOUS ACTIVITY:\n%s\n\nCURRENT ACTIVITY:\n%s\n' "$prev_act" "$act"; } | judge 2>/dev/null); then
         v=$(jq -sc 'if length == 1 and .[0].is_error == false and .[0].subtype == "success"
                     and (.[0].structured_output.status | IN("progressing", "stalled", "unclear"))
                     and (.[0].structured_output.reason | type == "string" and length > 0)
@@ -88,15 +90,16 @@ while :; do
       else
         status=unclear reason="判定役から有効な判定を得られなかった"
       fi
-      printf '%s' "$cur" > "$state/prev-$id"; printf '%s\n' "$now" > "$state/prev-time-$id"
+      printf '%s' "$cur" > "$state/prev-$id"; printf '%s' "$act" > "$state/prev-act-$id"; printf '%s\n' "$now" > "$state/prev-time-$id"
     else
-      cur= status=unclear reason="出力ファイルが見つからない"
+      cur= act= status=unclear reason="出力ファイルが見つからない"
     fi
     superseded && exit 0
     summary="$summary- $id ($desc): $status ($reason)"$'\n'
+    [ -z "$act" ] || summary="$summary  動作状況: $(printf '%s' "$act" | paste -sd';' -)"$'\n'
     if [ "$status" != progressing ]; then
-      printf '監視: バックグラウンドのタスク %s (%s) が進んでいない可能性があります (%s: %s)。出力ファイル %s の最新の内容を確かめて、止まっているなら TaskStop で止め、原因を調べて、直すか別の方法で、このタスクで達成しようとしていた元の目的をやり直して。\n出力の末尾:\n%s\n' \
-        "$id" "$desc" "$status" "$reason" "$out" "$(printf '%s' "$cur" | tail -c 800)" >&2
+      printf '監視: バックグラウンドのタスク %s (%s) が進んでいない可能性があります (%s: %s)。出力ファイル %s の最新の内容を確かめて、止まっているなら TaskStop で止め、原因を調べて、直すか別の方法で、このタスクで達成しようとしていた元の目的をやり直して。\n動作状況:\n%s\n出力の末尾:\n%s\n' \
+        "$id" "$desc" "$status" "$reason" "$out" "${act:-(子エージェントは会話記録で判定)}" "$(printf '%s' "$cur" | tail -c 800)" >&2
       exit 2
     fi
   done
