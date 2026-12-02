@@ -109,6 +109,14 @@ bash ~/.agent-shared/bin/herdr-skills.sh sync
 
 CLI が入っていない端末では何もしません。手引きを取得できなかったときは、既存の skill を残して失敗を報告します。生成した skill は Git に含まれないため、clone した直後の端末や、この仕組みを取り込んだ直後の端末では、`setup.sh` か上のコマンドを実行するまで herdr-core と herdr-app の skill がありません。
 
+旧 Herdr (`herdr` CLI のターミナル) の中でエージェントを動かすと、`herdr integration install` が入れる hook がセッションの状態を Herdr へ送り、`herdr` skill が操作の手順を示します。hook は旧 Herdr のペインを示す `HERDR_SOCKET_PATH` と `HERDR_PANE_ID` が無ければ何もせず正常終了するので、herdr の入っていない端末でも登録はそのままで動きます。Herdr Core の端末は Codex のクリップボード転送のために `HERDR_ENV=1` を立てるため、`herdr` skill の確認はそこでも通ってしまいます。Herdr Core の端末では `herdr-skill-nudge.sh` が、`herdr` skill を使わないよう案内します。
+
+インストーラーはこの repo の `claude/` と `codex/` へ直接書き込むため、書き込まれたファイルを Git で管理しています。`herdr` の SKILL.md と `herdr-agent-state.sh` はインストーラーの出力のままにし、編集しません。インストーラーを再実行して差分が出たら、herdr の登録以外の変更を戻してから取り込みます。
+
+- hook の登録は、ホームディレクトリからの書き方 (`~/.claude/hooks/herdr-agent-state.sh`・`~/.codex/herdr-agent-state.sh`) に直します。インストーラーは絶対パスを書きます。
+- `codex/hooks.json` では、インストーラーが消す空のグループを元の位置に戻し、herdr の組を SessionStart の末尾に置いて `commandWindows` を付けます。下の監視の節にあるとおり、Codex は hook の信頼を登録の位置で覚えるため、位置がずれると既存の hook を信頼し直す必要が出ます。
+- インストーラーが hunk-review の SKILL.md を配布先への symlink に置き換えたら、Git の版に戻します。
+
 ## 記憶
 
 個人の記憶は非公開リポジトリで管理し、各エージェントの `memory/` から参照します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。

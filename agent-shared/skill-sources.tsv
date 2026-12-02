@@ -25,6 +25,7 @@ git-lossless-integrate	own	-
 github-review-followup	own	-
 github-writing	own	-
 grilling	managed	https://github.com/mattpocock/skills
+herdr	adapted	https://github.com/herdrdev/herdr
 herdr-core	generated	https://github.com/herdrdev/herdr-core
 herdr-app	generated	https://github.com/herdrdev/herdr-app
 hunk-review	entry	https://github.com/modem-dev/hunk
