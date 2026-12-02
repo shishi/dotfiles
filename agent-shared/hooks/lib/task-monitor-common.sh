@@ -85,6 +85,18 @@ tm_activity() {
       [ "$p/fd/$fd" -ef "$out" ] && { roots[$pid]=1; break; }
     done
   done
+  # Git Bash の /proc には Windows のプログラムが起動したプロセスが現れないため、Windows のプロセスの親子関係で数える
+  local first=${!roots[*]} wins=() w wn wnames wcpu
+  first=${first%% *}
+  if [ -n "$first" ] && [ -r "/proc/$first/winpid" ] && command -v powershell.exe >/dev/null; then
+    for pid in "${!roots[@]}"; do read -r w < "/proc/$pid/winpid" 2>/dev/null && wins+=("$w"); done
+    if IFS="|" read -r wn wnames wcpu < <(powershell.exe -NoProfile -ExecutionPolicy Bypass \
+         -File "$(cygpath -w "$(dirname "${BASH_SOURCE[0]}")/task-monitor-wintree.ps1")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
+       [ -n "$wn" ] && [ "$wn" -gt 0 ]; then
+      printf 'processes: %s alive (%s), cpu %ss total\n' "$wn" "$wnames" "$wcpu"
+      return 0
+    fi
+  fi
   local -A seen=()
   local queue=("${!roots[@]}") names=() total=0
   while [ ${#queue[@]} -gt 0 ]; do
