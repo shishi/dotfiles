@@ -44,6 +44,7 @@
     hideCampaign = true
 [pull]
 	autostash = true
+	rebase = false
 [push]
     default = current
     autoSetupRemote = true
