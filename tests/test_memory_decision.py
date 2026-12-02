@@ -1,12 +1,16 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 CLI = Path(__file__).resolve().parents[1] / "agent-shared/bin/memory-decision"
+# Windows は shebang を読まず、CreateProcess は PATH より System32 の bash.exe(WSL)を先に選ぶ。
+BASH = shutil.which("bash") or "bash"
 KEY = "shell.choice"
 MARK = f"<!-- decision: {KEY} -->\n"
 
@@ -39,13 +43,13 @@ class MemoryDecisionTest(unittest.TestCase):
     def write(self, name, body):
         target = self.repo / name
         target.parent.mkdir(exist_ok=True, parents=True)
-        target.write_text(body, encoding="utf-8")
+        target.write_text(body, encoding="utf-8", newline="")
 
     def commit(self):
         self.git("-C", self.repo, "commit", "-am", "fixture")
 
     def cli(self, *args, value=None, status=0):
-        result = subprocess.run([CLI, *args], input=value, text=True, capture_output=True, env=self.env)
+        result = subprocess.run([sys.executable, CLI, *args], input=value, text=True, capture_output=True, env=self.env)
         self.assertEqual(result.returncode, status, result.stderr)
         return result.stdout
 
@@ -86,7 +90,7 @@ class MemoryDecisionTest(unittest.TestCase):
         explicit = json.dumps({"session_id": "case", "cwd": str(self.repo), "prompt": "CORE.md",
                                "memory_lookup_manual": True})
         def run_hook(*args):
-            return subprocess.run(["bash", hook, self.repo, *args], input=explicit, env=self.env,
+            return subprocess.run([BASH, hook, self.repo, *args], input=explicit, env=self.env,
                                   text=True, capture_output=True, check=True).stdout
         marked = "".join(f"<!-- decision: sample.{idx:04} -->\n- Keep this.\n" for idx in range(400))
         self.write("CORE.md", "# Core\n" + marked + MARK + "Default value.\n" +
@@ -134,10 +138,10 @@ class MemoryDecisionTest(unittest.TestCase):
         draft = self.repo.parent / "draft"
         self.git("clone", self.remote, draft)
         for text in [MARK + "Conflicting value.\n", "<!-- decision: bad key -->\nInvalid.\n"]:
-            (draft / "shell.md").write_text(text, encoding="utf-8")
+            (draft / "shell.md").write_text(text, encoding="utf-8", newline="")
             patch = self.repo.parent / "batch.patch"
             patch.write_bytes(self.git("-C", draft, "diff", "HEAD").encode())
-            result = subprocess.run(["bash", helper, "--patch", self.repo, base, patch,
+            result = subprocess.run([BASH, helper, "--patch", self.repo, base, patch,
                                      "memory: batch update", "shell.md"], capture_output=True, env=self.env)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b"did not pass audit", result.stderr)
@@ -148,7 +152,7 @@ class MemoryDecisionTest(unittest.TestCase):
     def test_unrelated_remote_progress_and_project_file_scope(self):
         other = self.repo.parent / "other"
         self.git("clone", self.remote, other)
-        (other / "shell.md").write_text("New experience.\n")
+        (other / "shell.md").write_text("New experience.\n", encoding="utf-8", newline="")
         self.git("-C", other, "-c", "user.name=Other", "-c", "user.email=test@example.invalid",
                  "commit", "-am", "other")
         self.git("-C", other, "push")
