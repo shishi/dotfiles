@@ -65,6 +65,13 @@ marketplace_source_kind() {
     "$SETTINGS" 2>/dev/null | tr -d '\r'
 }
 
+# sparse checkout の指定がある marketplace は、同じ指定で追加しないと settings.json の項と
+# 一致せず claude が追加を拒む。
+marketplace_sparse_paths() {
+  jq -r --arg m "$1" '.extraKnownMarketplaces[$m].source.sparsePaths // [] | .[]' \
+    "$SETTINGS" 2>/dev/null | tr -d '\r'
+}
+
 marketplace_source_path() {
   jq -r --arg m "$1" '.extraKnownMarketplaces[$m].source.path // ""' \
     "$SETTINGS" 2>/dev/null | tr -d '\r'
@@ -113,7 +120,11 @@ while IFS= read -r plugin; do
 
   if ! marketplace_known "$marketplace"; then
     echo "install-plugins: adding marketplace $marketplace ($repo)"
-    if claude plugin marketplace add "$repo"; then
+    sparse=()
+    while IFS= read -r path; do
+      [ -n "$path" ] && sparse+=("$path")
+    done < <(marketplace_sparse_paths "$marketplace")
+    if claude plugin marketplace add "$repo" ${sparse[@]+--sparse "${sparse[@]}"}; then
       added=$((added + 1))
     else
       echo "install-plugins: WARN failed to add marketplace $marketplace; skip $plugin"
