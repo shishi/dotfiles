@@ -29,7 +29,8 @@ field() { jq -r "$1 // empty" <<<"$in"; }
 resolve_agent() {
   local r id best= newest=
   while IFS= read -r r; do
-    id=$(head -n 1 "$r" | jq -r --arg t "$1" --arg sid "$sid" '.payload | select(.parent_thread_id == $sid)
+    # Git Bash は / で始まる引数を Windows のパスに書き換えるため、宛先の agent_path を書き換えずに渡す
+    id=$(head -n 1 "$r" | MSYS2_ARG_CONV_EXCL="*" jq -r --arg t "$1" --arg sid "$sid" '.payload | select(.parent_thread_id == $sid)
       | select(.id == $t or .agent_path == $t or (.agent_path // "" | endswith("/" + $t))) | .id' 2>/dev/null)
     [ -n "$id" ] && { [ -z "$newest" ] || [ "$r" -nt "$newest" ]; } && best=$id newest=$r
   done < <(find "${TASK_MONITOR_CODEX_SESSIONS:-$HOME/.codex/sessions}" -name 'rollout-*.jsonl' -mmin -1440 2>/dev/null)

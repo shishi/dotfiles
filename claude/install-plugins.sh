@@ -42,6 +42,7 @@ log_normal() {
 declare -A MARKETPLACE_REPO=(
   [superpowers-marketplace]="obra/superpowers-marketplace"
   [claude-plugins-official]="anthropics/claude-plugins-official"
+  [cursor-plugins]="cursor/plugins"
 )
 
 command -v claude >/dev/null 2>&1 || { log_normal "install-plugins: claude CLI not found; skip"; exit 0; }

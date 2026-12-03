@@ -58,6 +58,8 @@ __pycache__/
 /docs/superpowers/*
 
 # BEGIN managed external skills
+/claude/skills/deslop/
 /claude/skills/grilling/
+/codex/skills/deslop/
 /codex/skills/grilling/
 # END managed external skills
