@@ -291,7 +291,8 @@
     "superpowers@superpowers-marketplace": false,
     "typescript-lsp@claude-plugins-official": true,
     "ruby-lsp@claude-plugins-official": true,
-    "vue-lsp@teachme-web-lsp": true
+    "vue-lsp@teachme-web-lsp": true,
+    "pstack@cursor-plugins": true
   },
   "extraKnownMarketplaces": {
     "claude-plugins-official": {
@@ -314,6 +315,16 @@
         "path": "/Users/shigenobu.407/dev/src/github.com/StudistCorporation/teachme_web_duvel/.claude/lsp-marketplace"
       },
       "autoUpdate": true
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins",
+        "sparsePaths": [
+          ".claude-plugin",
+          "harness/pstack"
+        ]
+      }
     }
   },
   "language": "日本語",

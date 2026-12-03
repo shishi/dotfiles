@@ -109,9 +109,13 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 ## 作業ワークフロー
 
-Codex は共通指示から [poteto-mode](../codex/skills/poteto-mode/SKILL.md) を開き、依頼に合うプレイブックを選びます。Claude Code は `CLAUDE.md` から同じ入口を起動時に読み込みます。利用者から直接指定する場合は Claude Code の `/poteto-mode` と Codex の `$poteto-mode` が入口です。
+pstack は上流のプラグインとして両 CLI に入れます。共通指示に従い、両 CLI とも pstack の `poteto-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/pstack:poteto-mode` と Codex の `$pstack:poteto-mode` が入口です。
 
-pstack の本文と参照資料は [取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットのものです。取り込み時は両 CLI の `skills/poteto-mode/SKILL.md` でツールの読み替えを照合します。
+- Claude Code は上流が公開する `pstack@cursor-plugins` を使います。`settings.json` で marketplace とプラグインを宣言し、`claude/install-plugins.sh` が導入します。中身は上流が `pstack/` から生成した Claude Code 用のツリーで、Cursor の名前は上流の [Claude Code 用の読み替え表](../agent-shared/pstack/docs/harness/claude-code.md) で読み替えます。
+- Codex は `pstack@pstack-codex` を使います。上流に Codex 用のツリーは無いため、[取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットの `agent-shared/pstack` から、上流の生成スクリプトと同じ規則で `agent-shared/pstack-codex/marketplace` を生成します。本文は変えず、Cursor の名前を使う SKILL.md に [Codex 用の読み替え表](../agent-shared/pstack-codex/codex.md) を読む一行を足します。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`poteto-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
+- `deslop` は上流の `cursor-team-kit` にあり、managed skill として両 CLI に入れます。
+
+上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換え、`node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
 
 pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
 

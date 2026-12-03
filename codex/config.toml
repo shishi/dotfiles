@@ -191,6 +191,9 @@ enabled = false
 [plugins."g-dev-qa@studist-agent-marketplace"]
 enabled = false
 
+[plugins."pstack@pstack-codex"]
+enabled = true
+
 # superpowers の skill は一覧に出さない。自前の工程 skill に取り込み済みで、アカウントに導入された plugin には
 # 上の `[plugins."superpowers@…"] enabled = false` が反映されないため、skill ごとに外す。
 [[skills.config]]
