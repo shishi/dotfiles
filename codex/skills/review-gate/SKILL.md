@@ -84,8 +84,8 @@ reviewer が別案の利点を挙げても確認基準は増やしません。�
 
 | 司令塔 | spec-scope | 同系統 correctness / adversarial | 他系統 correctness / adversarial |
 |---|---|---|---|
-| Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`codex-review`、Astra / high) |
-| Codex | Codex の新規観点 agent | Astra の新規観点 agent / high(司令塔が Sol でも同じ) | Claude CLI(`claude-review`、Opus / high) |
+| Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`codex-review`、Astra / xhigh) |
+| Codex | Codex の新規観点 agent | Astra の新規観点 agent / xhigh(司令塔が Sol でも同じ) | Claude CLI(`claude-review`、Opus / high) |
 
 - 曜日による利用制限は両方とも設けない。secrets は常時 gitleaks。
 - 同系統の確認も実装した会話の自己点検とは別に行う。両系統に同じ原要求・既存保証・
