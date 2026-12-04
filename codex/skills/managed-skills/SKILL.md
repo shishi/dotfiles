@@ -17,7 +17,7 @@ description: GitHub で配布される単体の skill を Claude Code・Codex �
 
 `add` の末尾に `claude` または `codex` を指定すると、その CLI だけに追加します。`add` は登録後に全件を同期します。`setup.sh` も同じ同期処理を呼び、導入済みの managed skill は更新対象になります。
 
-追加したら由来の一覧に `managed` と出所を記入します。本文を編集するときは先に全導入先を fork し、本文を `git add` して種類を `adapted` に変更します。削除したときは該当行を取り除きます。同じ変更で `bash tests/skill-sources.sh` を実行し、登録内容と実物が一致することを確認します。
+追加したら由来の一覧に名前・`managed`・配布元を記入し、履歴欄に manifest が指定する上流の skill のパスを記します。本文を編集するときは先に全導入先を fork し、本文を `git add` して種類を `adapted` に変更します。履歴欄には取り込み元を残します。削除したときは該当行を取り除きます。同じ変更で `bash tests/skill-sources.sh` を実行し、登録内容と実物が一致することを確認します。
 
 次の外部 skill は、既存の skill や既定の動作で足りるため導入しません。`add` で入れ直さず、同じ用途は右の列の skill を使います。
 

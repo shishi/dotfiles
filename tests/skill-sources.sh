@@ -20,28 +20,35 @@ if [ ! -f "$LEDGER" ]; then
 fi
 
 rows() { grep -v -e '^[[:space:]]*$' -e '^#' "$1"; }
-kind_of() { rows "$LEDGER" | awk -F "$TAB" -v name="$1" '$1 == name { print $2; exit }'; }
+kind_of() { awk -F "$TAB" -v name="$1" '$1 == name { print $2; exit }' "$LEDGER"; }
 tracked() { # $1=agent, $2=name
   git -C "$REPO" ls-files --error-unmatch -- "$1/skills/$2/SKILL.md" >/dev/null 2>&1
 }
 managed_repo() { rows "$MANAGED" | awk -F "$TAB" -v name="$1" '$1 == name { print $2; exit }'; }
-licensed() { # $1=出所の URL: 著作権表示のファイルが Source 行に挙げている
-  grep -h '^Source:' "$REPO"/claude/skills/*.LICENSE 2>/dev/null |
-    grep -oE 'https?://[^ ,)]+' | grep -qxF -- "$1"
+has_attribution() {
+  awk -v url="$1" '
+    /^Source:/ {
+      gsub(/,/, " ")
+      for (i = 2; i <= NF; i++) {
+        if ($i == url) found = 1
+      }
+    }
+    END { exit !found }
+  ' "$REPO"/claude/skills/*.LICENSE "$REPO/agent-shared/skill-sources.NOTICE"
 }
 
 # 一覧の各行は、種類に応じた Git 管理と管理の仕組みに合っている。
 seen=
-while IFS="$TAB" read -r name kind source extra; do
-  if [ -z "$name" ] || [ -z "$kind" ] || [ -z "$source" ] || [ -n "$extra" ]; then
-    ng "$name (a row needs exactly: name, kind, source)"
+while IFS="$TAB" read -r name kind source evidence extra; do
+  if [ -z "$name" ] || [ -z "$kind" ] || [ -z "$source" ] || [ -z "$evidence" ] || [ -n "$extra" ]; then
+    ng "$name (a row needs exactly: name, kind, source, evidence)"
     continue
   fi
   case "$TAB$seen$TAB" in *"$TAB$name$TAB"*) ng "$name (listed twice)"; continue ;; esac
   seen="$seen$TAB$name"
 
   case "$kind" in
-    own | adapted | entry)
+    own | adapted | vendored | entry)
       if ! tracked claude "$name" && ! tracked codex "$name"; then
         ng "$name ($kind, but SKILL.md is not tracked by Git)"
         continue
@@ -49,16 +56,6 @@ while IFS="$TAB" read -r name kind source extra; do
       if [ "$kind" != own ] && [ "$source" = - ]; then
         ng "$name ($kind needs its upstream in the source column)"
         continue
-      fi
-      if [ "$kind" = adapted ]; then
-        unlicensed=
-        while IFS= read -r url; do
-          [ -z "$url" ] || licensed "$url" || unlicensed="$url"
-        done <<<"${source//,/$'\n'}"
-        if [ -n "$unlicensed" ]; then
-          ng "$name (adapted from $unlicensed, but no claude/skills/*.LICENSE names it as Source)"
-          continue
-        fi
       fi
       ;;
     managed)
@@ -90,6 +87,15 @@ while IFS="$TAB" read -r name kind source extra; do
       continue
       ;;
   esac
+  if [ "$source" != - ] && [ "$kind" != managed ] && [ "$kind" != entry ]; then
+    IFS=',' read -ra urls <<< "$source"
+    for url in "${urls[@]}"; do
+      if ! has_attribution "$url"; then
+        ng "$name (no attribution for $url)"
+        continue 2
+      fi
+    done
+  fi
   ok
 done < <(rows "$LEDGER")
 
