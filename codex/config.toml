@@ -124,6 +124,11 @@ skill = "#ad7bf9"
 [desktop.open-in-target-preferences]
 global = "fileManager"
 
+[desktop.daybreak-enabled]
+accountId = "a089aa53-f72e-4142-b886-83cf8db07a54"
+userId = "user-pnVDZ6td7S1YJzGZOHdfQb2U"
+enabled = true
+
 [plugins."documents@openai-primary-runtime"]
 enabled = true
 

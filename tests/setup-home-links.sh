@@ -43,6 +43,10 @@ git -C "$DOTFILES" init -q
 printf 'runtime\n' >"$HOME_DIR/.claude/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.codex/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.agent-shared/skills/local.txt"
+# setup.sh が HOME の .gitconfig から張るリンク先。無いと Windows の git が設定を読めずに落ちる。
+for gitconfig in .gitconfig.mac .gitconfig.linux .gitconfig.win .gitignore.global; do
+  printf '' >"$DOTFILES/$gitconfig"
+done
 printf '' >"$DOTFILES/nushell/config.nu"
 printf '' >"$DOTFILES/nushell/env.nu"
 printf '' >"$DOTFILES/herdr-core/config.unix.toml"

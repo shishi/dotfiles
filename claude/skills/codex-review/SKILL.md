@@ -57,8 +57,8 @@ Herdr Core の端末では、`herdr-core` の「非対話の委譲・レビュ�
    混入する)に Write ツールで書く
 3. 実行(stdin 渡し。`$(cat ...)` のコマンド置換形は permission の prefix マッチに
    失敗しうるため使わない)。モデルは呼び出し側が `agent-delegation` と `review-gate` の許容候補から選ぶ。
-   以下の Astra / high は初期値であり、Astra がモデル単位で利用不能なら `REVIEW_MODEL` の
-   系統を `sol` へ変更し、推論量は `high` を維持する。
+   以下の Astra / xhigh は初期値であり、Astra がモデル単位で利用不能なら `REVIEW_MODEL` の
+   系統を `sol`、推論量を `high` へ変更する。
    `REVIEW_INPUT` は手順2のファイル、`REVIEW_OUTPUT`・`REVIEW_EVENTS`・`REVIEW_LOG` は
    この実行だけの一時ファイルの実パスに設定する。`PERSPECTIVE` は選んだ観点にする。
    以下の実行と結果処理は同じ Bash 呼出し内で行い、終了コードを別シェルで取り直さない。
@@ -68,7 +68,7 @@ Herdr Core の端末では、`herdr-core` の「非対話の委譲・レビュ�
    **既定はこの形** — レビューは読むだけなので `read-only` で足りる:
    ```bash
    REVIEW_MODEL=$("$HOME/.agent-shared/bin/codex-model" astra) || exit 1  # 系統の最新を解決する
-   REVIEW_EFFORT=high
+   REVIEW_EFFORT=xhigh
    PERSPECTIVE=correctness
    STARTED_AT=$(date +%s)
    # 保つため別の行で設定する。export が codex exec に届くよう、このブロックは 1 回の Bash 呼び出しで実行する
