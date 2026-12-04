@@ -3,32 +3,25 @@ name: scoop-manifest
 description: Scoop manifest の checkver・autoupdate・hash・extract_dir を変更するときや、その自動更新の不具合を調べるときに使います。通常の Scoop インストール・利用だけでは使いません。
 ---
 
-# Scoop manifest の更新と検証
+# Scoop manifest の自動更新を検証する
 
-インストールが読む値、更新テンプレート、配布アーカイブの実物を照合します。実行中の Scoop と bucket の版を確認し、実装に依存する判断はその版のソースで確かめます。
+1. 実行中の Scoop と bucket の版、対象 manifest と未コミット変更を確認します。対応する全 architecture の `url`・`hash`・`extract_dir` と `autoupdate` の配置を控えます。
+2. manifest と必要な補助ファイルを一時ディレクトリへコピーします。既存の `checkver.ps1` で `checkver.ps1 -Dir <コピー先> -App <対象名> -Update -ForceUpdate` を実行します。`-Update` は manifest を書き換えるため、`-Dir` にはコピー先の絶対パスを指定します。取得先への通信とキャッシュ書き込みも発生します。
+3. 生成差分を各 architecture のインストール時の値と照合します。配布アーカイブの一覧と実際の展開先に必要な実行ファイルがあるか確認します。バイト単位で一致しても、分かるのは現在版の差分だけです。確認した変更を repo の manifest へ反映し、対象外の差分がないか見ます。
 
-## 更新経路を再現する
+## 生成差分を読み解く
 
-1. repo にある対象 manifest と未コミット変更を確認します。対応する全 architecture の `url`・`hash`・`extract_dir` と `autoupdate` の配置を列挙します。
-2. 対象 manifest と必要な補助ファイルを一時ディレクトリへコピーします。既存の `checkver.ps1` を使い、`-Dir` がコピー先の絶対パスであることを確認します。
-3. コピーに対して `checkver.ps1 -Dir <コピー先> -App <対象名> -Update -ForceUpdate` を実行します。`-Update` は manifest を書き換えるため、検証では bucket 本体へ向けません。取得先への通信とキャッシュ書き込みも発生します。
-4. 生成差分を読み、各 architecture が使う URL、hash、展開先を照合します。バイト単位の一致は現在版で差分がない証拠です。将来の版の置換や展開が正しい証拠にはしません。
-5. 配布アーカイブの一覧と展開結果で `extract_dir` および必要な実行ファイルを確認します。検証した変更を repo の manifest へ反映し、対象外の差分がないことを確認します。
-
-## 差分を判断する条件
-
-| 確認点 | 判断 |
+| 症状 | 照合する内容 |
 |---|---|
-| 変数置換 | `substitute` は文字列置換です。標準キーは `$version` であり `${version}` ではありません。`$cleanVersion_64bit` のような接尾辞も、キーと残りの文字列として扱います |
-| 値とテンプレートの配置 | `hash` 以外の通常プロパティは、値とテンプレートが共に top-level ならそこで更新します。それ以外は architecture ごとの値を探し、テンプレートを arch 側、top-level の順に探します |
-| 更新されない値 | 値だけ top-level、テンプレートだけ arch 側の組み合わせを調べます。両方に値があると、更新された top-level より arch 側の古い値がインストールで優先される場合があります。`hash` は別分岐なので個別に確認します |
-| 空の展開結果 | 存在しない `extract_dir` の指定では、7-Zip が 0 件のまま成功終了する場合があります。終了コードだけで展開成功としません |
-| hash の取得 | 公開 checksum の利用有無とダウンロードによる計算への fallback を確認します。取得したバイトからの計算は、それが正規資材である証明にはなりません。配布元と通信経路も確認します |
+| URL や展開先の変数が残る | `substitute` は文字列置換です。標準キーは `$version` で、`${version}` とは一致しません。`$cleanVersion_64bit` のような文字列はキーとその後に残る接尾辞として読みます。 |
+| 値が更新されない、古い値でインストールされる | `hash` 以外は値とテンプレートが両方 top-level ならそこで更新します。それ以外は architecture ごとの値を探し、テンプレートは arch 側、top-level の順に探します。値だけが top-level でテンプレートが arch 側にしかない場合を確認します。両方に値があれば、インストール時に arch 側の古い値が優先されることがあります。`hash` は別分岐です。 |
+| 展開結果が空 | 存在しない `extract_dir` を指定しても 7-Zip が 0 件で成功終了する場合があります。展開物を確認します。 |
+| hash が変わった | 公開 checksum を使ったか、ダウンロードしたバイトから計算したかを調べます。後者の場合も正規資材かどうかは配布元と通信経路で確認します。 |
 
-置換と配置は [core.ps1](https://github.com/ScoopInstaller/Scoop/blob/master/lib/core.ps1) と [autoupdate.ps1](https://github.com/ScoopInstaller/Scoop/blob/master/lib/autoupdate.ps1) を参照します。将来の実装差は対象環境の版を優先します。
+置換と配置は実行版の実装を優先します。[core.ps1](https://github.com/ScoopInstaller/Scoop/blob/master/lib/core.ps1)、[autoupdate.ps1](https://github.com/ScoopInstaller/Scoop/blob/master/lib/autoupdate.ps1)
 
-## release 直後の hash 不一致
+## release 直後に hash が一致しないとき
 
-manifest の更新時刻と資材の公開完了を照合します。配布元の asset ID、size、state、digest、取得結果と、CI / Excavator のログを使います。`created_at` と `updated_at` の近さだけでは、差し替えやアップロード未完了を確定できません。
+manifest の更新時刻と資材の公開完了を、asset ID、size、state、digest、取得結果、CI / Excavator のログで照合します。`created_at` と `updated_at` の近さだけでは差し替えや転送未完了は分かりません。
 
-version が既に最新なら、通常の自動更新では hash が再計算されない場合があります。配布資材が完成したことを確認してから一時コピーで `-ForceUpdate` を実行し、生成された hash と実物を照合します。既存の不一致 hash を根拠なく手書きで置き換えません。
+version が既に最新だと通常の更新で hash を再計算しない場合があります。資材の完成後に一時コピーで `-ForceUpdate` し、生成した hash と実物を照合します。根拠なく手書きで置き換えません。

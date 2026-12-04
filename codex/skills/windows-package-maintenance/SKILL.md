@@ -3,36 +3,14 @@ name: windows-package-maintenance
 description: winget・Scoop の導入、一括更新、自己更新ロック、終了コードと導入状態の不一致を扱う。Scoop manifest の更新は scoop-manifest を使う。
 ---
 
-# Windows パッケージの導入と更新
+# Windows のパッケージを導入・更新する
 
-対象一覧と既存の実行スクリプトを、それを保管している場所 (Git 管理外のノートの場合もあり、場所は関連記憶にある) から読み、各パッケージの実状態で成否を確認します。
-この skill の選択だけでは、導入、全件更新、昇格、起動中アプリの停止を承認したことになりません。
+関連記憶から対象一覧と既存のスクリプトの保管先を調べ、その一覧・wrapper を使います。Git 管理外のノートにある場合も同じです。導入、全件更新、昇格、アプリ停止は依頼の承認範囲に従います。
 
-## 対象と実行元
+1. 検索を含め、実行前に winget は[導入と結果確認](references/winget.md)、Scoop は[導入・一括更新とロック](references/scoop.md)を読みます。package ID、source、user/global scope、実バイナリ、版と更新前の状態をツール別に確認します。
+2. コマンドの help と実装で、本体・source・bucket の自動更新や git の通信・認証を調べます。依頼に不要なら停止オプションを付けます。停止できなければ処理と通信先を先に伝えます。回避のために設定を書き換えません。
+3. 初期セットアップ・非対話実行は、その時点で存在する runtime を使います。未導入の pwsh/gsudo を前提にしません。自己更新ロック、UAC、installer の UI 待ちを調べ、人の操作が要るときは表示前に予告します。
+4. 承認済みの対象を実行し、対象ごとの出力・終了値を控えます。進捗は子 installer、ログ、I/O で確かめます。親の CPU が 0 でも停止とみなして終了させません。
+5. 同じ対象の MSIX 登録、Uninstall 登録、実行ファイル・版、更新一覧を照合し、更新済み・未実行・失敗・再起動や新規セッション待ちを分けます。途中終了後の未実行項目は成功に数えません。終了値はツール別に読み、再試行前にも実状態を確かめて重複導入と別 source からの置換を避けます。hash 不一致は配布物と manifest を調べます。
 
-1. 対象の package ID、source、user/global scope、実バイナリと版、更新前の状態を確認します。
-   既存の一覧や wrapper を複製せず使います。
-2. 導入・更新・検索のどれでも、実行前に winget は [導入と結果確認](references/winget.md)、
-   Scoop は [導入・一括更新とロック](references/scoop.md) を読みます。
-   併用時も両者の scope と exit code を混同しません。
-3. 実行する command が依頼の対象以外に起こす処理 (本体・source・bucket の自動更新、
-   それに伴う git の通信や認証) を help と実装で確認します。依頼に不要なら、その処理を
-   止める option を付けて実行します。止める option が無い場合は、起きる処理と通信先を
-   先に伝えてから実行し、設定の書き換えで回避しません。
-4. 非対話・初期セットアップでは利用可能な runtime を確認します。
-   まだ存在しない pwsh/gsudo を bootstrap の前提にしません。
-5. 更新中の自己ロック、UAC、installer の UI 待ちを確認し、必要な人間の操作は表示前に予告します。
-
-## 実行と照合
-
-- 承認された対象を実行し、対象ごとの出力、終了値、最終状態を保持します。
-  一件の失敗で後続が消えた場合を、後続の成功に数えません。
-- 非ゼロ終了だけで再導入せず、MSIX 登録、Uninstall 登録、実行ファイル/版と更新一覧を照合します。
-  逆にコード 0 だけで全件成功としません。
-- 進捗は子 installer、ログ、I/O も確認します。親の CPU が 0 というだけで kill しません。
-- 再試行前に現在の実状態を読み、重複導入や別 source からの置換を避けます。
-  hash 不一致を通常の更新として無視せず、配布物と manifest の原因を調べます。
-- 終了後は更新済み、未実行、失敗、再起動/新規セッション待ちを分け、同じ対象の版を再取得します。
-
-不足 CLI をどこから供給するかは `missing-tools`、Scoop の checkver/autoupdate/hash は
-`scoop-manifest`、シェルやレジストリの観測差は `windows-script-diagnostics` が扱います。
+CLI の供給は `missing-tools`、Scoop の checkver/autoupdate/hash は `scoop-manifest`、シェルやレジストリの観測差は `windows-script-diagnostics` を使います。
