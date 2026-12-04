@@ -66,11 +66,12 @@ case "${2:-}" in
     cat >"$destination/$name/SKILL.md" <<SKILL
 ---
 description: Test skill
-metadata:
+metadata: # upstream metadata
     github-path: skills/$name
     github-pinned: pinned-version
     github-ref: refs/heads/main
     github-repo: https://github.com/$repo
+    github-repo-id: "12345"
     github-tree-sha: 0123456789abcdef
 name: $name
 ---
@@ -108,6 +109,10 @@ if run_manager add example/skills formatter; then
   assert "add installs the Claude copy" test -f "$HOME_DIR/.claude/skills/formatter/.dotfiles-managed-skill"
   assert "add installs the Codex copy" test -f "$HOME_DIR/.agent-shared/skills/formatter/.dotfiles-managed-skill"
   assert "install runs without interactive prompts" grep -q $'^skill install .*\tprompt=1$' "$FAKE_GH_CALLS"
+  mv "$HOME_DIR/.claude/skills/formatter/SKILL.md" "$TMP/formatter.md"
+  run_manager list || ng "list completes with a partially installed skill"
+  assert "list requires a managed marker and skill body per target" grep -Fq $'\tclaude=missing,codex=installed' "$TMP/output"
+  mv "$TMP/formatter.md" "$HOME_DIR/.claude/skills/formatter/SKILL.md"
   assert "managed copies stay out of Git status" sh -c '
     git -C "$1" check-ignore -q claude/skills/formatter/.dotfiles-managed-skill &&
       git -C "$1" check-ignore -q codex/skills/formatter/.dotfiles-managed-skill
@@ -192,6 +197,7 @@ else
 fi
 if run_manager fork reviewer; then
   assert "retry preserves the recorded provenance" cmp "$TMP/expected-source" "$codex_reviewer.skill-source"
+  assert "fork preserves a comment on the removed metadata fields" grep -Fxq 'metadata: {} # upstream metadata' "$codex_reviewer/SKILL.md"
   assert "fork preserves the current contents" grep -q '^local change$' "$HOME_DIR/.claude/skills/reviewer/SKILL.md"
   assert "fork removes GitHub update metadata" sh -c '! grep -q "github-" "$1"' sh "$HOME_DIR/.claude/skills/reviewer/SKILL.md"
   assert "fork makes the skill unmanaged" test ! -e "$HOME_DIR/.claude/skills/reviewer/.dotfiles-managed-skill"
@@ -248,9 +254,23 @@ SH
 chmod +x "$DOTFILES/.git/dotfiles-hooks/refresh-skill-sources"
 printf 'direct\texample/skills\tdirect\tclaude\n' >> "$DOTFILES/agent-shared/managed-skills.tsv"
 touch "$DOTFILES/claude/skills/direct/.dotfiles-managed-skill"
-echo 'Local fork' > "$DOTFILES/claude/skills/direct/SKILL.md"
+cat > "$DOTFILES/claude/skills/direct/SKILL.md" <<'SKILL'
+---
+name: direct
+description: |
+  github-repo-id: is required in our payload
+metadata: # source information
+    github-repo-id: "12345"
+    github-ref: refs/heads/main
+    local-example: |
+        github-ref: our example
+---
+Local fork
+SKILL
 CLAUDE_CONFIG_DIR="$DOTFILES/claude" run_manager fork direct claude || ng "fork completes before refresh"
 assert "fork invokes the installed refresh hook with the new source available" test -s "$DOTFILES/.git/fork-refresh"
+assert "fork preserves the description and nested metadata examples" \
+  sh -c 'grep -Fxq "  github-repo-id: is required in our payload" "$1" && grep -Fxq "        github-ref: our example" "$1" && ! grep -Fq "12345" "$1"' sh "$DOTFILES/claude/skills/direct/SKILL.md"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

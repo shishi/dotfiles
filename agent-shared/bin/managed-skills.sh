@@ -82,10 +82,10 @@ manager_owns_skill() {
   [ -f "$1/$MARKER" ] && ! git -C "$1" ls-files --error-unmatch -- SKILL.md >/dev/null 2>&1
 }
 
-skill_root() {
+get_skill_root() {
   case "$1" in
-    claude) printf '%s\n' "$CLAUDE_SKILLS" ;;
-    codex) printf '%s\n' "$CODEX_SKILLS" ;;
+    claude) printf -v "$2" '%s' "$CLAUDE_SKILLS" ;;
+    codex) printf -v "$2" '%s' "$CODEX_SKILLS" ;;
     *) return 1 ;;
   esac
 }
@@ -142,7 +142,7 @@ refresh_gitignore() {
 prune_managed() {
   local agent root marker path name
   for agent in claude codex; do
-    root="$(skill_root "$agent")"
+    get_skill_root "$agent" root
     for marker in "$root"/*/"$MARKER"; do
       [ -f "$marker" ] || continue
       path="$(dirname "$marker")"
@@ -161,7 +161,7 @@ prune_managed() {
 
 sync_one() { # $1=name, $2=repo, $3=selector, $4=agent
   local name="$1" repo="$2" selector="$3" agent="$4" root path staging
-  root="$(skill_root "$agent")" || return 1
+  get_skill_root "$agent" root || return 1
   path="$root/$name"
   mkdir -p "$root" || return 1
 
@@ -236,7 +236,7 @@ add_skill() {
   [ -z "$record" ] || die "$name is already managed"
   for agent in claude codex; do
     targets_include "$targets" "$agent" || continue
-    root="$(skill_root "$agent")"
+    get_skill_root "$agent" root
     path="$root/$name"
     if { [ -e "$path" ] || [ -L "$path" ]; } && ! manager_owns_skill "$path"; then
       die "$path already exists and is not manager-owned"
@@ -258,7 +258,7 @@ EOF
   write_manifest "$name" || die "could not update $MANIFEST"
   for agent in claude codex; do
     targets_include "$targets" "$agent" || continue
-    root="$(skill_root "$agent")"
+    get_skill_root "$agent" root
     path="$root/$name"
     if manager_owns_skill "$path"; then
       rm -rf "$path" || failed=$((failed + 1))
@@ -276,15 +276,33 @@ strip_github_metadata() { # $1=SKILL.md
   tmp="$(mktemp "$(dirname "$file")/.SKILL.md.XXXXXX")" || return 1
   awk '
     {
-      if ($0 == "---") delimiters++
-      if (delimiters == 1 && $0 ~ /^[[:space:]]+github-(path|pinned|ref|repo|tree-sha):/) next
-      lines[++count]=$0
-      in_front[count]=(delimiters == 1)
+      if ($0 ~ /^---\r?$/) delimiters++
+      if (/^[^[:space:]#]/) header = 0
+      if (delimiters == 1 && /^metadata:([[:space:]]*|[[:space:]]+#.*)$/) {
+        header = NR
+        depth = 0
+        skip_value = 0
+      } else if (header && match($0, /^ +[^ #]/)) {
+        indent = RLENGTH - 1
+        if (!depth) depth = indent
+        if (indent == depth) {
+          skip_value = substr($0, indent + 1) ~ /^github-(path|pinned|ref|repo|repo-id|tree-sha):([[:space:]]|$)/
+        }
+        if (skip_value) {
+          removed[header] = 1
+          next
+        }
+        retained[header] = 1
+      }
+      lines[NR] = $0
     }
     END {
-      for (i=1; i<=count; i++) {
-        if (in_front[i] && lines[i] == "metadata:" &&
-            (i == count || lines[i+1] !~ /^[[:space:]]/)) continue
+      for (i = 1; i <= NR; i++) {
+        if (!(i in lines)) continue
+        if (i in removed && !(i in retained)) {
+          if (!index(lines[i], "#")) continue
+          sub(/^metadata:/, "metadata: {}", lines[i])
+        }
         print lines[i]
       }
     }
@@ -312,7 +330,7 @@ EOF
   for agent in claude codex; do
     targets_include "$selected" "$agent" || continue
     targets_include "$targets" "$agent" || die "$name is not managed for $agent"
-    root="$(skill_root "$agent")"
+    get_skill_root "$agent" root
     path="$root/$name"
     source_file="$path.skill-source"
     [ -f "$path/SKILL.md" ] || die "$path/SKILL.md is missing"
@@ -326,7 +344,7 @@ EOF
 
   for agent in claude codex; do
     targets_include "$selected" "$agent" || continue
-    root="$(skill_root "$agent")"
+    get_skill_root "$agent" root
     path="$root/$name"
     [ -f "$path/$MARKER" ] || continue
     source_file="$path.skill-source"
@@ -370,9 +388,9 @@ list_skills() {
     state=
     for agent in claude codex; do
       targets_include "$targets" "$agent" || continue
-      root="$(skill_root "$agent")"
+      get_skill_root "$agent" root
       [ -z "$state" ] || state="$state,"
-      if [ -f "$root/$name/$MARKER" ]; then
+      if [ -f "$root/$name/$MARKER" ] && [ -f "$root/$name/SKILL.md" ]; then
         state="$state$agent=installed"
       else
         state="$state$agent=missing"
