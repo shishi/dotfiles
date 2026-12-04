@@ -40,7 +40,6 @@ log_normal() {
 # それと二重に保持している。ここに無い marketplace で WARN が出たら、まず
 # settings.json のその項を見ること (追跡対象なので手元にある)。
 declare -A MARKETPLACE_REPO=(
-  [superpowers-marketplace]="obra/superpowers-marketplace"
   [claude-plugins-official]="anthropics/claude-plugins-official"
   [cursor-plugins]="cursor/plugins"
 )
