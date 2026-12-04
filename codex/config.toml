@@ -1,6 +1,6 @@
 personality = "friendly"
 # model は書かない。版を固定すると新しい世代が出ても古いモデルを使い続けるため、CLI の既定 (最新の推奨モデル) に任せる。
-model_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
 # Codex は skill 一覧の上限をコンテキストウィンドウの 2% で決め、超えると説明文を後ろから切る。各モデルの既定の
 # コンテキストウィンドウでは「いつ使うか」の条件が切れて skill を選べなくなるため、モデル一覧の max_context_window まで広げる。
 # [skills].max_context_tokens は 10000 で頭打ちになり、アカウントに導入された plugin の分を含む全文が収まらない。
@@ -17,6 +17,8 @@ mcp_oauth_credentials_store = "file"
 # 監視 hook (task-monitor-codex.sh) は、バックグラウンドのコマンドを空の write_stdin で最長 40 分待たせる。
 # 既定の 5 分では、その待ち時間が切り詰められる。
 background_terminal_max_timeout = 2400000
+
+model = "gpt-6-sol"
 
 [agents]
 enabled = true
@@ -122,6 +124,11 @@ skill = "#ad7bf9"
 
 [desktop.open-in-target-preferences]
 global = "fileManager"
+
+[desktop.daybreak-enabled]
+accountId = "a089aa53-f72e-4142-b886-83cf8db07a54"
+userId = "user-pnVDZ6td7S1YJzGZOHdfQb2U"
+enabled = true
 
 [plugins."documents@openai-primary-runtime"]
 enabled = true
