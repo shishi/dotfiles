@@ -78,7 +78,10 @@ DELEGATE_EFFORT=medium
 ROLE=explore
 gitleaks dir "$WORK/prompt.md" --no-banner || exit 98
 mkdir "$WORK/run.claim" || exit 96
-SCHEMA=$(jq -c . "$HOME/.codex/skills/claude-delegate/schema.json") || exit 1
+SCHEMA=$(jq -c . "$HOME/.codex/skills/claude-delegate/schema.json") || {
+  rmdir "$WORK/run.claim"
+  exit 1
+}
 STARTED_AT=$(date +%s)
 AGENT_DELEGATED_SESSION=1 claude -p --model "$DELEGATE_MODEL" --effort "$DELEGATE_EFFORT" --permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config --json-schema "$SCHEMA" --output-format json < "$WORK/prompt.md" > "$WORK/result.json" 2> "$WORK/run.log"
 rc=$?
@@ -124,5 +127,6 @@ CLI の構造化出力と権限は [公式の非対話実行](https://code.claud
 | 97 | 正常終了したが利用可能な構造化結果が無い |
 | 98 | 秘密情報検査で停止。検出ありと検査不能をともに含む |
 
-その他の非ゼロは CLI 自体の失敗です。実行期限でプロセスを停止した場合、途中の変更は
+schema の読み込みに失敗した場合は、原因を直して同じ `WORK` で再実行できます。
+CLI 自体が失敗した場合はその終了コードを返します。実行期限でプロセスを停止した場合、途中の変更は
 残っていても最終 JSON が無いことがあります。停止と実物を確認してから引き取ります。

@@ -160,7 +160,10 @@ gitleaks dir "$WORK/prompt.md" --no-banner || exit 98   # 検出あり・実行�
 # 起動済みの目印を作る前に解決する。失敗後に再実行しても「起動済み」(96) と誤らないため
 DELEGATE_MODEL=$("$HOME/.agent-shared/bin/codex-model" sol) || exit 1  # 仕事内容に応じて選んだ系統
 mkdir "$WORK/run.claim" || exit 96    # 既に委譲を起動している、または目印を作れない
-cp "$HOME/.claude/skills/codex-delegate/schema.json" "$WORK/schema.json" || exit 1
+cp "$HOME/.claude/skills/codex-delegate/schema.json" "$WORK/schema.json" || {
+  rmdir "$WORK/run.claim"
+  exit 1
+}
 NET=false               # ネットワークが要るタスクだけ true(workspace-write でのみ読まれる)
 DELEGATE_EFFORT=medium    # 仕事内容に応じて選んだ推論量
 ROLE=explore             # explore / chore / implement
@@ -216,8 +219,8 @@ exit "$rc"
 | 98 | gitleaks で停止(検出あり、または gitleaks が動かない) | 検出をゼロにして 3 を再実行する(作業ディレクトリは残っている) |
 | 143 | SIGTERM で終了した | timeout 等の原因と旧実行の停止、途中の変更・結果を確認してから引取りを判断 |
 
-その他の非ゼロは codex 自身の失敗(認証・利用枠・schema 不一致)で、stderr とイベントの
-末尾を各最大 4,000 バイト返す。`--json` はイベント側だけを変え、`-o` の結果 JSON は維持する。
+モデルの取得や schema のコピーに失敗したら、起動前のエラーを直して同じ `WORK` で再実行できる。
+codex 自身が失敗した場合はその終了コードと、stderr・イベントの末尾を各最大 4,000 バイト返す。`--json` はイベント側だけを変え、`-o` の結果 JSON は維持する。
 記録は司令塔が private state へ書ける経路で実行し、委譲先の書込許可は広げない。
 実績記録のパスはレビューまで保持し、検証結果と採用指摘を追記する。
 
