@@ -30,6 +30,8 @@
 !/codex/g-dev-qa.config.toml
 !/codex/auto-review-template.LICENSE
 !/codex/hooks.json
+# herdr integration install が書く旧 Herdr 用の hook。herdr の無い端末でも hooks.json の登録が動くよう追跡する。
+!/codex/herdr-agent-state.sh
 !/codex/agents/
 !/codex/agents/**
 !/codex/hooks/

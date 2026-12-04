@@ -17,7 +17,6 @@ claude-review	own	-
 code-comments	own	-
 codex-delegate	own	-
 codex-review	own	-
-compact-prep	own	-
 create-rule	adapted	https://github.com/obra/superpowers
 domain-modeling	adapted	https://github.com/mattpocock/skills
 empirical-prompt-tuning	adapted	https://github.com/obra/superpowers
@@ -27,6 +26,7 @@ github-review-followup	own	-
 github-writing	own	-
 deslop	managed	https://github.com/cursor/plugins
 grilling	managed	https://github.com/mattpocock/skills
+herdr	adapted	https://github.com/herdrdev/herdr
 herdr-core	generated	https://github.com/herdrdev/herdr-core
 herdr-app	generated	https://github.com/herdrdev/herdr-app
 hunk-review	entry	https://github.com/modem-dev/hunk
