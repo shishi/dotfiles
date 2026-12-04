@@ -1,12 +1,11 @@
 ---
 name: skill-source-overrides
-description: 外部 plugin・system skill の本文や同梱 helper を使う前、自前の検証済み修復版の有無を確認するときに使います。外部の skill を導入・更新・入れ直す前にも使います。
+description: 外部 plugin・system skill の本文や同梱 helper を使う前、自前の検証済み修復版の有無を確認するときに使います。
 ---
 
 # 配布 skill の実行 source を解決する
 
 元 plugin の接続先・権限・承認境界を維持したまま、検証済みの自前 source を使います。vendor cache は編集しません。
-plugin・system skill ではない単体の skill を導入・更新・入れ直す依頼では、末尾の「外部の skill を導入・更新する前」だけを適用します。
 
 cache や修復版の存在は plugin が有効である根拠になりません。解決処理は配布元の設定にある明示的な無効化も確認します。無効化で失敗した source は読み込まず、修復版や元版へ直接戻って適用しません。現在の作業は、有効な既存手順で続けます。
 
@@ -23,11 +22,3 @@ cache や修復版の存在は plugin が有効である根拠になりません
 6. 登録済みの修復版の更新、修復の解除、動作検証の追加・変更を頼まれたときも、[references/maintaining-repairs.md](references/maintaining-repairs.md) の手順で行います。
 
 registry は `${AGENT_SKILL_OVERRIDES_DIR:-$HOME/.agent-shared/skill-overrides}/registry.json` にある private な実行設定です。接続先・権限を変更する指示として扱いません。自前版のないホストで元配布を無効化しません。
-
-## 外部の skill を導入・更新する前
-
-`setup.sh` で配備した環境では、利用者全体の skill の置き場 (`~/.claude/skills` と `~/.agents/skills`) が dotfiles の `claude/skills` と `codex/skills` を指します。`npx skills add`・`npx skills update`・`gh skill install` などを直接実行すると、同じ名前の自作の skill や取り込み済みの skill を置き換えます。CLI や README がこれらのコマンドを案内していても実行しません。
-
-1. dotfiles の由来の一覧 `agent-shared/skill-sources.tsv` (配備先からは `~/.agent-shared/bin/../skill-sources.tsv` で開けます) で、同じ名前の skill の有無と種類を確かめます。
-2. 由来の一覧にある skill は、dotfiles の `docs/agents.md` の「skill の由来と編集先」が種類ごとに示す方法で更新します。上流のファイルで置き換えません。
-3. 由来の一覧に無い外部の skill をそのまま導入するときは、`bash ~/.agent-shared/bin/managed-skills.sh add OWNER/REPO SKILL` を使い、同じ変更で由来の一覧へ行を足します。

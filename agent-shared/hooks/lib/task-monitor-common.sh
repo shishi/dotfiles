@@ -56,3 +56,59 @@ tm_excerpt() {
     else empty end
   ' "$file" | tail -c "$bytes"
 }
+
+# シェルのタスクが動いているかを、出力の中身とは別に示す: tm_activity <output-file>
+# 出力ファイルの大きさと最後に書かれてからの秒数に加え、その出力ファイルを標準出力か標準エラーにしている
+# プロセスと子孫の数・名前・CPU 秒の合計を返す。出力を最後にまとめて書くコマンドでも、生きているかを判断できる。
+# プロセスは /proc の fd で出力ファイルから特定する (Linux と Git Bash の MSYS)。/proc の無い OS では見られないと返す。
+tm_activity() {
+  local out=$1 size mtime now p fd pid name tick line
+  now=$(date +%s)
+  if read -r size mtime < <(stat -c '%s %Y' "$out" 2>/dev/null || stat -f '%z %m' "$out" 2>/dev/null); then
+    printf 'output: %s bytes, last written %ss ago\n' "$size" $((now - mtime))
+  fi
+  if [ ! -d /proc/self/fd ]; then
+    echo "processes: not observable on this OS"
+    return 0
+  fi
+  tick=$(getconf CLK_TCK 2>/dev/null || echo 100)
+  declare -A parent=() comm=() ticks=() roots=()
+  for p in /proc/[0-9]*; do
+    pid=${p#/proc/}
+    # comm は括弧内に空白を含みうるため、最後の ") " より後を欄として読む
+    read -r line < "$p/stat" 2>/dev/null || continue
+    name=${line#*(}; name=${name%)*}
+    set -- ${line##*) }
+    parent[$pid]=$2 comm[$pid]=$name ticks[$pid]=$(( ${12:-0} + ${13:-0} ))
+    for fd in 1 2; do
+      # -ef は同じファイルかを外部コマンドなしで比べる (プロセスごとに readlink を起動すると数秒かかる)
+      [ "$p/fd/$fd" -ef "$out" ] && { roots[$pid]=1; break; }
+    done
+  done
+  # Git Bash の /proc には Windows のプログラムが起動したプロセスが現れないため、Windows のプロセスの親子関係で数える
+  local first=${!roots[*]} wins=() w wn wnames wcpu
+  first=${first%% *}
+  if [ -n "$first" ] && [ -r "/proc/$first/winpid" ] && command -v powershell.exe >/dev/null; then
+    for pid in "${!roots[@]}"; do read -r w < "/proc/$pid/winpid" 2>/dev/null && wins+=("$w"); done
+    if IFS="|" read -r wn wnames wcpu < <(powershell.exe -NoProfile -ExecutionPolicy Bypass \
+         -File "$(cygpath -w "$(dirname "${BASH_SOURCE[0]}")/task-monitor-wintree.ps1")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
+       [ -n "$wn" ] && [ "$wn" -gt 0 ]; then
+      printf 'processes: %s alive (%s), cpu %ss total\n' "$wn" "$wnames" "$wcpu"
+      return 0
+    fi
+  fi
+  local -A seen=()
+  local queue=("${!roots[@]}") names=() total=0
+  while [ ${#queue[@]} -gt 0 ]; do
+    pid=${queue[0]}; queue=("${queue[@]:1}")
+    [ -n "${seen[$pid]:-}" ] && continue
+    seen[$pid]=1 names+=("${comm[$pid]}") total=$((total + ${ticks[$pid]:-0}))
+    for p in "${!parent[@]}"; do [ "${parent[$p]}" = "$pid" ] && queue+=("$p"); done
+  done
+  if [ ${#seen[@]} -eq 0 ]; then
+    echo "processes: none (the task's processes have exited)"
+  else
+    printf 'processes: %s alive (%s), cpu %s.%02ds total\n' "${#seen[@]}" "$(printf '%s\n' "${names[@]}" | sort -u | paste -sd, -)" \
+      $((total / tick)) $(( (total % tick) * 100 / tick ))
+  fi
+}

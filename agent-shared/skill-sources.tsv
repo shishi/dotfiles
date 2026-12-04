@@ -24,6 +24,7 @@ git-commit	own	-
 git-lossless-integrate	own	-
 github-review-followup	own	-
 github-writing	own	-
+deslop	managed	https://github.com/cursor/plugins
 grilling	managed	https://github.com/mattpocock/skills
 herdr	adapted	https://github.com/herdrdev/herdr
 herdr-core	generated	https://github.com/herdrdev/herdr-core
@@ -35,6 +36,7 @@ investigation-discipline	adapted	https://github.com/obra/superpowers
 lan-diagnostics	own	-
 leaf-preview	own	-
 logging	own	-
+managed-skills	own	-
 memory-consolidate	own	-
 memory-retrieval	own	-
 missing-tools	own	-
@@ -42,7 +44,6 @@ modern-web-guidance	own	-
 nix-binary-cache	own	-
 nixos-binary-runtime	own	-
 openwhispr-dictionary-tuning	own	-
-poteto-mode	adapted	https://github.com/cursor/plugins/tree/main/pstack
 precedent-research	own	-
 relational-data-modeling	own	-
 review-gate	adapted	https://github.com/obra/superpowers

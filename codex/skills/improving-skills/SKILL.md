@@ -9,7 +9,7 @@ skill への変更は、足したい文をどこに書くかではなく、変�
 
 ## 1. 対象と周辺を読む
 
-1. 実際に使われている版を特定します。skill を管理する repo の規約で、対象の由来と編集先を確かめます。この dotfiles では、由来の一覧 `agent-shared/skill-sources.tsv` と `docs/agents.md` の「skill の由来と編集先」に従います。plugin・system skill を直すときと、外部の skill を導入・更新するときは、[skill-source-overrides](../skill-source-overrides/SKILL.md) で修復版の有無と使う版を先に決めます。
+1. 実際に使われている版を特定します。skill を管理する repo の規約で、対象の由来と編集先を確かめます。この dotfiles では、由来の一覧 `agent-shared/skill-sources.tsv` と `docs/agents.md` の「skill の由来と編集先」に従います。plugin・system skill を直すときは、[skill-source-overrides](../skill-source-overrides/SKILL.md) で修復版の有無と使う版を先に決めます。単体の外部 skill の導入・更新は [managed-skills](../managed-skills/SKILL.md) に従います。
 2. その版の description と、SKILL.md・references/ の全文を読みます。一部の節だけを読んで直しません。
 3. 対象の名前で検索し、対象を参照する skill・共通指示と、対象が参照する skill を読みます。重複と矛盾は skill の外にも及ぶためです。
 4. 変更の動機 (依頼、指摘、観測された失敗) を確かめます。エージェントの挙動への指摘が動機なら、[create-rule](../create-rule/SKILL.md) の手順で前提と適用されなかった経路を先に調べます。この skill は本文を直す段階で使います。

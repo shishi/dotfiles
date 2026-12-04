@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Resolve and update marked decisions in committed personal memory."""
+
+import argparse
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+BIN = Path(__file__).resolve().parent
+LIB = BIN.parent / "hooks" / "lib"
+sys.path.insert(0, str(LIB))
+from memory_snapshot import BASH, KEY, SCOPE, block_end, file_scope, git, marker_lines, read_bodies, resolve_repo
+
+def scope_order(scope):
+    project, separator, environment = scope.partition("/")
+    if separator:
+        return ["global", environment, project, scope]
+    return ["global"] if scope == "global" else ["global", scope]
+
+
+@dataclass(frozen=True)
+class Decision:
+    scope: str
+    key: str
+    path: str
+    start: int
+    end: int
+    value: str
+
+
+def decisions(bodies):
+    entries = {}
+    for path, body in bodies.items():
+        lines = body.splitlines(keepends=True)
+        for idx, marker in marker_lines(lines):
+            end = block_end(lines, idx + 1)
+            if not marker or end == idx + 1:
+                raise ValueError(f"決定の記法または本文を確認してください ({path}:{idx + 1})")
+            key, scope = marker.groups()
+            default = file_scope(path)
+            if default != "global" and scope and default not in scope_order(scope):
+                raise ValueError(f"プロジェクトと適用範囲が一致しません ({path}:{idx + 1})")
+            scope = scope or default
+            old = entries.get((scope, key))
+            if old:
+                raise ValueError(f"決定の識別子が重複しています ({old.path}:{old.start + 1}, {path}:{idx + 1})")
+            entries[scope, key] = Decision(scope, key, path, idx, end,
+                                            "".join(lines[idx + 1:end]).rstrip("\r\n"))
+    return entries
+
+
+def scan(body):
+    pattern = (LIB / "memory-secret-pattern.ere").read_text().rstrip("\n")
+    if not pattern:
+        raise ValueError("秘密情報を検査する設定が空です")
+    result = subprocess.run(["grep", "-Eiq", "--", pattern], input=body.encode(),
+                            env={**os.environ, "LC_ALL": "C"})
+    if result.returncode != 1:
+        raise ValueError("秘密情報の可能性または検査失敗のため、本文を出力・保存できません")
+
+
+def read_store(repo, snapshot):
+    index = git(repo, "show", f"{snapshot}:MEMORY.md")
+    scan(index)
+    links = set(re.findall(r"^- \[[^\]]+\]\(([^)]+\.md)\)", index, re.MULTILINE))
+    links.add("CORE.md")
+    paths = []
+    for row in git(repo, "ls-tree", "-rz", snapshot).split("\0"):
+        if not row:
+            continue
+        mode_type, path = row.split("\t", 1)
+        if path in links and path not in ("CONVENTIONS.md", "MEMORY.md") and not path.startswith("archives/"):
+            if not mode_type.startswith(("100644 blob ", "100755 blob ")) or "\n" in path or "\r" in path:
+                raise ValueError("記憶の参照先は通常のファイルにしてください")
+            paths.append(path)
+    return read_bodies(repo, snapshot, paths)
+
+
+def publish(repo, snapshot, path, before, after):
+    with tempfile.TemporaryDirectory(prefix="memory-decision-") as directory:
+        draft = Path(directory)
+        for side, body in (("a", before), ("b", after)):
+            target = draft / side / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(body.encode())
+        patch = draft / "decision.patch"
+        with patch.open("wb") as output:
+            result = subprocess.run(["git", "-c", "core.autocrlf=false", "diff", "--no-index",
+                                     "--no-prefix", "--no-ext-diff", "--", "a/" + path, "b/" + path],
+                                    cwd=draft, stdout=output)
+        if result.returncode != 1:
+            raise ValueError("記憶の変更差分を生成できません")
+        subprocess.run([BASH, BIN / "memory-write-finish.sh", "--patch", repo, snapshot, patch,
+                        "memory: update scoped decision", path], check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("get", "list", "audit", "set", "unset"):
+        sub = commands.add_parser(name)
+        if name in ("get", "set", "unset"):
+            sub.add_argument("key")
+        if name != "audit":
+            sub.add_argument("--scope", default="global", required=name in ("set", "unset"))
+        if name == "audit":
+            sub.add_argument("--patch", type=Path, help="check the proposed patch against committed main")
+        if name == "set":
+            sub.add_argument("--file", help="existing indexed Markdown file for a new decision")
+    args = parser.parse_args()
+    if hasattr(args, "key") and not re.fullmatch(KEY, args.key):
+        parser.error("invalid decision key")
+    if hasattr(args, "scope") and not re.fullmatch(SCOPE, args.scope):
+        parser.error("invalid scope")
+    repo = resolve_repo()
+    writing = args.command in ("set", "unset")
+    if writing:
+        subprocess.run([BASH, BIN / "memory-write-preflight.sh", repo, "--read-sync"],
+                       stdout=subprocess.DEVNULL, check=True)
+    snapshot = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
+    if args.command == "audit":
+        if args.patch:
+            with tempfile.TemporaryDirectory(prefix="memory-audit-") as temporary:
+                draft = Path(temporary) / "draft.git"
+                subprocess.run(["git", "clone", "--quiet", "--bare", "--shared", "--", repo, draft], check=True)
+                git(draft, "read-tree", snapshot)
+                git(draft, "apply", "--cached", "--", str(args.patch.resolve()))
+                tree = git(draft, "write-tree").strip()
+                bodies = read_store(draft, tree)
+        else:
+            bodies = read_store(repo, snapshot)
+        entries = decisions(bodies)
+        sources = {entry.path for entry in entries.values()}
+        if sources:
+            scan("\n".join(bodies[path] for path in sorted(sources)))
+        print(f"{len(entries)} decisions")
+        return 0
+    bodies = read_store(repo, snapshot)
+    entries = decisions(bodies)
+    if args.command == "list":
+        effective = {}
+        for applicable in scope_order(args.scope):
+            effective.update({key: entry for (scope, key), entry in entries.items() if scope == applicable})
+        if effective:
+            scan("\n".join(bodies[path] for path in sorted({entry.path for entry in effective.values()})))
+        for key, entry in sorted(effective.items()):
+            print(key, entry.scope, f"{entry.path}:{entry.start + 1}", sep="\t")
+        return 0
+    local = entries.get((args.scope, args.key))
+    if args.command == "get":
+        effective = next((entries[(scope, args.key)] for scope in reversed(scope_order(args.scope))
+                          if (scope, args.key) in entries), None)
+        if effective is None:
+            return 1
+        scan(bodies[effective.path])
+        sys.stdout.buffer.write(effective.value.encode() + b"\n")
+        return 0
+    if args.command == "unset" and local is None:
+        return 0
+    if local:
+        path = local.path
+        if args.command == "set" and args.file and args.file != path:
+            raise ValueError("既存の決定は現在のファイルで更新してください")
+    else:
+        project = args.scope.split("/")[0]
+        path = args.file or (f"projects/{project[8:]}.md" if project.startswith("project:") else "CORE.md")
+    if path not in bodies or file_scope(path) not in scope_order(args.scope):
+        raise ValueError("指定した適用範囲に対応する既存の索引掲載ファイルを選んでください")
+    before = bodies[path]
+    lines = before.splitlines(keepends=True)
+    if args.command == "unset":
+        del lines[local.start:local.end]
+        after = "".join(lines)
+    else:
+        value = sys.stdin.buffer.read().decode().replace("\r\n", "\n").rstrip("\n")
+        value_lines = value.split("\n")
+        if not value or block_end(value_lines, 0) != len(value_lines):
+            raise ValueError("一つの段落または箇条書きの一項目を標準入力で指定してください")
+        eol = "\r\n" if "\r\n" in before else "\n"
+        value = value.replace("\n", eol)
+        scope_attr = "" if file_scope(path) == args.scope else " scope=" + args.scope
+        marked = f"<!-- decision: {args.key}{scope_attr} -->{eol}{value}{eol}"
+        if local:
+            lines[local.start:local.end] = [marked]
+            after = "".join(lines)
+        else:
+            after = before + ("" if before.endswith(eol * 2) else eol if before.endswith(eol) else eol * 2) + marked
+        parsed = decisions({path: after}).get((args.scope, args.key))
+        if not parsed or parsed.value != value:
+            raise ValueError("保存先で決定の本文を一意に読み取れません")
+    scan(after)
+    if before != after:
+        publish(repo, snapshot, path, before, after)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        print(f"memory-decision: {error}", file=sys.stderr)
+        sys.exit(2)

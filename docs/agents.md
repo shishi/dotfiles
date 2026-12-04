@@ -67,35 +67,15 @@ skill には、この repo で書いたものと、外部の成果物に由来�
 |---|---|---|---|
 | own | この repo で書いた skill | `claude/skills/`・`codex/skills/` の本文 | 無し |
 | adapted | 外部の本文を取り込んで書き直し、Git で管理する skill | 同上 | 上流の差分を読み、必要な内容を取り込む。出典は由来の一覧で確認する |
-| managed | `managed-skills.sh` が取得し、Git で管理しない skill | 直接編集しない。変更するときは `fork NAME` で導入先をすべて Git 管理へ移し、由来の一覧で種類を adapted にする。両側に導入した skill の片側だけを fork すると、両側を同じ内容に保つ規約を満たさないので、片側だけの fork は使わない | `managed-skills.sh sync` |
+| managed | 外部から取得する skill | fork 後に Git で管理 | [managed-skills](../codex/skills/managed-skills/SKILL.md) |
 | generated | 端末の CLI が出力する手引きから生成し、Git で管理しない skill | `agent-shared/skill-overlays/<skill 名>.md`。生成した SKILL.md は直接編集しない | `herdr-skills.sh sync` |
 | entry | 本文を実行時に CLI から取得する、この repo で書いた入口 | 入口の SKILL.md | CLI の更新で反映される |
 
 外部に由来する skill の出所と著作権表示は `claude/skills/*.LICENSE` にあります。plugin が配布する skill と Codex の system skill はこの由来の一覧の対象外で、修正は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) の手順で配布物とは別の場所に修正版を置きます。
 
-外部の skill をそのまま導入するときは、次の節の `managed-skills.sh add` を使います。`npx skills add` や `gh skill install` を直接実行しません。`setup.sh` が作る `~/.claude/skills` と `~/.agents/skills` はこの repo の `claude/skills` と `codex/skills` を指すため、これらのコマンドが利用者全体へ導入すると、同じ名前の skill をこの repo の中で置き換えます。CLI が同名の skill の導入を案内していても (Hunk の `hunk-review` など)、この repo の入口を使います。skill を新設・fork・廃止したら、同じ変更で由来の一覧も直します。
-
 ## 外部 skill
 
-外部 skill は `managed-skills.sh` で管理します。追加時に導入先を省略すると Claude Code と Codex の両方に導入します。
-
-```sh
-bash ~/.agent-shared/bin/managed-skills.sh add OWNER/REPO SKILL
-bash ~/.agent-shared/bin/managed-skills.sh list
-bash ~/.agent-shared/bin/managed-skills.sh sync
-bash ~/.agent-shared/bin/managed-skills.sh remove NAME
-bash ~/.agent-shared/bin/managed-skills.sh fork NAME
-```
-
-片方だけに導入するときは `add` の末尾に `claude` または `codex` を指定します。外部 skill を変更するときは、`fork NAME` で Git 管理に移してから編集します。`setup.sh` は登録済みの skill を同期します。
-
-次の外部 skill は、既存の skill や既定の動作で足りるため導入しません。`add` で入れ直さず、同じ用途は右の列の skill を使います。
-
-| 導入しない skill | 出所 | 代わりに使うもの |
-|---|---|---|
-| grill-me | mattpocock/skills | grilling |
-| grill-with-docs | mattpocock/skills | grilling と domain-modeling |
-| show-me | humanlayer/skills | 指定なし (図や要約は skill なしで書ける) |
+導入・同期・削除・fork の手順は [managed-skills](../codex/skills/managed-skills/SKILL.md) にあります。
 
 ### Herdr の skill
 
@@ -127,6 +107,8 @@ bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup '検索語'
 
 Claude Code では `~/.claude/memory` を指定します。同期できない場合はローカルの確定済み記憶を使います。
 
+現在の方針は、同じ Markdown の中で適用範囲とキーを持つ決定として保存します。たとえば `~/.agent-shared/bin/memory-decision get KEY --scope project:SLUG` は、そのプロジェクトで使う値を返します。個別の値がなければ全体の値を使います。経験は、当時の条件と結果を含む文章として残ります。Claude Code と Codex は、会話に届く共通の索引から必要な事例を選び、本文を読んで判断します。
+
 プロジェクトは Git の `origin` から識別します。SSH と HTTPS で同じ接続先を指定した clone は同じ記憶を読みます。GitHub では所有者名とリポジトリ名の大文字・小文字が違う表記も同じ記憶を読みます。
 
 `origin` から識別できないリポジトリでは、各端末で `git config --local agentMemory.projectId <ID>` に同じ値を設定します。英数字、ピリオド、ハイフン、アンダースコアからなる単独の ID で、接続先を持たないリポジトリを識別できます。既存の接続先と同じ記憶を選ぶには、記憶の `repository` と同じ `ホスト名/所有者/リポジトリ名` を指定します。この値は記憶の選択にだけ使います。
@@ -135,9 +117,15 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 ## 作業ワークフロー
 
-Codex は共通指示から [poteto-mode](../codex/skills/poteto-mode/SKILL.md) を開き、依頼に合うプレイブックを選びます。Claude Code は `CLAUDE.md` から同じ入口を起動時に読み込みます。利用者から直接指定する場合は Claude Code の `/poteto-mode` と Codex の `$poteto-mode` が入口です。
+pstack は上流のプラグインとして両 CLI に入れます。共通指示に従い、両 CLI とも pstack の `poteto-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/pstack:poteto-mode` と Codex の `$pstack:poteto-mode` が入口です。
 
-上流の本文と参照資料は [pstack の取り込み元](../agent-shared/pstack/UPSTREAM)に記したコミットのものです。更新時は上流の変更をこのディレクトリへ取り込み、両 CLI の `skills/poteto-mode/SKILL.md` でホストのツールの読み替えを照合します。pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
+- Claude Code は上流が公開する `pstack@cursor-plugins` を使います。`settings.json` で marketplace とプラグインを宣言し、`claude/install-plugins.sh` が導入します。中身は上流が `pstack/` から生成した Claude Code 用のツリーで、Cursor の名前は上流の [Claude Code 用の読み替え表](../agent-shared/pstack/docs/harness/claude-code.md) で読み替えます。
+- Codex は `pstack@pstack-codex` を使います。上流に Codex 用のツリーは無いため、[取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットの `agent-shared/pstack` から、上流の生成スクリプトと同じ規則で `agent-shared/pstack-codex/marketplace` を生成します。本文は変えず、Cursor の名前を使う SKILL.md に [Codex 用の読み替え表](../agent-shared/pstack-codex/codex.md) を読む一行を足します。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`poteto-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
+- `deslop` は上流の `cursor-team-kit` にあり、managed skill として両 CLI に入れます。
+
+上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換え、`node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
+
+pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 

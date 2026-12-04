@@ -42,6 +42,7 @@ log_normal() {
 declare -A MARKETPLACE_REPO=(
   [superpowers-marketplace]="obra/superpowers-marketplace"
   [claude-plugins-official]="anthropics/claude-plugins-official"
+  [cursor-plugins]="cursor/plugins"
 )
 
 command -v claude >/dev/null 2>&1 || { log_normal "install-plugins: claude CLI not found; skip"; exit 0; }
@@ -61,6 +62,13 @@ plugin_installed() {
 # 隣のフィールドがずれ込むので、値ごとに引く。tr -d '\r' の理由は下の done 行を参照。
 marketplace_source_kind() {
   jq -r --arg m "$1" '.extraKnownMarketplaces[$m].source.source // ""' \
+    "$SETTINGS" 2>/dev/null | tr -d '\r'
+}
+
+# sparse checkout の指定がある marketplace は、同じ指定で追加しないと settings.json の項と
+# 一致せず claude が追加を拒む。
+marketplace_sparse_paths() {
+  jq -r --arg m "$1" '.extraKnownMarketplaces[$m].source.sparsePaths // [] | .[]' \
     "$SETTINGS" 2>/dev/null | tr -d '\r'
 }
 
@@ -112,7 +120,11 @@ while IFS= read -r plugin; do
 
   if ! marketplace_known "$marketplace"; then
     echo "install-plugins: adding marketplace $marketplace ($repo)"
-    if claude plugin marketplace add "$repo"; then
+    sparse=()
+    while IFS= read -r path; do
+      [ -n "$path" ] && sparse+=("$path")
+    done < <(marketplace_sparse_paths "$marketplace")
+    if claude plugin marketplace add "$repo" ${sparse[@]+--sparse "${sparse[@]}"}; then
       added=$((added + 1))
     else
       echo "install-plugins: WARN failed to add marketplace $marketplace; skip $plugin"
