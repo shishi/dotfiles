@@ -20,7 +20,8 @@ ap.add_argument("--since", default="")
 ap.add_argument("--json", action="store_true")
 ap.add_argument("--raw-only", action="store_true")
 args = ap.parse_args()
-con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+uri_path = db.replace("%", "%25").replace("?", "%3F").replace("#", "%23")
+con = sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True)
 rows = con.execute(
     "select id, created_at, raw_text, text from transcriptions "
     "where status = 'completed' and deleted_at is null and created_at >= ? order by id",
