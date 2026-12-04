@@ -1,131 +1,43 @@
 #!/usr/bin/env bash
-# skill の由来の一覧 (agent-shared/skill-sources.tsv) が、実際の skill と管理の仕組みに合っていることを確かめる。
-# 由来の一覧に無い skill や、種類と Git 管理が食い違う skill があると、編集してよいファイルを取り違える。
-set -u
+set -eu
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-LEDGER="$REPO/agent-shared/skill-sources.tsv"
-MANAGED="$REPO/agent-shared/managed-skills.tsv"
-OVERLAYS="$REPO/agent-shared/skill-overlays"
-TAB=$'\t'
-PASS=0
-FAIL=0
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+fail() { echo "NG: $*" >&2; exit 1; }
 
-ok() { PASS=$((PASS + 1)); }
-ng() { FAIL=$((FAIL + 1)); echo "NG: $1"; }
-
-if [ ! -f "$LEDGER" ]; then
-  echo "NG: $LEDGER is missing"
-  exit 1
-fi
-
-rows() { grep -v -e '^[[:space:]]*$' -e '^#' "$1"; }
-kind_of() { awk -F "$TAB" -v name="$1" '$1 == name { print $2; exit }' "$LEDGER"; }
-tracked() { # $1=agent, $2=name
-  git -C "$REPO" ls-files --error-unmatch -- "$1/skills/$2/SKILL.md" >/dev/null 2>&1
-}
-managed_repo() { rows "$MANAGED" | awk -F "$TAB" -v name="$1" '$1 == name { print $2; exit }'; }
-has_attribution() {
-  awk -v url="$1" '
-    /^Source:/ {
-      gsub(/,/, " ")
-      for (i = 2; i <= NF; i++) {
-        if ($i == url) found = 1
-      }
-    }
-    END { exit !found }
-  ' "$REPO"/claude/skills/*.LICENSE "$REPO/agent-shared/skill-sources.NOTICE"
-}
-
-# 一覧の各行は、種類に応じた Git 管理と管理の仕組みに合っている。
-seen=
-while IFS="$TAB" read -r name kind source evidence extra; do
-  if [ -z "$name" ] || [ -z "$kind" ] || [ -z "$source" ] || [ -z "$evidence" ] || [ -n "$extra" ]; then
-    ng "$name (a row needs exactly: name, kind, source, evidence)"
-    continue
-  fi
-  case "$TAB$seen$TAB" in *"$TAB$name$TAB"*) ng "$name (listed twice)"; continue ;; esac
-  seen="$seen$TAB$name"
-
-  case "$kind" in
-    own | adapted | vendored | entry)
-      if ! tracked claude "$name" && ! tracked codex "$name"; then
-        ng "$name ($kind, but SKILL.md is not tracked by Git)"
-        continue
-      fi
-      if [ "$kind" != own ] && [ "$source" = - ]; then
-        ng "$name ($kind needs its upstream in the source column)"
-        continue
-      fi
-      ;;
-    managed)
-      if tracked claude "$name" || tracked codex "$name"; then
-        ng "$name (managed, but SKILL.md is tracked by Git)"
-        continue
-      fi
-      if [ -z "$(managed_repo "$name")" ]; then
-        ng "$name (managed, but not in managed-skills.tsv)"
-        continue
-      fi
-      if [ "$source" != "https://github.com/$(managed_repo "$name")" ]; then
-        ng "$name (managed, but the source differs from managed-skills.tsv)"
-        continue
-      fi
-      ;;
-    generated)
-      if tracked claude "$name" || tracked codex "$name"; then
-        ng "$name (generated, but SKILL.md is tracked by Git)"
-        continue
-      fi
-      if [ ! -f "$OVERLAYS/$name.md" ]; then
-        ng "$name (generated, but agent-shared/skill-overlays/$name.md is missing)"
-        continue
-      fi
-      ;;
-    *)
-      ng "$name (unknown kind: $kind)"
-      continue
-      ;;
-  esac
-  if [ "$source" != - ] && [ "$kind" != managed ] && [ "$kind" != entry ]; then
-    IFS=',' read -ra urls <<< "$source"
-    for url in "${urls[@]}"; do
-      if ! has_attribution "$url"; then
-        ng "$name (no attribution for $url)"
-        continue 2
-      fi
-    done
-  fi
-  ok
-done < <(rows "$LEDGER")
-
-# Git が追跡する skill と、作業ツリーにある skill は、すべて由来の一覧に載っている。
-# ツール自身が置く symlink は、この repo が管理する skill ではないので数えない。
-names=$(
-  {
-    git -C "$REPO" ls-files -- 'claude/skills/*/SKILL.md' 'codex/skills/*/SKILL.md' | cut -d/ -f3
-    for dir in "$REPO"/claude/skills/*/ "$REPO"/codex/skills/*/; do
-      [ -d "$dir" ] && [ ! -L "${dir%/}" ] && basename "$dir"
-    done
-  } | LC_ALL=C sort -u
-)
-while IFS= read -r name; do
-  [ -n "$name" ] || continue
-  if [ -n "$(kind_of "$name")" ]; then ok; else ng "$name (not in skill-sources.tsv)"; fi
-done <<<"$names"
-
-# 生成する skill は、生成前の clone 直後でも overlay から分かる。
-for overlay in "$OVERLAYS"/*.md; do
-  [ -f "$overlay" ] || continue
-  name=$(basename "$overlay" .md)
-  if [ "$(kind_of "$name")" = generated ]; then ok; else ng "$name (has an overlay, but is not generated in skill-sources.tsv)"; fi
+python3 agent-shared/bin/skill-sources.py >/dev/null
+for agent in claude codex; do
+  for source_file in "$agent"/skills/*.skill-source; do
+    [[ -f "$source_file" ]] || continue
+    skill_dir=${source_file%.skill-source}
+    while IFS=$'\t' read -r target scope url || [[ -n "$target" ]]; do
+      case "$target" in '' | \#*) continue ;; ./) target=SKILL.md ;; esac
+      [[ -f "$skill_dir/$target" ]] &&
+        git ls-files --error-unmatch -- "$skill_dir/$target" >/dev/null 2>&1 ||
+        fail "$source_file: missing tracked target $target"
+    done <"$source_file"
+  done
 done
 
-# managed-skills.sh が取得する skill は、由来の一覧でも managed になっている。
-while IFS="$TAB" read -r name _; do
-  [ -n "$name" ] || continue
-  if [ "$(kind_of "$name")" = managed ]; then ok; else ng "$name (in managed-skills.tsv, but not managed in skill-sources.tsv)"; fi
-done < <(rows "$MANAGED")
+assert_untracked() {
+  if git ls-files --error-unmatch -- "$1" >/dev/null 2>&1; then
+    fail "$1: managed or generated files must be untracked"
+  fi
+}
 
-echo "PASS=$PASS FAIL=$FAIL"
-[ "$FAIL" = 0 ]
+while IFS=$'\t' read -r name repo selector targets; do
+  case "$name" in '' | \#*) continue ;; esac
+  IFS=',' read -ra agents <<<"$targets"
+  for agent in "${agents[@]}"; do
+    assert_untracked "$agent/skills/$name/"
+  done
+done <agent-shared/managed-skills.tsv
+
+for overlay in agent-shared/skill-overlays/*.md; do
+  [[ -f "$overlay" ]] || continue
+  name=$(basename "$overlay" .md)
+  for agent in claude codex; do
+    assert_untracked "$agent/skills/$name/SKILL.md"
+  done
+done
+
+echo "OK: skill sources"

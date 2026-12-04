@@ -27,7 +27,9 @@ class PortabilityTest(unittest.TestCase):
         self.git('config', 'user.email', 'test@example.invalid')
         self.git('config', 'commit.gpgSign', 'false')
         for path in ['agent-shared/bin/check-dotfiles-portability.py',
+                     'agent-shared/bin/skill-sources.py',
                      'agent-shared/bin/install-dotfiles-hooks.sh',
+                     'agent-shared/git-hooks/refresh-skill-sources',
                      'agent-shared/git-hooks/pre-commit']:
             if (ROOT / path).exists():
                 target = self.root / path
@@ -136,6 +138,33 @@ class PortabilityTest(unittest.TestCase):
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / 'custom-hook-calls').read_text(), 'ran\n')
+
+    def test_skill_changes_refresh_the_local_table_without_staging_worktree_changes(self):
+        self.install()
+        cache = self.root / '.git/skill-sources.tsv'
+        skill = 'codex/skills/sample'
+        source = skill + '.skill-source'
+        self.write(skill + '/SKILL.md', '# Example\n')
+        self.write(source, './\tImported procedure\thttps://example.org/initial\n')
+        self.git('add', 'codex/skills')
+        self.write('initial.txt', 'other work\n')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('sample/\tImported procedure\thttps://example.org/initial\tcodex', cache.read_text(encoding='utf-8'))
+        self.assertEqual(self.git('show', 'HEAD:initial.txt').stdout, 'initial\n')
+        before = cache.stat().st_mtime_ns
+        self.write('other.txt', 'unrelated\n')
+        self.git('add', 'other.txt')
+        self.assertEqual(self.commit().returncode, 0)
+        self.assertEqual(cache.stat().st_mtime_ns, before)
+        self.git('mv', skill, 'codex/skills/renamed')
+        self.git('mv', source, 'codex/skills/renamed.skill-source')
+        self.assertEqual(self.commit().returncode, 0)
+        self.assertIn('renamed/\t', cache.read_text(encoding='utf-8'))
+        self.assertNotIn('sample/\t', cache.read_text(encoding='utf-8'))
+        self.git('rm', '-r', 'codex/skills/renamed', 'codex/skills/renamed.skill-source')
+        self.assertEqual(self.commit().returncode, 0)
+        self.assertNotIn('renamed/\t', cache.read_text(encoding='utf-8'))
 
     def test_shared_hook_directory_does_not_block_another_repository(self):
         self.git('config', 'core.hooksPath', str(self.root / 'shared-hooks'))

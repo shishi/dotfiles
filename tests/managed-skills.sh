@@ -155,10 +155,43 @@ else
 fi
 run_manager remove retryable || ng "retryable fixture cleanup"
 
-run_manager add example/skills reviewer both || ng "fork fixture installs"
+run_manager add example/skills skills/reviewer/SKILL.md@v2 both || ng "fork fixture installs"
+claude_reviewer="$HOME_DIR/.claude/skills/reviewer"
+codex_reviewer="$HOME_DIR/.agent-shared/skills/reviewer"
+printf './\tスキル全体（skills/reviewer/SKILL.md@v2）\thttps://github.com/example/skills\n' >"$TMP/expected-source"
 printf 'local change\n' >>"$HOME_DIR/.claude/skills/reviewer/SKILL.md"
 printf 'local change\n' >>"$HOME_DIR/.agent-shared/skills/reviewer/SKILL.md"
+printf 'existing source\n' >"$codex_reviewer.skill-source"
 if run_manager fork reviewer; then
+  ng "fork rejects conflicting provenance on either target"
+else
+  assert "fork keeps the conflicting provenance" grep -Fxq 'existing source' "$codex_reviewer.skill-source"
+  assert "fork checks all targets before stripping metadata" grep -q 'github-repo:' "$claude_reviewer/SKILL.md"
+fi
+rm -f "$codex_reviewer.skill-source"
+if run_manager fork reviewer claude; then
+  assert "single-target fork records the original repository and selector" cmp "$TMP/expected-source" "$claude_reviewer.skill-source"
+  assert "single-target fork leaves the other target managed" test -f "$codex_reviewer/.dotfiles-managed-skill"
+  assert "single-target fork leaves the other target's provenance untouched" test ! -e "$codex_reviewer.skill-source"
+else
+  ng "single-target fork succeeds"
+fi
+
+mkdir "$TMP/fail-manifest"
+cat >"$TMP/fail-manifest/mv" <<'EOF'
+#!/usr/bin/env bash
+case "${!#}" in */managed-skills.tsv) exit 1 ;; esac
+exec "$REAL_MV" "$@"
+EOF
+chmod +x "$TMP/fail-manifest/mv"
+if REAL_MV="$(command -v mv)" PATH="$TMP/fail-manifest:$PATH" run_manager fork reviewer; then
+  ng "fork reports a failure to update the manifest"
+else
+  assert "fork records provenance before releasing the target" cmp "$TMP/expected-source" "$codex_reviewer.skill-source"
+  assert "the interrupted fork preserved local edits" grep -Fxq 'local change' "$codex_reviewer/SKILL.md"
+fi
+if run_manager fork reviewer; then
+  assert "retry preserves the recorded provenance" cmp "$TMP/expected-source" "$codex_reviewer.skill-source"
   assert "fork preserves the current contents" grep -q '^local change$' "$HOME_DIR/.claude/skills/reviewer/SKILL.md"
   assert "fork removes GitHub update metadata" sh -c '! grep -q "github-" "$1"' sh "$HOME_DIR/.claude/skills/reviewer/SKILL.md"
   assert "fork makes the skill unmanaged" test ! -e "$HOME_DIR/.claude/skills/reviewer/.dotfiles-managed-skill"
@@ -206,6 +239,18 @@ else
   ok "add rejects a tracked skill with a stale marker"
 fi
 assert "tracked add collision leaves the manifest unchanged" test "$(cat "$DOTFILES/agent-shared/managed-skills.tsv")" = "$manifest_before"
+
+mkdir -p "$DOTFILES/.git/dotfiles-hooks" "$DOTFILES/claude/skills/direct"
+cat > "$DOTFILES/.git/dotfiles-hooks/refresh-skill-sources" <<'SH'
+#!/bin/sh
+test -s claude/skills/direct.skill-source && printf 'ready\n' > .git/fork-refresh
+SH
+chmod +x "$DOTFILES/.git/dotfiles-hooks/refresh-skill-sources"
+printf 'direct\texample/skills\tdirect\tclaude\n' >> "$DOTFILES/agent-shared/managed-skills.tsv"
+touch "$DOTFILES/claude/skills/direct/.dotfiles-managed-skill"
+echo 'Local fork' > "$DOTFILES/claude/skills/direct/SKILL.md"
+CLAUDE_CONFIG_DIR="$DOTFILES/claude" run_manager fork direct claude || ng "fork completes before refresh"
+assert "fork invokes the installed refresh hook with the new source available" test -s "$DOTFILES/.git/fork-refresh"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

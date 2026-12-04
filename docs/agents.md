@@ -17,7 +17,7 @@ bash setup.sh
 | 実行前ガードとイベント処理 | `agent-shared/hooks/` |
 | 操作の判定ルールの元ファイルと生成 | `agent-shared/policy/action-policy.json`、`agent-shared/bin/apply-action-policy` |
 | 作業別の手順 | `claude/skills/`、`codex/skills/` |
-| skill の由来の一覧 | `agent-shared/skill-sources.tsv` |
+| 外部から取り込んだ skill・ファイル・節を表示 | `python3 agent-shared/bin/skill-sources.py` |
 | モデル間の委譲 | [codex-delegate](../claude/skills/codex-delegate/SKILL.md)、[claude-delegate](../codex/skills/claude-delegate/SKILL.md) |
 | 独立レビュー | [review-gate](../codex/skills/review-gate/SKILL.md)、[codex-review](../claude/skills/codex-review/SKILL.md)、[claude-review](../codex/skills/claude-review/SKILL.md) |
 
@@ -61,20 +61,22 @@ Hunk の手順も、固定した配布先への symlink ではなく、実行版
 
 ## skill の由来と編集先
 
-[skill の由来の一覧](../agent-shared/skill-sources.tsv)には、現在の skill の種類、外部の出所、由来を確かめられるコミットや配布物を載せています。自作の skill に他者の手順やスクリプトを取り入れた場合は、どの部分かを履歴欄に記します。外部の skill を書き換えた場合は原典と書き換えた経緯を記します。製品マニュアルの参照や、他の skill が同じ仕事を扱うことだけでは、本文を取り込んだ根拠になりません。
+外部から取り込んだ範囲と出典は、repo のルートで次のコマンドを実行すると、配備先ごとに確認できます。
 
-編集前に対象行を読み、実ファイルと照合します。履歴と表が食い違う場合は初版・前身の本文と上流を比べます。`tests/skill-sources.sh` は行の形式・登録・出典表示・配布方法を検査します。
+```sh
+python3 agent-shared/bin/skill-sources.py
+```
 
-| 種類 | 内容 | 編集先 | 上流の更新 |
-|---|---|---|---|
-| own | この repo で作った、または独自の役割で作り直した skill | `claude/skills/`・`codex/skills/` の自作部分。外部から取り込んだ範囲は履歴欄で確認 | 自作部分はこの repo で更新 |
-| adapted | 外部の本文を取り込んで書き直し、Git で管理する skill | ローカルで管理する翻案版 | 上流の差分を読み、必要な内容を取り込む。出典は由来の一覧で確認する |
-| vendored | 配布された本文をそのまま Git で管理する skill | 配布された本文を保持 | 配布元の更新時に差し替え |
-| managed | 外部から取得する skill | fork 後に Git で管理 | [managed-skills](../codex/skills/managed-skills/SKILL.md) |
-| generated | 端末の CLI が出力する手引きから生成し、Git で管理しない skill | `agent-shared/skill-overlays/<skill 名>.md`。生成した SKILL.md は直接編集しない | `herdr-skills.sh sync` |
-| entry | 本文を実行時に CLI から取得する、この repo で書いた入口 | 入口の SKILL.md | CLI の更新で反映される |
+自作 skill を追加するだけなら登録作業はありません。初めて扱う skill は配備先の実ファイル、Git の履歴・初版、必要なら前身を調べます。表に記載がないだけで自作と判断せず、自作と確認できた箇所を編集します。由来が確定しない箇所は読み取りに留めます。
 
-外部資料の出典と配布元の表示は `claude/skills/*.LICENSE` と[追加の出典・ライセンス表示](../agent-shared/skill-sources.NOTICE)にあります。plugin が配布する skill と Codex の system skill はこの由来の一覧の対象外で、修正は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) の手順で配布物とは別の場所に修正版を置きます。
+- [自動取得の manifest](../agent-shared/managed-skills.tsv) にある skill は [managed-skills](../codex/skills/managed-skills/SKILL.md) で更新します。`fork` すると、選んだ CLI の `skills/<名前>.skill-source` に配布元と取り込み範囲が自動で残ります。
+- 個別に外部の本文・補助ファイル・節を取り込む場合は、その出典が分かる時点で、同じ配備先の `<名前>.skill-source` に一度記録します。ファイルは skill ディレクトリの隣に置きます。1行に「skill 内の相対パス（全体は `./`）・取り込んだ範囲・出典 URL」をタブ区切りで書きます。片側にだけ配備するものはその側だけに置きます。skill 名や対象ファイルを移すときは出典も移し、範囲を外すときは対応する宣言を消します。
+- 整理中は、記録された外部の部分を比較に使います。翻案版の更新を頼まれた場合は、上流の差分を確認して Git 管理中のローカル版に必要な変更を取り込みます。配布物の写しは更新時に差し替えます。
+- Herdr の生成元は各 CLI の手引きで、この repo が加える説明は [overlay](../agent-shared/skill-overlays) にあります。Hunk のように CLI から手引きを読む入口では、入口と CLI が返す本文の由来を分けます。
+
+出典表は直接編集しません。セットアップと fork の完了時、出典の変更や skill ファイルの増減・移動を含む commit の直前、checkout・merge の後に、ローカルの表が更新されます。同じ内容なら書き直しません。checkout・merge ではセットアップ時に Git の管理領域に配置した生成器を使います。保存先は `git rev-parse --git-path skill-sources.tsv` で確認できます。表は Git のステージに追加されません。冒頭のコマンドでは commit 前の手元の変更もすぐに確認できます。設定から複数の hook を登録できない旧版の Git で既存の post-checkout または post-merge がある場合、インストーラーはその hook を保持し、追加できなかったイベント名を表示します。
+
+配布元の著作権表示と過去の出典は `claude/skills/*.LICENSE` と[追加の出典・ライセンス表示](../agent-shared/skill-sources.NOTICE)にあります。plugin と Codex の system skill の修復は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) に従います。
 
 ## 外部 skill
 
@@ -128,7 +130,7 @@ pstack は上流のプラグインとして両 CLI に入れます。共通指�
 
 上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換え、`node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
 
-pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、由来の一覧に記した部分を上流と照合します。
+pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 

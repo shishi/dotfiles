@@ -295,6 +295,7 @@ strip_github_metadata() { # $1=SKILL.md
 
 fork_skill() {
   local name="${1:-}" requested="${2:-}" record repo selector targets selected remaining agent root path
+  local source_line source_file tmp
   [ -n "$name" ] || { usage >&2; return 1; }
   validate_manifest || die "$MANIFEST is invalid"
   record="$(manifest_record "$name")"
@@ -307,18 +308,36 @@ EOF
   else
     selected="$targets"
   fi
+  source_line="./${TAB}スキル全体（${selector}）${TAB}https://github.com/${repo}"
   for agent in claude codex; do
     targets_include "$selected" "$agent" || continue
     targets_include "$targets" "$agent" || die "$name is not managed for $agent"
     root="$(skill_root "$agent")"
     path="$root/$name"
-    [ -f "$path/$MARKER" ] && [ -f "$path/SKILL.md" ] || die "$path is not a complete manager-owned skill"
+    source_file="$path.skill-source"
+    [ -f "$path/SKILL.md" ] || die "$path/SKILL.md is missing"
+    if [ -e "$source_file" ] || [ -L "$source_file" ]; then
+      [ -f "$source_file" ] && [ ! -L "$source_file" ] &&
+        cmp -s "$source_file" <(printf '%s\n' "$source_line") || die "$source_file conflicts with the managed source"
+    else
+      [ -f "$path/$MARKER" ] || die "$path is not a complete manager-owned skill"
+    fi
   done
 
   for agent in claude codex; do
     targets_include "$selected" "$agent" || continue
     root="$(skill_root "$agent")"
     path="$root/$name"
+    [ -f "$path/$MARKER" ] || continue
+    source_file="$path.skill-source"
+    if [ ! -f "$source_file" ]; then
+      tmp="$(mktemp "$root/.skill-source.XXXXXX")" || die "could not create a temporary file in $root"
+      if ! { printf '%s\n' "$source_line" >"$tmp" && ln "$tmp" "$source_file"; }; then
+        rm -f "$tmp"
+        die "could not record the source in $source_file"
+      fi
+      rm -f "$tmp" || die "could not remove $tmp"
+    fi
     strip_github_metadata "$path/SKILL.md" || die "could not remove GitHub metadata from $path/SKILL.md"
     rm -f "$path/$MARKER" || die "could not release $path"
   done
@@ -329,12 +348,17 @@ EOF
       [ -z "$remaining" ] && remaining="$agent" || remaining="$remaining,$agent"
     fi
   done
+  refresh_gitignore || die "could not update Git ignore rules"
   if [ -n "$remaining" ]; then
     write_manifest "$name" "$name$TAB$repo$TAB$selector$TAB$remaining" || die "could not update $MANIFEST"
   else
     write_manifest "$name" || die "could not update $MANIFEST"
   fi
-  refresh_gitignore || die "could not update Git ignore rules"
+  (
+    cd "$REPO_ROOT" || exit 1
+    refresh="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"
+    if [ -x "$refresh" ]; then "$refresh"; fi
+  )
 }
 
 list_skills() {

@@ -38,7 +38,8 @@ cp "$REPO/agent-shared/bin/managed-skills.sh" "$DOTFILES/agent-shared/bin/manage
 cp "$REPO/agent-shared/managed-skills.tsv" "$DOTFILES/agent-shared/managed-skills.tsv"
 cp "$REPO/agent-shared/bin/install-dotfiles-hooks.sh" "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/bin/check-dotfiles-portability.py" "$DOTFILES/agent-shared/bin/"
-cp "$REPO/agent-shared/git-hooks/pre-commit" "$DOTFILES/agent-shared/git-hooks/"
+cp "$REPO/agent-shared/bin/skill-sources.py" "$DOTFILES/agent-shared/bin/"
+cp "$REPO/agent-shared/git-hooks/"* "$DOTFILES/agent-shared/git-hooks/"
 git -C "$DOTFILES" init -q
 printf 'runtime\n' >"$HOME_DIR/.claude/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.codex/history.jsonl"
@@ -114,6 +115,7 @@ resolves_to() {
 
 run_setup
 assert "setup installs the commit guard" test -x "$DOTFILES/.git/hooks/pre-commit"
+assert "setup builds the local skill sources table" test -s "$DOTFILES/.git/skill-sources.tsv"
 assert "Hunk config is linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"
 assert "Hunk runtime stays local" grep -qx '{"local":true}' "$CONFIG_DIR/hunk/state.json"
 assert "herdr-core config is linked" resolves_to "$HERDR_CORE_CONFIG" "$HERDR_CORE_SOURCE"

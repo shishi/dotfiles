@@ -1,5 +1,5 @@
 Source: https://github.com/obra/superpowers (7.0.2)
-Used in: parts of improving-skills, investigation-discipline (including scripts/find-polluter.sh), review-gate, and test-red-first. See agent-shared/skill-sources.tsv for the upstream skill and scope of each use.
+Used in: parts of improving-skills, investigation-discipline (including scripts/find-polluter.sh), review-gate, and test-red-first. The sibling .skill-source files identify the upstream skills and the scope of each use.
 
 MIT License
 

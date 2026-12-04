@@ -64,7 +64,7 @@ description: AGENTS.md などの共通指示や skill の整理・短縮、規�
 
 ## skill・規則・hook・記憶の構成を見直すとき
 
-「skill の整理をして」と頼まれたら、依頼文と作業中の対象から範囲を確かめます。特定の skill の本文を整理する場合は [improving-skills](../improving-skills/SKILL.md) を使い、名指しされた用例とその適用条件も要件の一覧に含めます。skill 群の棚卸しや担当範囲の見直し、または規則・hook・記憶も含めた構成の見直しでは、[references/structure-review.md](references/structure-review.md) の手順で、各単位が役割を果たしているかを判定し、構成の変更を先に提案します。挙動の指示・修正を受けたときは、この手順を読みません。
+「skill の整理をして」と頼まれたら、依頼文と作業中の対象から範囲を確かめます。特定の skill の本文を整理する場合は [improving-skills](../improving-skills/SKILL.md) を使い、名指しされた用例とその適用条件も要件の一覧に含めます。自作 skill 群の棚卸しや記憶からの手順抽出には [organizing-skills](../organizing-skills/SKILL.md) を使います。規則・hook・記憶も含めた構成の見直しでは、[references/structure-review.md](references/structure-review.md) の手順で、各単位が役割を果たしているかを判定し、構成の変更を先に提案します。挙動の指示・修正を受けたときは、この手順を読みません。
 
 ## 依頼と配置
 
@@ -93,7 +93,7 @@ description: AGENTS.md などの共通指示や skill の整理・短縮、規�
 - 既存の同じ規則を置換・統合し、同じ詳細を記憶や複数の配置に複製しません。
   共通指示との矛盾があれば、現在のユーザー指示と上位の権限制約に合わせて解消します。
   vendor cache は変更せず、自前で管理する編集先と有効な配布先を更新します。
-- 既存の skill の編集・分割・統合は [improving-skills](../improving-skills/SKILL.md) で行います。skill を新設・fork・廃止するときは、由来の一覧 `agent-shared/skill-sources.tsv` と `docs/agents.md` の「skill の由来と編集先」に従い、同じ変更で由来の一覧も直します。単体の外部 skill の導入・更新は `managed-skills`、plugin・system skill の修復は `skill-source-overrides` に従います。
+- 既存の skill の編集・分割・統合は [improving-skills](../improving-skills/SKILL.md) で行います。編集先の確認と外部から取り込んだ範囲の記録は [skill の由来と編集先](../../../docs/agents.md#skill-の由来と編集先)に従います。単体の外部 skill の導入・更新は `managed-skills`、plugin・system skill の修復は `skill-source-overrides` に従います。
 - 採用した配置の通常の読込・呼出経路で、規則が必要な時点に使われることを確認します。
   両エージェントの登録と実際の参照先、既存 hook の契約、関連する既存テストも確認します。
   新しい hook の登録や定義変更で trust の更新が必要なら、通常の承認経路で扱います。
