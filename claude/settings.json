@@ -280,7 +280,6 @@
     "code-review@claude-plugins-official": true,
     "double-shot-latte@superpowers-marketplace": false,
     "elements-of-style@superpowers-marketplace": false,
-    "episodic-memory@superpowers-marketplace": false,
     "feature-dev@claude-plugins-official": false,
     "lua-lsp@claude-plugins-official": true,
     "pr-review-toolkit@claude-plugins-official": false,
@@ -299,13 +298,6 @@
       "source": {
         "source": "github",
         "repo": "anthropics/claude-plugins-official"
-      },
-      "autoUpdate": true
-    },
-    "superpowers-marketplace": {
-      "source": {
-        "source": "github",
-        "repo": "obra/superpowers-marketplace"
       },
       "autoUpdate": true
     },
