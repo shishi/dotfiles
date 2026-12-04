@@ -30,7 +30,8 @@ class MemoryUsageReportTest(unittest.TestCase):
                            "b.md": "bravo\n", "projects/p.md": "project\n", "rare.md": "x" * 40}.items():
             (self.repo / path).write_bytes(body.encode("utf-8"))
         for command in (["init", "-q", "-b", "main"], ["add", "-A"],
-                        ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "fixture"]):
+                        ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                         "commit", "--no-gpg-sign", "-qm", "fixture"]):
             subprocess.run(["git", "-C", str(self.repo), *command], check=True)
         self.commit = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "main"], text=True).strip()
         self.claude = root / "claude"
