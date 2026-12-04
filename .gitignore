@@ -9,7 +9,6 @@
 !/claude/CLAUDE.md
 !/claude/settings.json
 !/claude/statusline.sh
-!/claude/install-plugins.sh
 !/claude/agents/
 !/claude/agents/**
 !/claude/hooks/

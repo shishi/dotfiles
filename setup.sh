@@ -263,10 +263,4 @@ bash "$DOTDIR/agent-shared/bin/herdr-skills.sh" sync ||
 bash "$DOTDIR/agent-shared/bin/pstack-codex-install.sh" ||
   echo "setup.sh: Codex pstack plugin install failed"
 
-# Plugins and integrations (after agent homes and shared skills)
-if command -v claude >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-  bash "$DOTDIR/claude/install-plugins.sh" ||
-    echo "setup.sh: Claude plugin install failed"
-fi
-
 echo "please reload shell"
