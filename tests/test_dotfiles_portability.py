@@ -30,11 +30,18 @@ class PortabilityTest(unittest.TestCase):
                      'agent-shared/bin/skill-sources.py',
                      'agent-shared/bin/install-dotfiles-hooks.sh',
                      'agent-shared/git-hooks/refresh-skill-sources',
-                     'agent-shared/git-hooks/pre-commit']:
+                     'agent-shared/git-hooks/pre-commit',
+                     'tests/skills-sync.sh',
+                     'tests/reviewer-agents-sync.sh']:
             if (ROOT / path).exists():
                 target = self.root / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / path, target)
+        if not shutil.which('gitleaks'):
+            # gitleaks の無い環境でも、ほかの検査を確かめられるよう、何も検出しない偽物を置く
+            self.write('fake-bin/gitleaks', '#!/bin/sh\nexit 0\n')
+            (self.root / 'fake-bin/gitleaks').chmod(0o755)
+            self.env['PATH'] = str(self.root / 'fake-bin') + os.pathsep + self.env['PATH']
         self.write('initial.txt', 'initial\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'initial')
@@ -46,7 +53,7 @@ class PortabilityTest(unittest.TestCase):
     def write(self, path, text):
         target = self.root / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
+        target.write_text(text, newline='')
 
     def install(self):
         script = self.root / 'agent-shared/bin/install-dotfiles-hooks.sh'
@@ -165,6 +172,142 @@ class PortabilityTest(unittest.TestCase):
         self.git('rm', '-r', 'codex/skills/renamed', 'codex/skills/renamed.skill-source')
         self.assertEqual(self.commit().returncode, 0)
         self.assertNotIn('renamed/\t', cache.read_text(encoding='utf-8'))
+
+    def test_staged_conflict_marker_is_rejected(self):
+        self.install()
+        before = self.git('rev-parse', 'HEAD').stdout
+        self.write('notes.md', 'kept\n' + '<' * 7 + ' ours\nmine\n' + '=' * 7 + '\ntheirs\n' + '>' * 7 + ' theirs\n')
+        self.git('add', 'notes.md')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('notes.md', result.stderr)
+        self.git('rm', '-q', '--cached', 'notes.md')
+        self.write('merge.txt', 'a\n' + '|' * 7 + ' base\nb\n')
+        self.git('add', 'merge.txt')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('merge.txt', result.stderr)
+        self.assertNotIn('notes.md', result.stderr)
+        self.git('rm', '-q', '--cached', 'merge.txt')
+        self.write('plus.txt', '++ counter\n' + '<' * 7 + ' ours\n')
+        self.git('add', 'plus.txt')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('plus.txt:2', result.stderr)
+        self.assertEqual(self.git('rev-parse', 'HEAD').stdout, before)
+
+    @unittest.skipUnless(shutil.which('gitleaks'), 'gitleaks is not installed')
+    def test_staged_secret_is_rejected(self):
+        self.install()
+        self.write('config.env', 'GREETING=hello\n')
+        self.git('add', 'config.env')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        token = 'ghp_' + 'Fq8sV2mK9xLp3RtY7wZb4NcJ6hUe1AdG0iQo'
+        self.write('config.env', 'GITHUB_TOKEN=' + token + '\n')
+        self.git('add', 'config.env')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('gitleaks reported a secret', result.stderr)
+        self.assertNotIn(token, result.stderr)
+
+    def test_skill_that_differs_between_agents_is_rejected(self):
+        self.install()
+        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep one\n')
+        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep two\n')
+        self.git('add', 'claude/skills', 'codex/skills')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('sample', result.stderr)
+        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep one\n')
+        self.git('add', 'codex/skills')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_line_ending_switch_is_rejected(self):
+        self.write('windows.ps1', 'one\r\ntwo\r\n')
+        self.git('add', 'windows.ps1')
+        self.git('commit', '-qm', 'add crlf file')
+        self.install()
+        self.write('windows.ps1', 'one\ntwo\nthree\n')
+        self.git('add', 'windows.ps1')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('windows.ps1 (crlf -> lf)', result.stderr)
+        self.write('windows.ps1', 'one\r\ntwo\r\nthree\r\n')
+        self.git('add', 'windows.ps1')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_renamed_file_keeps_its_line_endings(self):
+        self.write('old name.ps1', 'one\r\ntwo\r\n')
+        self.git('add', 'old name.ps1')
+        self.git('commit', '-qm', 'add crlf file')
+        self.install()
+        self.git('mv', 'old name.ps1', '新しい名前.ps1')
+        self.write('新しい名前.ps1', 'one\ntwo\n')
+        self.git('add', '新しい名前.ps1')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('新しい名前.ps1 (crlf -> lf)', result.stderr)
+
+    def test_missing_gitleaks_blocks_the_commit(self):
+        self.install()
+        bin_dir = self.root / 'no-gitleaks-bin'
+        bin_dir.mkdir()
+        # PATH にあるコマンドを gitleaks だけ除いて並べ、gitleaks の無い環境を作る
+        for directory in self.env['PATH'].split(os.pathsep):
+            if not os.path.isdir(directory) or directory == str(self.root / 'fake-bin'):
+                continue
+            for entry in os.scandir(directory):
+                name = entry.name
+                if name.startswith('gitleaks') or (bin_dir / name).exists() or (bin_dir / name).is_symlink():
+                    continue
+                if os.access(entry.path, os.X_OK):
+                    (bin_dir / name).symlink_to(entry.path)
+        self.env['PATH'] = str(bin_dir)
+        self.write('config.env', 'GREETING=hello\n')
+        self.git('add', 'config.env')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('gitleaks is not available', result.stderr)
+
+    def test_lf_line_added_to_a_crlf_file_is_rejected(self):
+        self.write('windows.ps1', 'one\r\ntwo\r\n')
+        self.write('empty.txt', '')
+        self.git('add', 'windows.ps1', 'empty.txt')
+        self.git('commit', '-qm', 'add files')
+        self.install()
+        self.write('windows.ps1', 'one\r\ntwo\r\nthree\n')
+        self.git('add', 'windows.ps1')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('windows.ps1 (crlf -> mixed)', result.stderr)
+        self.git('checkout', 'HEAD', '--', 'windows.ps1')
+        self.write('empty.txt', 'first\r\n')
+        self.git('add', 'empty.txt')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_skill_sync_checks_the_staged_contents(self):
+        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep one\n')
+        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep one\n')
+        self.write('claude/skills/other/SKILL.md', '# Other for Claude\n')
+        self.write('codex/skills/other/SKILL.md', '# Other for Codex\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'add skills')
+        self.install()
+        # 別セッションの未コミット変更で片側だけ変わった skill は、stage していなければ止めない
+        self.write('claude/skills/other/SKILL.md', '# Other for Claude\nunfinished\n')
+        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep two\n')
+        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep two\n')
+        self.git('add', 'claude/skills/sample')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('sample', result.stderr)
+        self.git('add', 'codex/skills/sample')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_shared_hook_directory_does_not_block_another_repository(self):
         self.git('config', 'core.hooksPath', str(self.root / 'shared-hooks'))

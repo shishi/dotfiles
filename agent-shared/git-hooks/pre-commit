@@ -2,18 +2,95 @@
 set -eu
 [ "$(git config --local --get dotfiles.portabilityCheck || :)" = true ] || exit 0
 repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+staged() { ! git diff --cached --quiet -- "$@"; }
+fail() { printf 'dotfiles pre-commit: %s\n' "$1" >&2; exit 1; }
+# 失敗した検査の出力から ok 行を除いて見せる。
+check() { out=$("$@" 2>&1) || { printf '%s\n' "$out" | grep -v '^ok:' >&2; return 1; }; }
+
+python=
 for candidate in python3 python; do
   if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c '' >/dev/null 2>&1; then
-    "$candidate" "$repo_root/agent-shared/bin/check-dotfiles-portability.py"
-    refresh="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"
-    if [ -x "$refresh" ] && {
-      ! git diff --cached --quiet -- ':(glob)*/skills/*.skill-source' agent-shared/bin/skill-sources.py ||
-      ! git diff --cached --quiet --diff-filter=ADRT -- claude/skills codex/skills
-    }; then
-      "$refresh"
-    fi
-    exit 0
+    python=$candidate
+    break
   fi
 done
-echo 'dotfiles portability: Python is not available. Install Python 3 to validate the commit.' >&2
-exit 1
+[ -n "$python" ] || fail 'Python is not available. Install Python 3 to validate the commit.'
+"$python" agent-shared/bin/check-dotfiles-portability.py
+
+# 追加した行に残った競合マーカー (diff3 の ||||||| を含む) を、Git 自身の判定でファイル名と行番号つきで示す。
+# 空白の誤りも同じ出力に出るが、ここでは競合マーカーだけを扱う。
+conflicted=$(git -c core.quotePath=false diff --cached --check --no-ext-diff 2>/dev/null | grep ': leftover conflict marker$' || :)
+[ -z "$conflicted" ] || { printf '%s\n' "$conflicted" >&2; fail 'conflict markers are staged at the lines above.'; }
+
+# 既存のテキストファイルは改行コードを保つ。改行の無い版と新規ファイルは比べない。
+"$python" - <<'PY' || fail 'the staged changes switch the line endings of the files above; keep each file in its current line endings.'
+import subprocess, sys
+
+def blob(spec):
+    return subprocess.run(["git", "cat-file", "blob", spec], capture_output=True).stdout
+
+def kind(data):
+    if b"\0" in data or b"\n" not in data:
+        return None
+    crlf = data.count(b"\r\n")
+    return "crlf" if crlf == data.count(b"\n") else "lf" if crlf == 0 else "mixed"
+
+out = subprocess.run(["git", "diff", "--cached", "--name-status", "-z", "--find-renames", "--diff-filter=MR"],
+                     capture_output=True, check=True).stdout.split(b"\0")
+changed, i = [], 0
+while i < len(out) - 1:
+    status = out[i].decode()
+    old = out[i + 1]
+    new = out[i + 2] if status.startswith("R") else old
+    i += 3 if status.startswith("R") else 2
+    before, after = kind(blob(b"HEAD:" + old)), kind(blob(b":0:" + new))
+    if before in ("crlf", "lf") and after is not None and after != before:
+        changed.append(f"{new.decode(errors='replace')} ({before} -> {after})")
+for line in changed:
+    print(line, file=sys.stderr)
+sys.exit(1 if changed else 0)
+PY
+
+command -v gitleaks >/dev/null 2>&1 || fail 'gitleaks is not available, so the staged changes cannot be checked for secrets.'
+gitleaks git --staged --no-banner --redact --log-level warn . >&2 ||
+  fail 'gitleaks reported a secret in the staged changes, or could not scan them (see the output above).'
+
+# 同期と生成物の検査は、作業ツリーではなく commit される内容 (index) の写しで行う。
+# 別セッションの未コミット変更で止まらず、片側だけ stage した変更も見逃さない。
+if staged claude/skills codex/skills claude/agents codex/agents agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+  snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
+  trap 'rm -rf "$snapshot"' EXIT
+  git checkout-index -a --prefix="$snapshot/"
+  # 同期と生成物の検査は tomllib を使うので、読み込める Python (3.11 以上) を選ぶ。
+  PYTHON=
+  for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import tomllib' >/dev/null 2>&1; then
+      PYTHON=$candidate
+      break
+    fi
+  done
+  [ -n "$PYTHON" ] || fail 'the staged skill, agent, or action rule changes need Python 3.11 or later (tomllib) to be checked.'
+  export PYTHON
+  if staged claude/skills codex/skills; then
+    check bash "$snapshot/tests/skills-sync.sh" ||
+      fail 'the staged claude/skills and codex/skills differ (see above); keep shared skills identical apart from agent names.'
+  fi
+  if staged claude/agents codex/agents; then
+    check bash "$snapshot/tests/reviewer-agents-sync.sh" ||
+      fail 'the staged reviewer agents in claude/agents and codex/agents differ, or could not be compared (see above).'
+  fi
+  if staged agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+    check "$PYTHON" "$snapshot/agent-shared/bin/apply-action-policy" --check ||
+      fail 'the action rules check failed (see above). If it shows a diff, regenerate with python3 agent-shared/bin/apply-action-policy after editing agent-shared/policy/action-policy.json if needed (see docs/agents.md).'
+  fi
+fi
+
+refresh="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"
+if [ -x "$refresh" ] && {
+  ! git diff --cached --quiet -- ':(glob)*/skills/*.skill-source' agent-shared/bin/skill-sources.py ||
+  ! git diff --cached --quiet --diff-filter=ADRT -- claude/skills codex/skills
+}; then
+  "$refresh"
+fi
