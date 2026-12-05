@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "private-mcp",
+  "version": "0.1.0",
+  "description": "接続先を公開 repo に書けない MCP サーバーをまとめて宣言するローカル plugin です。",
+  "author": {
+    "name": "Shigenobu Nishikawa",
+    "email": "shishi@srevo.net"
+  },
+  "userConfig": {
+    "slate_url": {
+      "type": "string",
+      "title": "slate の MCP エンドポイント",
+      "description": "slate の MCP サーバーに接続する URL を、この端末の値として入れます。公開 repo には書かないため、端末ごとに設定します。",
+      "sensitive": true
+    }
+  }
+}

@@ -99,6 +99,8 @@ names=$(
   {
     git -C "$REPO" ls-files -- 'claude/skills/*/SKILL.md' 'codex/skills/*/SKILL.md' | cut -d/ -f3
     for dir in "$REPO"/claude/skills/*/ "$REPO"/codex/skills/*/; do
+      # SKILL.md が無く .claude-plugin/plugin.json があるディレクトリは、skill ではなくローカル plugin なので数えない。
+      [ ! -f "$dir/SKILL.md" ] && [ -f "$dir/.claude-plugin/plugin.json" ] && continue
       [ -d "$dir" ] && [ ! -L "${dir%/}" ] && basename "$dir"
     done
   } | LC_ALL=C sort -u

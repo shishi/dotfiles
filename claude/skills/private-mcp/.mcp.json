@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "slate": { "type": "http", "url": "${user_config.slate_url}" }
+  }
+}
