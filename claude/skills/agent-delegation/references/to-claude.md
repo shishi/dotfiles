@@ -39,7 +39,7 @@ WORK=/tmp/claude-delegate-XXXXXX
 DELEGATE_MODEL=sonnet
 DELEGATE_EFFORT=medium
 ROLE=explore
-gitleaks dir "$WORK/prompt.md" --no-banner || exit 98
+bash "$HOME/.agent-shared/bin/scan-agent-secrets.sh" --files-only "$WORK/prompt.md" || exit 98   # 検出あり・検査不能とも委譲しない
 mkdir "$WORK/run.claim" || exit 96
 SCHEMA=$(jq -c . "$HOME/.codex/skills/agent-delegation/schema.json") || {
   rmdir "$WORK/run.claim"
