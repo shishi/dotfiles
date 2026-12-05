@@ -32,7 +32,7 @@ description: 継続して使う個人方針・好み・訂正、プロジェク�
 ## 決定の取得と保存
 
 1. キーと出典は `~/.agent-shared/bin/memory-decision list`、値は `~/.agent-shared/bin/memory-decision get KEY` で取得します。両方に同じ `--scope` を指定できます。範囲は `global`、`project:SLUG`、`env:NAME`、`project:SLUG/env:NAME` です。環境名は明示します。プロジェクトと環境を指定すると、両方、プロジェクト、環境、全体の順で値を探します。
-2. 一件だけなら、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡します。未登録の決定を既存の話題に加えるには `--file FILE.md` を付けます。撤回は `unset KEY --scope SCOPE` です。どちらも下記の `--patch` helper で保存します。複数の決定と事例を直す場合は一時 clone でまとめて編集し、一度だけ保存します。
+2. 一件だけなら、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡します。未登録の決定を既存の話題に加えるには `--file FILE.md` を付けます。撤回は `unset KEY --scope SCOPE` です。どちらもコマンド自身が下記の `--patch` helper で保存するので、helper を重ねて実行しません。複数の決定と事例を直す場合は一時 clone でまとめて編集し、一度だけ保存します。
 3. Markdown では値の段落・箇条の直前に `<!-- decision: KEY -->` を置きます。`projects/SLUG.md` の既定は `project:SLUG`、ほかは `global` です。異なる範囲は `<!-- decision: KEY scope=project:SLUG -->` のように指定します。値や行番号が変わっても同じキーを使います。更新・撤回は印の直後の段落・箇条全体に及ぶため、事例は別の段落に印なしで残します。
 
 ## 書き込み

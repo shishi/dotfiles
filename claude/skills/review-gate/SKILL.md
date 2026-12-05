@@ -9,7 +9,7 @@ description: 利用者が review-gate を指定した場合と、pstack 以外�
 
 発動・省略は AGENTS.md に従います。pstack の案件では明示指定された範囲に使います。他の工程が同じレビューを求めたら、その目的・入力・返す結果を該当する観点に加え、固有の条件も満たしたか確認します。割当前に agent-delegation を使い、認証・宛先・モデル・実行記録を確認します。[user-acceptance](../user-acceptance/SKILL.md) の利用者受入は入力にし、成功・完了の主張前には共通指示の「結果を確かめる」を使います。
 
-reviewer は独立した所見を返し、実装者・司令塔が「指摘の価値から採否を決める」に従います。観点本文は `~/.claude/agents/*-reviewer.md` と対応する `~/.codex/agents/*-reviewer.toml` にあり、`tests/reviewer-agents-sync.sh` で照合します。
+reviewer は独立した所見を返し、実装者・司令塔が「指摘の価値から採否を決める」に従います。観点本文は spec-scope・correctness・adversarial の 3 つで、`~/.claude/agents/<観点>-reviewer.md` と対応する `~/.codex/agents/<観点>-reviewer.toml` にあり、`tests/reviewer-agents-sync.sh` で照合します。
 
 ## 対象と入力を組成する
 
