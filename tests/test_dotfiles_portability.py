@@ -27,12 +27,8 @@ class PortabilityTest(unittest.TestCase):
         self.git('config', 'user.email', 'test@example.invalid')
         self.git('config', 'commit.gpgSign', 'false')
         for path in ['agent-shared/bin/check-dotfiles-portability.py',
-                     'agent-shared/bin/skill-sources.py',
                      'agent-shared/bin/install-dotfiles-hooks.sh',
-                     'agent-shared/git-hooks/refresh-skill-sources',
-                     'agent-shared/git-hooks/pre-commit',
-                     'tests/skills-sync.sh',
-                     'tests/reviewer-agents-sync.sh']:
+                     'agent-shared/git-hooks/pre-commit']:
             if (ROOT / path).exists():
                 target = self.root / path
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -146,33 +142,6 @@ class PortabilityTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / 'custom-hook-calls').read_text(), 'ran\n')
 
-    def test_skill_changes_refresh_the_local_table_without_staging_worktree_changes(self):
-        self.install()
-        cache = self.root / '.git/skill-sources.tsv'
-        skill = 'codex/skills/sample'
-        source = skill + '.skill-source'
-        self.write(skill + '/SKILL.md', '# Example\n')
-        self.write(source, './\tImported procedure\thttps://example.org/initial\n')
-        self.git('add', 'codex/skills')
-        self.write('initial.txt', 'other work\n')
-        result = self.commit()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('sample/\tImported procedure\thttps://example.org/initial\tcodex', cache.read_text(encoding='utf-8'))
-        self.assertEqual(self.git('show', 'HEAD:initial.txt').stdout, 'initial\n')
-        before = cache.stat().st_mtime_ns
-        self.write('other.txt', 'unrelated\n')
-        self.git('add', 'other.txt')
-        self.assertEqual(self.commit().returncode, 0)
-        self.assertEqual(cache.stat().st_mtime_ns, before)
-        self.git('mv', skill, 'codex/skills/renamed')
-        self.git('mv', source, 'codex/skills/renamed.skill-source')
-        self.assertEqual(self.commit().returncode, 0)
-        self.assertIn('renamed/\t', cache.read_text(encoding='utf-8'))
-        self.assertNotIn('sample/\t', cache.read_text(encoding='utf-8'))
-        self.git('rm', '-r', 'codex/skills/renamed', 'codex/skills/renamed.skill-source')
-        self.assertEqual(self.commit().returncode, 0)
-        self.assertNotIn('renamed/\t', cache.read_text(encoding='utf-8'))
-
     def test_staged_conflict_marker_is_rejected(self):
         self.install()
         before = self.git('rev-parse', 'HEAD').stdout
@@ -210,19 +179,6 @@ class PortabilityTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn('gitleaks reported a secret', result.stderr)
         self.assertNotIn(token, result.stderr)
-
-    def test_skill_that_differs_between_agents_is_rejected(self):
-        self.install()
-        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep one\n')
-        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep two\n')
-        self.git('add', 'claude/skills', 'codex/skills')
-        result = self.commit()
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('sample', result.stderr)
-        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep one\n')
-        self.git('add', 'codex/skills')
-        result = self.commit()
-        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_line_ending_switch_is_rejected(self):
         self.write('windows.ps1', 'one\r\ntwo\r\n')
@@ -289,25 +245,29 @@ class PortabilityTest(unittest.TestCase):
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_skill_sync_checks_the_staged_contents(self):
-        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep one\n')
-        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep one\n')
-        self.write('claude/skills/other/SKILL.md', '# Other for Claude\n')
-        self.write('codex/skills/other/SKILL.md', '# Other for Codex\n')
-        self.git('add', '.')
-        self.git('commit', '-qm', 'add skills')
+    def test_install_removes_the_retired_skill_sources_hooks(self):
+        runtime = self.root / '.git/dotfiles-hooks'
+        runtime.mkdir()
+        (runtime / 'refresh-skill-sources').write_text('#!/bin/sh\n')
+        (runtime / 'skill-sources.py').write_text('')
+        (self.root / '.git/skill-sources.tsv').write_text('old\n')
+        hooks = self.root / '.git/hooks'
+        hooks.mkdir(exist_ok=True)
+        retired = ('#!/bin/sh\n# managed by dotfiles: skill sources\n'
+                   'if git hook list "$(basename "$0")" 2>/dev/null | grep -Fxq dotfiles-skill-sources; then exit 0; fi\n'
+                   'runner="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"\n'
+                   '[ ! -x "$runner" ] || exec "$runner" "$@"\n')
+        (hooks / 'post-merge').write_text(retired)
+        # 利用者が処理を足した旧 hook は残す
+        (hooks / 'post-checkout').write_text(retired + 'echo kept\n')
+        self.git('config', '--local', 'hook.dotfiles-skill-sources.command', 'exec true')
+        self.git('config', '--local', '--add', 'hook.dotfiles-skill-sources.event', 'post-merge')
         self.install()
-        # 別セッションの未コミット変更で片側だけ変わった skill は、stage していなければ止めない
-        self.write('claude/skills/other/SKILL.md', '# Other for Claude\nunfinished\n')
-        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep two\n')
-        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep two\n')
-        self.git('add', 'claude/skills/sample')
-        result = self.commit()
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('sample', result.stderr)
-        self.git('add', 'codex/skills/sample')
-        result = self.commit()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(runtime.exists())
+        self.assertFalse((self.root / '.git/skill-sources.tsv').exists())
+        self.assertFalse((hooks / 'post-merge').exists())
+        self.assertTrue((hooks / 'post-checkout').exists())
+        self.assertEqual(self.git('config', '--local', '--get-regexp', '^hook\\.dotfiles-skill-sources', check=False).stdout, '')
 
     def test_shared_hook_directory_does_not_block_another_repository(self):
         self.git('config', 'core.hooksPath', str(self.root / 'shared-hooks'))

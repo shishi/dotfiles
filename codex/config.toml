@@ -21,7 +21,7 @@ model = "gpt-6.2-astra"
 
 [agents]
 enabled = true
-# 起動ごとのモデル・推論量は AGENTS.md に従って選ぶ。モデルは版を固定しないため既定値を置かない。
+# モデルは版を固定しないため既定値を置かない。
 default_subagent_reasoning_effort = "medium"
 
 [browser_use.default_origin_policy]
@@ -178,7 +178,7 @@ approval_mode = "approve"
 enabled = true
 
 # 会社の plugin は全体では無効にする。全部を有効にすると、アカウントに導入された plugin の分と合わせて skill 一覧が
-# 上限を超え、自前の skill の説明文が切れる。使う repo は、Codex で信頼した repo の .codex/config.toml で有効にする。
+# 上限を超え、ほかの skill の説明文が切れる。使う repo は、Codex で信頼した repo の .codex/config.toml で有効にする。
 # ほかの場所で使うときは、`codex -p g-dev` のように、同じ名前の profile (<plugin 名>.config.toml) を指定して起動する。
 # 項目は消さない。消すと、起動時の自動更新がその plugin のキャッシュを入れ替えなくなる。
 [plugins."teachme-biz@studist-agent-marketplace"]
@@ -196,10 +196,7 @@ enabled = false
 [plugins."g-dev-qa@studist-agent-marketplace"]
 enabled = false
 
-[plugins."pstack@pstack-codex"]
-enabled = true
-
-# superpowers の skill は一覧に出さない。自前の工程 skill に取り込み済みで、アカウントに導入された plugin には
+# superpowers の skill は一覧に出さない。アカウントに導入された plugin には
 # 上の `[plugins."superpowers@…"] enabled = false` が反映されないため、skill ごとに外す。
 [[skills.config]]
 name = "superpowers:brainstorming"

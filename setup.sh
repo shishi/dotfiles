@@ -244,7 +244,6 @@ if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
 fi
 link_agent_home "$DOTDIR/codex" "$HOME/.codex"
 mkdir -p "$HOME/.agent-shared"
-link_agent_home "$DOTDIR/codex/skills" "$HOME/.agent-shared/skills"
 link_agent_home "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin"
 link_agent_home "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks"
 
@@ -256,11 +255,23 @@ if [ -d "$HOME/.agents" ] && [ ! -L "$HOME/.agents" ]; then
 fi
 [ -e "$HOME/.agents" ] || ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
 
-bash "$DOTDIR/agent-shared/bin/managed-skills.sh" sync ||
-  echo "setup.sh: managed skill sync failed"
-bash "$DOTDIR/agent-shared/bin/herdr-skills.sh" sync ||
-  echo "setup.sh: Herdr skill generation failed"
-bash "$DOTDIR/agent-shared/bin/pstack-codex-install.sh" ||
-  echo "setup.sh: Codex pstack plugin install failed"
+# 以前の版が配備した skill と pstack を片付ける。Git で追跡しない写しと登録は pull だけでは消えない。
+for agent_dir in "$DOTDIR/claude/skills" "$DOTDIR/codex/skills"; do
+  for name in deslop grilling herdr-core herdr-app terminal-browser; do
+    [ -e "$agent_dir/$name" ] || [ -L "$agent_dir/$name" ] || continue
+    [ -z "$(git -C "$DOTDIR" ls-files -- "${agent_dir#"$DOTDIR"/}/$name")" ] && rm -rf "${agent_dir:?}/$name"
+  done
+  rmdir "$agent_dir" 2>/dev/null || :
+done
+if [ -L "$HOME/.agent-shared/skills" ] && [ "$(readlink "$HOME/.agent-shared/skills")" = "$DOTDIR/codex/skills" ]; then
+  rm -f "$HOME/.agent-shared/skills"
+fi
+if command -v codex >/dev/null 2>&1; then
+  codex plugin marketplace remove pstack-codex >/dev/null 2>&1 || :
+fi
+if command -v claude >/dev/null 2>&1; then
+  claude plugin uninstall pstack@cursor-plugins >/dev/null 2>&1 || :
+  claude plugin marketplace remove cursor-plugins >/dev/null 2>&1 || :
+fi
 
 echo "please reload shell"

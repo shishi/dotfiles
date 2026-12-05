@@ -57,13 +57,10 @@ command -v gitleaks >/dev/null 2>&1 || fail 'gitleaks is not available, so the s
 gitleaks git --staged --no-banner --redact --log-level warn . >&2 ||
   fail 'gitleaks reported a secret in the staged changes, or could not scan them (see the output above).'
 
-# 同期と生成物の検査は、作業ツリーではなく commit される内容 (index) の写しで行う。
-# 別セッションの未コミット変更で止まらず、片側だけ stage した変更も見逃さない。
-if staged claude/skills codex/skills claude/agents codex/agents agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
-  snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
-  trap 'rm -rf "$snapshot"' EXIT
-  git checkout-index -a --prefix="$snapshot/"
-  # 同期と生成物の検査は tomllib を使うので、読み込める Python (3.11 以上) を選ぶ。
+# 操作の判定ルールの生成物の検査は、作業ツリーではなく commit される内容 (index) の写しで行う。
+# 別セッションの未コミット変更で止まらず、一部だけ stage した変更も見逃さない。
+if staged agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+  # apply-action-policy は tomllib を使うので、読み込める Python (3.11 以上) を選ぶ。
   PYTHON=
   for candidate in python3 python; do
     if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import tomllib' >/dev/null 2>&1; then
@@ -71,26 +68,10 @@ if staged claude/skills codex/skills claude/agents codex/agents agent-shared/pol
       break
     fi
   done
-  [ -n "$PYTHON" ] || fail 'the staged skill, agent, or action rule changes need Python 3.11 or later (tomllib) to be checked.'
-  export PYTHON
-  if staged claude/skills codex/skills; then
-    check bash "$snapshot/tests/skills-sync.sh" ||
-      fail 'the staged claude/skills and codex/skills differ (see above); keep shared skills identical apart from agent names.'
-  fi
-  if staged claude/agents codex/agents; then
-    check bash "$snapshot/tests/reviewer-agents-sync.sh" ||
-      fail 'the staged reviewer agents in claude/agents and codex/agents differ, or could not be compared (see above).'
-  fi
-  if staged agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
-    check "$PYTHON" "$snapshot/agent-shared/bin/apply-action-policy" --check ||
-      fail 'the action rules check failed (see above). If it shows a diff, regenerate with python3 agent-shared/bin/apply-action-policy after editing agent-shared/policy/action-policy.json if needed (see docs/agents.md).'
-  fi
-fi
-
-refresh="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"
-if [ -x "$refresh" ] && {
-  ! git diff --cached --quiet -- ':(glob)*/skills/*.skill-source' agent-shared/bin/skill-sources.py ||
-  ! git diff --cached --quiet --diff-filter=ADRT -- claude/skills codex/skills
-}; then
-  "$refresh"
+  [ -n "$PYTHON" ] || fail 'the staged action rule changes need Python 3.11 or later (tomllib) to be checked.'
+  snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
+  trap 'rm -rf "$snapshot"' EXIT
+  git checkout-index -a --prefix="$snapshot/"
+  check "$PYTHON" "$snapshot/agent-shared/bin/apply-action-policy" --check ||
+    fail 'the action rules check failed (see above). If it shows a diff, regenerate with python3 agent-shared/bin/apply-action-policy after editing agent-shared/policy/action-policy.json if needed (see docs/agents.md).'
 fi
