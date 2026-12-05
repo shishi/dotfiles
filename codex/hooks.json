@@ -97,7 +97,14 @@
         "matcher": "startup|resume|clear|compact"
       },
       {
-        "hooks": []
+        "hooks": [
+          {
+            "command": "bash ~/.agent-shared/hooks/herdr-skill-nudge.sh",
+            "commandWindows": "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/herdr-skill-nudge.sh'",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
       },
       {
         "hooks": []

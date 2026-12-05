@@ -2,7 +2,7 @@
 # SessionStart hook (matcher: compact): コンテキスト圧縮の直後に、再開のしかたを指示する。
 # 使い方: compaction-recovery.sh claude|codex
 # 標準出力の文字列は、Claude Code・Codex のどちらでも追加のコンテキストとして渡る。
-# 圧縮の要約に何を残すかは扱わない。
+# 圧縮の要約に何を残すかは扱わない。Claude Code は claude/CLAUDE.md の Compact Instructions で指定する。
 # Codex は OpenAI のサーバー側で圧縮するため、要約の中身を指定する手段がない。
 # fail-open: 常に exit 0。
 set -u

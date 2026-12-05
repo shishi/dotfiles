@@ -1,6 +1,6 @@
 # エージェントの設定
 
-Claude Code と Codex の設定、hook、操作の判定ルールを管理します。共通の指示文と skill は置いていません (理由は[指示文と skill を置かない理由](#指示文と-skill-を置かない理由))。`setup.sh` は設定と共有ツールへのリンクを作成します。
+Claude Code と Codex は [共通指示](../codex/AGENTS.md) と作業別の skill を使います。`setup.sh` は設定と共有ツールへのリンクを作成します。
 
 ```sh
 bash setup.sh
@@ -12,10 +12,14 @@ bash setup.sh
 
 | 用途 | 場所 |
 |---|---|
+| 共通の指示 | `codex/AGENTS.md` |
+| Claude Code の共通指示の読み込み | `claude/CLAUDE.md` |
 | 実行前ガードとイベント処理 | `agent-shared/hooks/` |
-| commit 時の検査 | `agent-shared/git-hooks/pre-commit` |
-| 以前の hook 登録を持つセッション向けの、何もしない入口 | `agent-shared/hooks/kata-*.sh`、`agent-shared/hooks/herdr-skill-nudge.sh` |
 | 操作の判定ルールの元ファイルと生成 | `agent-shared/policy/action-policy.json`、`agent-shared/bin/apply-action-policy` |
+| 作業別の手順 | `claude/skills/`、`codex/skills/` |
+| 外部から取り込んだ skill・ファイル・節を表示 | `python3 agent-shared/bin/skill-sources.py` |
+| モデル間の委譲 | [agent-delegation](../codex/skills/agent-delegation/SKILL.md) |
+| 独立レビュー | [review-gate](../codex/skills/review-gate/SKILL.md)、[codex-review](../claude/skills/codex-review/SKILL.md)、[claude-review](../codex/skills/claude-review/SKILL.md) |
 
 ## 操作の判定ルール
 
@@ -39,29 +43,64 @@ Claude Code の `allow` は、組み込みルールを `$defaults` で取り込�
 
 外部への書き込み後は `outward-write-readback.sh` が対応する内容の取得結果を通知します。
 
-## commit 時の検査
+## commit 前の可搬性検査
 
-`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。可搬性のほか、競合マーカー、gitleaks による秘密情報、既存ファイルの改行コードの切り替え、操作の判定ルールの生成物とのずれを検査します。hook は `.git/hooks` へ写した版が動くので、`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
+`setup.sh` は、この checkout の通常の `git commit` に可搬性検査を登録します。
 既存の `core.hooksPath` を尊重し、既存の pre-commit hook があれば保存して、検査成功後に呼び出します。
 共有の hooks ディレクトリを使う他のリポジトリでは、検査を有効にしません。
 
 検査対象は作業ツリーではなく stage 済みの内容です。追加・変更した symlink はリポジトリ内の
 追跡対象を相対パスで参照する必要があります。Claude・Codex の hook 設定に追加したコマンドの
 直接の引数にも、`/dev/null` 以外の絶対パスを書けません。実行時のホームディレクトリや PATH から解決します。
+Hunk の手順も、固定した配布先への symlink ではなく、実行版の `hunk skill show` から取得します。
 
 拒否時は対象ファイルを表示します。エージェントが修正して stage し直し、同じ commit を再実行します。
 この検査はコマンドの直接の引数と symlink の参照を扱います。入れ子のスクリプトの本文や、実行時に
 組み立てる値は解析しません。生成処理による作業ツリーへの書き込みを
 止めるものではなく、変更の目的・既存機能との整合性は引き続き独立レビューで確かめます。
 
-## 旧 Herdr の連携 hook
+## skill の由来と編集先
 
-旧 Herdr (`herdr` CLI のターミナル) の中でエージェントを動かすと、`herdr integration install` が入れる hook がセッションの状態を Herdr へ送ります。hook は旧 Herdr のペインを示す `HERDR_SOCKET_PATH` と `HERDR_PANE_ID` が無ければ何もせず正常終了するので、herdr の入っていない端末でも登録はそのままで動きます。
+外部から取り込んだ範囲と出典は、repo のルートで次のコマンドを実行すると、配備先ごとに確認できます。
 
-インストーラーはこの repo の `claude/` と `codex/` へ直接書き込むため、`herdr-agent-state.sh` を Git で管理しています。インストーラーの出力のまま編集せず、再実行して差分が出たら herdr の登録以外の変更を戻してから取り込みます。インストーラーが書く skill は Git で追跡しません。
+```sh
+python3 agent-shared/bin/skill-sources.py
+```
+
+自作 skill を追加するだけなら登録作業はありません。初めて扱う skill は配備先の実ファイル、Git の履歴・初版、必要なら前身を調べます。表に記載がないだけで自作と判断せず、自作と確認できた箇所を編集します。由来が確定しない箇所は読み取りに留めます。
+
+- [自動取得の manifest](../agent-shared/managed-skills.tsv) にある skill は [managed-skills](../codex/skills/managed-skills/SKILL.md) で更新します。`fork` すると、選んだ CLI の `skills/<名前>.skill-source` に配布元と取り込み範囲が自動で残ります。
+- 個別に外部の本文・補助ファイル・節を取り込む場合は、その出典が分かる時点で、同じ配備先の `<名前>.skill-source` に一度記録します。ファイルは skill ディレクトリの隣に置きます。1行に「skill 内の相対パス（全体は `./`）・取り込んだ範囲・出典 URL」をタブ区切りで書きます。片側にだけ配備するものはその側だけに置きます。skill 名や対象ファイルを移すときは出典も移し、範囲を外すときは対応する宣言を消します。
+- 整理中は、記録された外部の部分を比較に使います。翻案版の更新を頼まれた場合は、上流の差分を確認して Git 管理中のローカル版に必要な変更を取り込みます。配布物の写しは更新時に差し替えます。
+- Herdr の生成元は各 CLI の手引きで、この repo が加える説明は [overlay](../agent-shared/skill-overlays) にあります。Hunk のように CLI から手引きを読む入口では、入口と CLI が返す本文の由来を分けます。
+
+出典表は直接編集しません。セットアップと fork の完了時、出典の変更や skill ファイルの増減・移動を含む commit の直前、checkout・merge の後に、ローカルの表が更新されます。同じ内容なら書き直しません。checkout・merge ではセットアップ時に Git の管理領域に配置した生成器を使います。保存先は `git rev-parse --git-path skill-sources.tsv` で確認できます。表は Git のステージに追加されません。冒頭のコマンドでは commit 前の手元の変更もすぐに確認できます。設定から複数の hook を登録できない旧版の Git で既存の post-checkout または post-merge がある場合、インストーラーはその hook を保持し、追加できなかったイベント名を表示します。
+
+配布元の著作権表示と過去の出典は `claude/skills/*.LICENSE` と[追加の出典・ライセンス表示](../agent-shared/skill-sources.NOTICE)にあります。plugin と Codex の system skill の修復は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) に従います。
+
+## 外部 skill
+
+導入・同期・削除・fork の手順は [managed-skills](../codex/skills/managed-skills/SKILL.md) にあります。
+
+### Herdr の skill
+
+Herdr Core の端末で作業すると、エージェントは独立して進められる仕事を子端末に割り当て、親から進捗を確認して結果を回収します。作業や成果を画面に表示する依頼には Herdr App を使います。委譲の判断は [agent-delegation](../codex/skills/agent-delegation/SKILL.md)、端末と画面の手順は生成された各 skill にあります。
+
+herdr-core と herdr-app の skill は、各 CLI が `--skill` で出力する手引きを本文にして、`setup.sh` が生成します。手引きは端末に入っている CLI の版で変わるため、生成した SKILL.md は Git で管理しません。いつ使うかを決める description と、この repo の補足は `agent-shared/skill-overlays/<skill 名>.md` に書き、手引きの前に置きます。上流の手引きを取り込み直しても、この上書きは毎回重なります。CLI を更新したら、次のコマンドで手引きを取り込みます。
+
+```sh
+bash ~/.agent-shared/bin/herdr-skills.sh sync
+```
+
+CLI が入っていない端末では何もしません。手引きを取得できなかったときは、既存の skill を残して失敗を報告します。生成した skill は Git に含まれないため、clone した直後の端末や、この仕組みを取り込んだ直後の端末では、`setup.sh` か上のコマンドを実行するまで herdr-core と herdr-app の skill がありません。
+
+旧 Herdr (`herdr` CLI のターミナル) の中でエージェントを動かすと、`herdr integration install` が入れる hook がセッションの状態を Herdr へ送り、`herdr` skill が操作の手順を示します。hook は旧 Herdr のペインを示す `HERDR_SOCKET_PATH` と `HERDR_PANE_ID` が無ければ何もせず正常終了するので、herdr の入っていない端末でも登録はそのままで動きます。Herdr Core の端末は Codex のクリップボード転送のために `HERDR_ENV=1` を立てるため、`herdr` skill の確認はそこでも通ってしまいます。Herdr Core の端末では `herdr-skill-nudge.sh` が、`herdr` skill を使わないよう案内します。
+
+インストーラーはこの repo の `claude/` と `codex/` へ直接書き込むため、書き込まれたファイルを Git で管理しています。`herdr` の SKILL.md と `herdr-agent-state.sh` はインストーラーの出力のままにし、編集しません。インストーラーを再実行して差分が出たら、herdr の登録以外の変更を戻してから取り込みます。
 
 - hook の登録は、ホームディレクトリからの書き方 (`~/.claude/hooks/herdr-agent-state.sh`・`~/.codex/herdr-agent-state.sh`) に直します。インストーラーは絶対パスを書きます。
-- `codex/hooks.json` では、インストーラーが消す空のグループを元の位置に戻し、herdr の組を SessionStart の末尾に置いて `commandWindows` を付けます。下の監視の節にあるとおり、Codex は hook の信頼を登録の位置で覚えるため、位置がずれると既存の hook を信頼し直す必要が出ます。SessionStart の 2 番目と 3 番目の空のグループは、この位置を保つために残しています。
+- `codex/hooks.json` では、インストーラーが消す空のグループを元の位置に戻し、herdr の組を SessionStart の末尾に置いて `commandWindows` を付けます。下の監視の節にあるとおり、Codex は hook の信頼を登録の位置で覚えるため、位置がずれると既存の hook を信頼し直す必要が出ます。
+- インストーラーが hunk-review の SKILL.md を配布先への symlink に置き換えたら、Git の版に戻します。
 
 ## 記憶
 
@@ -81,15 +120,23 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 旧形式のプロジェクト記憶を移行するときは、既存のファイルの frontmatter に、認証情報を除いた `repository: ホスト名/所有者/リポジトリ名` を設定します。単独の ID を使う場合は `repository: local:<ID>`、特定の作業ディレクトリに限る場合は `repository: directory:<絶対パス>` を設定します。移行が揃った版に `projects/.repository-routing-v1` を置くと、接続先や適用範囲を確認できない旧形式のファイルを自動選択の対象から外します。
 
-## 指示文と skill を置かない理由
+## 作業ワークフロー
 
-2026-12-05 に、この repo の実際の不具合修正 2 件をお題にして、指示文の量だけを変えた 3 条件を各 3 回ずつ試しました。条件は、共通指示・全 skill・agent 定義・rules・pstack を入れた版、repo の AGENTS.md とこの repo 向けの skill 3 本だけの版、3 行の最小の AGENTS.md だけの版です。採点は隠しテスト、追加の負荷テスト、commit の作法、別系統のモデル (Codex) による盲検の判定で 10 点満点にしました。中央値は順に 9.1、9.5、9.5 でした。事前に決めた規則 (多い側が少ない側に中央値で 2 点以上勝たなければ、多い側にだけある文を消す) に従い、共通指示、skill、agent 定義、rules、pstack とそれを配備する仕組みを削除しました。
+pstack は上流のプラグインとして両 CLI に入れます。共通指示に従い、両 CLI とも pstack の `poteto-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/pstack:poteto-mode` と Codex の `$pstack:poteto-mode` が入口です。
 
-この試験のお題は、どの条件でも 8.7 点以上になる難しさでした。長い作業や、ほかの repo の作業で指示文が効くかどうかは測っていません。消した文と仕組みは、削除した commit の親から取り出せます (`git log --diff-filter=D -- codex/AGENTS.md` で commit を探せます)。戻す場合も、同じ形式の試験で多い側が勝つことを確かめてからにします。
+- Claude Code は上流が公開する `pstack@cursor-plugins` を使います。`settings.json` で marketplace とプラグインを宣言すると、Claude Code が起動後にバックグラウンドで取得します。中身は上流が `pstack/` から生成した Claude Code 用のツリーで、Cursor の名前は上流の [Claude Code 用の読み替え表](../agent-shared/pstack/docs/harness/claude-code.md) で読み替えます。
+- Codex は `pstack@pstack-codex` を使います。上流に Codex 用のツリーは無いため、[取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットの `agent-shared/pstack` から、上流の生成スクリプトと同じ規則で `agent-shared/pstack-codex/marketplace` を生成します。本文は変えず、Cursor の名前を使う SKILL.md に [Codex 用の読み替え表](../agent-shared/pstack-codex/codex.md) を読む一行を足します。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`poteto-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
+- `deslop` は上流の `cursor-team-kit` にあり、managed skill として両 CLI に入れます。
+
+上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換え、`node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
+
+pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
+
+切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 
 ## コンテキストの圧縮
 
-圧縮の要約に残す内容は指定していません。Codex は OpenAI のサーバー側で圧縮するため、`compact_prompt` は使われず、要約の中身を指定できません。
+圧縮の要約に残す内容は、Claude Code では `claude/CLAUDE.md` の「Compact Instructions」で指定します (採用・却下した案と理由、現在の段階、承認範囲、任せた作業の状態)。Codex は OpenAI のサーバー側で圧縮するため、`compact_prompt` は使われず、要約の中身を指定できません。
 
 圧縮の直後には、両エージェントで `agent-shared/hooks/compaction-recovery.sh` が SessionStart hook (matcher `compact`) として動きます。要約を次の行動の指示として扱わないこと、計画とルールを正とすること、圧縮だけを理由に承認を求め直さないことを、追加のコンテキストとして渡します。引数 `claude` / `codex` で、現在の作業を確かめる手段 (TaskList / 計画) を切り替えます。
 

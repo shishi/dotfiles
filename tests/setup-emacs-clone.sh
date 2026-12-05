@@ -11,7 +11,7 @@ HOME_DIR="$TMP/home"
 CONFIG_DIR="$TMP/config"
 mkdir -p \
   "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" \
-  "$DOTFILES/claude" "$DOTFILES/codex" \
+  "$DOTFILES/claude" "$DOTFILES/codex/skills" \
   "$DOTFILES/wezterm" "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" \
   "$DOTFILES/nushell" \
   "$HOME_DIR/.emacs.d" "$CONFIG_DIR"

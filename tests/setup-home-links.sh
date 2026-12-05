@@ -25,21 +25,25 @@ CONFIG_DIR="$TMP/config"
 MEMORY_DIR="$TMP/agent-memory"
 mkdir -p \
   "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" "$DOTFILES/agent-shared/git-hooks" \
-  "$DOTFILES/claude" "$DOTFILES/codex" \
+  "$DOTFILES/claude" "$DOTFILES/codex/skills" \
   "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" \
   "$DOTFILES/nushell" "$DOTFILES/herdr-core" \
   "$DOTFILES/herdr-app" "$DOTFILES/hunk" \
-  "$HOME_DIR/.claude" "$HOME_DIR/.codex" \
+  "$HOME_DIR/.claude" "$HOME_DIR/.codex" "$HOME_DIR/.agent-shared/skills" \
   "$CONFIG_DIR/hunk" "$TMP/appdata" "$TMP/herdr-app-home" "$MEMORY_DIR" "$TMP/bin"
 
 cp "$SETUP" "$DOTFILES/setup.sh"
 cp "$REPO/agent-shared/bin/resolve-memory-dir.sh" "$DOTFILES/agent-shared/bin/resolve-memory-dir.sh"
+cp "$REPO/agent-shared/bin/managed-skills.sh" "$DOTFILES/agent-shared/bin/managed-skills.sh"
+cp "$REPO/agent-shared/managed-skills.tsv" "$DOTFILES/agent-shared/managed-skills.tsv"
 cp "$REPO/agent-shared/bin/install-dotfiles-hooks.sh" "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/bin/check-dotfiles-portability.py" "$DOTFILES/agent-shared/bin/"
+cp "$REPO/agent-shared/bin/skill-sources.py" "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/git-hooks/"* "$DOTFILES/agent-shared/git-hooks/"
 git -C "$DOTFILES" init -q
 printf 'runtime\n' >"$HOME_DIR/.claude/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.codex/history.jsonl"
+printf 'runtime\n' >"$HOME_DIR/.agent-shared/skills/local.txt"
 # setup.sh が HOME の .gitconfig から張るリンク先。無いと Windows の git が設定を読めずに落ちる。
 for gitconfig in .gitconfig.mac .gitconfig.linux .gitconfig.win .gitignore.global; do
   printf '' >"$DOTFILES/$gitconfig"
@@ -69,6 +73,13 @@ command() {
 }
 EOF
 
+cat >"$TMP/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_GH_CALLS"
+[ "$*" = "skill --help" ]
+EOF
+chmod +x "$TMP/bin/gh"
+export FAKE_GH_CALLS="$TMP/gh-calls"
 
 case "$(uname -s)" in
   MINGW* | MSYS*)
@@ -104,16 +115,20 @@ resolves_to() {
 
 run_setup
 assert "setup installs the commit guard" test -x "$DOTFILES/.git/hooks/pre-commit"
+assert "setup builds the local skill sources table" test -s "$DOTFILES/.git/skill-sources.tsv"
 assert "Hunk config is linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"
 assert "Hunk runtime stays local" grep -qx '{"local":true}' "$CONFIG_DIR/hunk/state.json"
 assert "herdr-core config is linked" resolves_to "$HERDR_CORE_CONFIG" "$HERDR_CORE_SOURCE"
 assert "Herdr app keymap is linked in HERDR_APP_HOME" resolves_to "$TMP/herdr-app-home/keys.json" "$HERDR_APP_KEYS_SOURCE"
 assert "Claude home is linked" resolves_to "$HOME_DIR/.claude" "$DOTFILES/claude"
 assert "Codex home is linked" resolves_to "$HOME_DIR/.codex" "$DOTFILES/codex"
+assert "personal skills are linked" resolves_to "$HOME_DIR/.agent-shared/skills" "$DOTFILES/codex/skills"
 assert "Claude runtime is preserved in backup" test -f "$HOME_DIR/.claude.back/history.jsonl"
 assert "Codex runtime is preserved in backup" test -f "$HOME_DIR/.codex.back/history.jsonl"
+assert "personal skill runtime is preserved in backup" test -f "$HOME_DIR/.agent-shared/skills.back/local.txt"
 assert "Claude memory uses the canonical private repo" resolves_to "$DOTFILES/claude/memory" "$MEMORY_DIR"
 assert "Codex memory uses the canonical private repo" resolves_to "$DOTFILES/codex/memory" "$MEMORY_DIR"
+assert "setup synchronizes managed external skills" grep -q '^skill --help$' "$FAKE_GH_CALLS"
 
 run_setup
 assert "rerun keeps Hunk config linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"

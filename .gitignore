@@ -6,14 +6,22 @@
 /.claude/worktrees
 /.claude/settings.local.json
 /claude/*
+!/claude/CLAUDE.md
 !/claude/settings.json
 !/claude/statusline.sh
+!/claude/agents/
+!/claude/agents/**
 !/claude/hooks/
 !/claude/hooks/**
+!/claude/rules/
+!/claude/rules/**
+!/claude/skills/
+!/claude/skills/**
 
 # Codex
 /.codex/worktrees
 /codex/*
+!/codex/AGENTS.md
 !/codex/config.toml
 !/codex/teachme-biz.config.toml
 !/codex/g-dev.config.toml
@@ -24,8 +32,23 @@
 !/codex/hooks.json
 # herdr integration install が書く旧 Herdr 用の hook。herdr の無い端末でも hooks.json の登録が動くよう追跡する。
 !/codex/herdr-agent-state.sh
+!/codex/agents/
+!/codex/agents/**
 !/codex/hooks/
 !/codex/hooks/**
+!/codex/skills/
+!/codex/skills/**
+/codex/skills/.system/
+
+# ツール自身が生成する skill の link
+/claude/skills/terminal-browser
+/codex/skills/terminal-browser
+
+# herdr-skills.sh が端末の Herdr の CLI から生成する skill
+/claude/skills/herdr-core/
+/claude/skills/herdr-app/
+/codex/skills/herdr-core/
+/codex/skills/herdr-app/
 
 # 言語処理系が生成する一時ファイル
 __pycache__/
@@ -34,3 +57,10 @@ __pycache__/
 # 作業用ディレクトリ
 /.worktrees/
 /docs/superpowers/*
+
+# BEGIN managed external skills
+/claude/skills/deslop/
+/claude/skills/grilling/
+/codex/skills/deslop/
+/codex/skills/grilling/
+# END managed external skills

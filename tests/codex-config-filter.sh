@@ -189,18 +189,3 @@ git -C "$TMP/live" merge -q --ff-only origin/HEAD
 [ "$(grep -cF '[hooks.state.' "$TMP/live/codex/config.toml")" = 1 ]
 [ -z "$(git -C "$TMP/live" status --porcelain)" ]
 echo "ok: pulling the change into a live checkout keeps its trust tables"
-
-# 以前の版の控えに残る pstack の marketplace の表は、書き出しに戻さず、信頼の表は戻す。
-mkdir -p "$TMP/old-store/codex-config"
-cat >"$TMP/old-store/codex-config/trust.toml" <<'EOF'
-[projects."/work/example"]
-trust_level = "trusted"
-
-[marketplaces.pstack-codex]
-source_type = "local"
-source = "/work/dotfiles/agent-shared/pstack-codex/marketplace"
-EOF
-printf 'model = "x"\n' | XDG_STATE_HOME="$TMP/old-store" bash "$REPO/agent-shared/bin/smudge-codex-config.sh" >"$TMP/old-store/out.toml"
-grep -Fq '[projects."/work/example"]' "$TMP/old-store/out.toml" || { echo "NG: smudge keeps project trust from an old store"; exit 1; }
-! grep -Fq 'pstack-codex' "$TMP/old-store/out.toml" || { echo "NG: smudge drops the retired pstack marketplace"; exit 1; }
-echo "ok: smudge drops the retired pstack marketplace from an old store"

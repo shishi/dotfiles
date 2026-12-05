@@ -51,34 +51,52 @@ install_pre_commit() (
 
 install_pre_commit
 
-# 以前の版が入れた skill の出典表の生成器と、その post-checkout・post-merge の登録を外す。
-# 登録を外せなかったら、登録が呼ぶ生成器を残して止める。
-unset_retired() {
-  rc=0
-  git config --local --unset-all "$1" || rc=$?
-  # 5 はキーが無いとき
-  [ "$rc" = 0 ] || [ "$rc" = 5 ] || { echo "dotfiles hooks: could not remove $1 from the Git config" >&2; exit 1; }
-}
-unset_retired hook.dotfiles-skill-sources.event
-unset_retired hook.dotfiles-skill-sources.command
-# 旧 Git 向けに置いた hook は、この repo 専用の hooks ディレクトリにあり、置いたときのまま変わっていないものだけ消す。
-retired_hook='#!/bin/sh
+runtime="$(git rev-parse --git-common-dir)/dotfiles-hooks"
+if [ -L "$runtime" ]; then
+  echo "dotfiles hooks: refusing to install through symlink $runtime" >&2
+  exit 1
+fi
+mkdir -p "$runtime"
+staging=$(mktemp -d "$runtime/install.XXXXXX")
+trap 'rm -rf "$staging"' EXIT
+cp "$repo_root/agent-shared/bin/skill-sources.py" "$staging/skill-sources.py"
+cp "$repo_root/agent-shared/git-hooks/refresh-skill-sources" "$staging/refresh-skill-sources"
+chmod +x "$staging/refresh-skill-sources"
+for file in skill-sources.py refresh-skill-sources; do
+  if [ -d "$runtime/$file" ]; then
+    echo "dotfiles hooks: expected a file at $runtime/$file" >&2
+    exit 1
+  fi
+  mv -f "$staging/$file" "$runtime/$file"
+done
+
+hook_name=dotfiles-skill-sources
+hook_command='exec "$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"'
+if git -c "hook.$hook_name.command=$hook_command" -c "hook.$hook_name.event=post-checkout" \
+    hook list post-checkout >/dev/null 2>&1; then
+  git config --local "hook.$hook_name.command" "$hook_command"
+  for name in post-checkout post-merge; do
+    if ! git config --local --get-all "hook.$hook_name.event" | grep -Fxq "$name"; then
+      git config --local --add "hook.$hook_name.event" "$name"
+    fi
+  done
+else
+  for name in post-checkout post-merge; do
+    hook="$hook_dir/$name"
+    if [ -e "$hook" ] || [ -L "$hook" ]; then
+      if [ ! -f "$hook" ] || ! grep -Fxq '# managed by dotfiles: skill sources' "$hook"; then
+        echo "dotfiles hooks: keeping existing $name; this Git cannot add the skill sources hook" >&2
+      fi
+      continue
+    fi
+    (set -C; cat > "$hook") <<'SH'
+#!/bin/sh
 # managed by dotfiles: skill sources
 if git hook list "$(basename "$0")" 2>/dev/null | grep -Fxq dotfiles-skill-sources; then exit 0; fi
 runner="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"
-[ ! -x "$runner" ] || exec "$runner" "$@"'
-own_hooks="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/hooks"
-if [ "$(cd "$hook_dir" && pwd -P)" = "$own_hooks" ]; then
-  for name in post-checkout post-merge; do
-    hook="$hook_dir/$name"
-    if [ -f "$hook" ] && [ "$(cat "$hook")" = "$retired_hook" ]; then
-      rm -f "$hook"
-    fi
+[ ! -x "$runner" ] || exec "$runner" "$@"
+SH
+    chmod +x "$hook"
   done
 fi
-runtime="$(git rev-parse --git-common-dir)/dotfiles-hooks"
-if [ -d "$runtime" ] && [ ! -L "$runtime" ]; then
-  rm -f "$runtime/refresh-skill-sources" "$runtime/skill-sources.py"
-  rmdir "$runtime" 2>/dev/null || :
-fi
-rm -f "$(git rev-parse --git-path skill-sources.tsv)"
+"$runtime/refresh-skill-sources"

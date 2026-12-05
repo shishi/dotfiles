@@ -33,6 +33,5 @@ drop_known_tables() {
 drop_known_tables || exit
 if [ -s "$store" ]; then
   printf '\n'
-  # 以前の版が控えた pstack の marketplace の表は、消したディレクトリを指すので戻さない。
-  awk '/^[[:space:]]*\[/ { skip = ($0 ~ /^[[:space:]]*\[marketplaces\.pstack-codex\][[:space:]]*$/) } !skip' "$store"
+  cat "$store"
 fi
