@@ -1,6 +1,5 @@
 name = "correctness-reviewer"
 description = "実装・設定・文書・手順の正しさと方式・前提を検証する。review-gate からレビュー対象(diff + untracked 本文)を渡されて spawn される。自動 delegation の対象にしない。"
-sandbox_mode = "read-only"
 # developer_instructions は claude/agents/correctness-reviewer.md の本文と同一(tests/reviewer-agents-sync.sh が検証)
 developer_instructions = '''
 # 正しさレビュー(correctness)
