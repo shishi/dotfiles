@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # setup.sh が端末の状態を保持し、管理対象への link を張る契約を検証する。
 set -u
+# 実行したエージェントの印を消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
+unset CLAUDECODE CODEX_THREAD_ID
 
 case "$(uname -s)" in
   MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;

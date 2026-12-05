@@ -8,7 +8,7 @@ case "$hook_dir" in /* | ?:/*) ;; *) hook_dir="$repo_root/$hook_dir" ;; esac
 mkdir -p "$hook_dir"
 git config --local dotfiles.portabilityCheck true
 
-# $1 の hook (pre-commit・commit-msg) を、既存の hook を残したまま、この repo の検査を先に呼ぶ入口に置き換える。
+# $1 の hook を、既存の hook を残したまま、この repo の検査を先に呼ぶ入口に置き換える。
 install_hook() (
   name=$1
   source="$repo_root/agent-shared/git-hooks/$name"
@@ -51,7 +51,24 @@ install_hook() (
 )
 
 install_hook pre-commit
-install_hook commit-msg
+
+# 以前の版がこの repo に入れた commit-msg の入口を外す。件名の検査は個人の git 設定の hook
+# (hook.agent-commit-msg) がどの repo でも行う。入口が保存していた元の hook があれば元の名前に戻す。
+# 設定の hook に対応しない Git (2.53 以前) では、後継が動かないので入口を残す。
+retire_hook() (
+  hook="$hook_dir/$1"
+  [ -f "$hook" ] && grep -Fxq '# managed by dotfiles: portability dispatcher' "$hook" || exit 0
+  git -c hook.dotfiles-probe.command=true -c "hook.dotfiles-probe.event=$1" hook list "$1" 2>/dev/null |
+    grep -Fxq dotfiles-probe || exit 0
+  previous=$(sed -n 's/^if \[ -x "$hook_dir\/\([^"]*\)" \].*/\1/p' "$hook" | head -n 1)
+  if [ -n "$previous" ] && { [ -e "$hook_dir/$previous" ] || [ -L "$hook_dir/$previous" ]; }; then
+    mv -f "$hook_dir/$previous" "$hook"
+  else
+    rm -f "$hook"
+  fi
+  rm -f "$hook.dotfiles"
+)
+retire_hook commit-msg
 
 runtime="$(git rev-parse --git-common-dir)/dotfiles-hooks"
 if [ -L "$runtime" ]; then

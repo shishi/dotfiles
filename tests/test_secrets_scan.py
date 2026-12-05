@@ -6,6 +6,20 @@ import unittest
 from pathlib import Path
 
 
+# 実行したエージェントの印をテストの間だけ消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
+_AGENT_MARKERS = {}
+
+
+def setUpModule():
+    for name in ("CLAUDECODE", "CODEX_THREAD_ID"):
+        if name in os.environ:
+            _AGENT_MARKERS[name] = os.environ.pop(name)
+
+
+def tearDownModule():
+    os.environ.update(_AGENT_MARKERS)
+
+
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER = ROOT / "agent-shared/bin/scan-agent-secrets.sh"
 # Windows では System32 の WSL より PATH 上の Git Bash を優先する。

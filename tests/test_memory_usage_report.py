@@ -1,10 +1,25 @@
 import importlib.util
+import os
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+
+
+# 実行したエージェントの印をテストの間だけ消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
+_AGENT_MARKERS = {}
+
+
+def setUpModule():
+    for name in ("CLAUDECODE", "CODEX_THREAD_ID"):
+        if name in os.environ:
+            _AGENT_MARKERS[name] = os.environ.pop(name)
+
+
+def tearDownModule():
+    os.environ.update(_AGENT_MARKERS)
 
 sys.dont_write_bytecode = True
 

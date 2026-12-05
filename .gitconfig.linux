@@ -68,3 +68,11 @@
     basedir = .worktrees
     copy = .devcontainer/
     # hook =
+# エージェント (Claude Code・Codex) の commit を、どの repo でも git-commit・writing-prose skill の決まりで検査する。
+# 各 repo の hook に加えて動く (Git 2.54 以降の設定による hook)。利用者が手で作る commit は止めない。
+[hook "agent-commit-msg"]
+	command = sh ~/.agent-shared/bin/agent-commit-msg.sh
+	event = commit-msg
+[hook "agent-pre-commit"]
+	command = sh ~/.agent-shared/bin/agent-pre-commit.sh
+	event = pre-commit

@@ -34,7 +34,6 @@ class PortabilityTest(unittest.TestCase):
                      'agent-shared/bin/install-dotfiles-hooks.sh',
                      'agent-shared/git-hooks/refresh-skill-sources',
                      'agent-shared/git-hooks/pre-commit',
-                     'agent-shared/git-hooks/commit-msg',
                      'tests/skills-sync.sh',
                      'tests/skill-lint.py',
                      'tests/reviewer-agents-sync.sh']:
@@ -316,65 +315,6 @@ class PortabilityTest(unittest.TestCase):
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def commit_as_agent(self, message, marker='CLAUDECODE'):
-        self.write('change.txt', message + '\n')
-        self.git('add', 'change.txt')
-        env = {**self.env, marker: '1'}
-        return subprocess.run(['git', 'commit', '-qm', message], cwd=self.root, env=env,
-                              capture_output=True, text=True)
-
-    def test_agent_commit_needs_a_conventional_subject(self):
-        self.install()
-        result = self.commit_as_agent('update files')
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('Conventional Commit', result.stderr)
-        result = self.commit_as_agent('update files', marker='CODEX_THREAD_ID')
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        result = self.commit_as_agent('fix(hooks): keep line endings')
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_only_feat_and_fix_mark_breaking_changes(self):
-        self.install()
-        result = self.commit_as_agent('refactor!: rename the hook')
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('only feat! and fix!', result.stderr)
-        result = self.commit_as_agent('feat(setup)!: drop the old link')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        result = self.commit_as_agent('docs(hooks): allow only feat!: and fix!:')
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_agent_subject_is_the_first_line_git_keeps(self):
-        self.install()
-        message = self.root / 'message.txt'
-        message.write_text('#42 調査\n\nfix: repair\n', newline='')
-        self.write('change.txt', 'hash subject\n')
-        self.git('add', 'change.txt')
-        result = subprocess.run(['git', 'commit', '-q', '-F', str(message)], cwd=self.root,
-                                env={**self.env, 'CLAUDECODE': '1'}, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('#42', result.stderr)
-        result = self.commit_as_agent('wez: tune the font size')
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_human_and_merge_commits_keep_any_subject(self):
-        self.install()
-        self.write('change.txt', 'by hand\n')
-        self.git('add', 'change.txt')
-        result = self.git('commit', '-qm', '調査', check=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        # merge の途中でなければ、Merge で始まる件名も検査する
-        result = self.commit_as_agent("Merge branch 'master' of example")
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.git('reset', '-q', '--hard')
-        self.git('checkout', '-q', '-b', 'side', 'HEAD~1')
-        self.write('side.txt', 'side\n')
-        self.git('add', 'side.txt')
-        self.git('commit', '-qm', 'side work')
-        self.git('checkout', '-q', '-')
-        result = subprocess.run(['git', 'merge', '--no-ff', '-q', '-m', "Merge branch 'side'", 'side'],
-                                cwd=self.root, env={**self.env, 'CLAUDECODE': '1'}, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-
     def test_broken_skill_link_is_rejected(self):
         self.install()
         for agent in ['claude', 'codex']:
@@ -397,6 +337,24 @@ class PortabilityTest(unittest.TestCase):
         self.git('add', 'docs/notes.md')
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(
+        'probe' in subprocess.run(['git', '-c', 'hook.probe.command=true', '-c', 'hook.probe.event=commit-msg',
+                                   'hook', 'list', 'commit-msg'], capture_output=True, text=True).stdout,
+        'this Git does not run hooks defined in the config, so the entry stays')
+    def test_install_retires_the_repo_commit_msg_entry(self):
+        hooks = self.root / '.git/hooks'
+        hooks.mkdir(exist_ok=True)
+        (hooks / 'commit-msg.previous.abc123').write_text('#!/bin/sh\necho mine\n')
+        (hooks / 'commit-msg').write_text('#!/bin/sh\n# managed by dotfiles: portability dispatcher\nset -eu\n'
+                                          'hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)\n'
+                                          '"$hook_dir/commit-msg.dotfiles" "$@"\n'
+                                          'if [ -x "$hook_dir/commit-msg.previous.abc123" ]; then exec "$hook_dir/commit-msg.previous.abc123" "$@"; fi\n')
+        (hooks / 'commit-msg.dotfiles').write_text('#!/bin/sh\n')
+        self.install()
+        self.assertEqual((hooks / 'commit-msg').read_text(), '#!/bin/sh\necho mine\n')
+        self.assertFalse((hooks / 'commit-msg.dotfiles').exists())
+        self.assertFalse((hooks / 'commit-msg.previous.abc123').exists())
 
     def test_shared_hook_directory_does_not_block_another_repository(self):
         self.git('config', 'core.hooksPath', str(self.root / 'shared-hooks'))

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # commit 済みの記憶だけを注入し、秘密らしい内容を出さない契約を検証する。
 set -u
+# 実行したエージェントの印を消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
+unset CLAUDECODE CODEX_THREAD_ID
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 HOOK="$HOOK_DIR/inject-memory.sh"
