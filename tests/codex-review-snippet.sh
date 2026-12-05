@@ -24,6 +24,7 @@ printf '#!/bin/sh\necho stub-model\n' > "$tmp/home/.agent-shared/bin/codex-model
 # 偽の codex: -o の後ろのファイルへ本文を書き、イベントを 1 行出し、STUB_RC で終わる。
 cat > "$tmp/bin/codex" <<'STUB'
 #!/bin/sh
+: > "$REVIEW_OUTPUT.started"
 while [ "$#" -gt 0 ]; do
   [ "$1" = -o ] && { shift; printf 'レビュー本文\n' > "$1"; }
   shift
@@ -32,10 +33,12 @@ cat > /dev/null
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
 exit "${STUB_RC:-0}"
 STUB
+# 偽の秘密情報検査: 入力ファイルを --files-only で渡されなければ 2、STUB_LEAK が 1 なら検出したとして 1 で終わる。
+printf '#!/bin/sh\n[ "$1" = --files-only ] && [ "$2" = "$REVIEW_INPUT" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' > "$tmp/home/.agent-shared/bin/scan-agent-secrets.sh"
 chmod +x "$tmp/home/.agent-shared/bin/codex-model" "$tmp/bin/codex"
 
 run() { # shell stub_rc [tee-fails] → 終了コードを出力し、記録の exit_code を $tmp/last、標準出力の最終行を $tmp/body に残す
-  local shell=$1 rc=$2 dir=$tmp/run-$1-$2-${3:-}
+  local shell=$1 rc=$2 dir=$tmp/run-$1-$2-${3:-}-${STUB_LEAK:-0}
   mkdir -p "$dir/state"
   # tee だけを失敗させる: events を読み取り専用で先に作る。tee は開けずに 1 で終わるが、ファイルはあるので記録は作られる
   [ -n "${3:-}" ] && { : > "$dir/events"; chmod 444 "$dir/events"; }
@@ -57,10 +60,13 @@ for shell in bash zsh; do
   check "$shell: codex が成功したら 0 で終わる" 0 "$(run "$shell" 0)"
   check "$shell: 成功の終了コードを記録する" 0 "$(cat "$tmp/last")"
   check "$shell: 成功したらレビュー本文を出力する" レビュー本文 "$(cat "$tmp/body")"
+  check "$shell: 秘密情報が無ければ codex を起動する" started "$(test -e "$tmp/run-$shell-0--0/out.started" && echo started || echo absent)"
   check "$shell: codex が失敗したら失敗として終わる" 97 "$(run "$shell" 3)"
   check "$shell: 失敗の終了コードを記録する" 3 "$(cat "$tmp/last")"
   check "$shell: events を保存できなければ失敗として終わる" 97 "$(run "$shell" 0 tee-fails)"
   check "$shell: events を保存できなかったことを記録する" 1 "$(cat "$tmp/last")"
+  check "$shell: 入力に秘密情報があれば送らずに 98 で終わる" 98 "$(STUB_LEAK=1 run "$shell" 0)"
+  check "$shell: 秘密情報で止めたときは codex を起動しない" absent "$(test -e "$tmp/run-$shell-0--1/out.started" && echo started || echo absent)"
 done
 
 exit $fail

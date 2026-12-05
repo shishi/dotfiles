@@ -40,7 +40,7 @@ Git 外の対象は全観点で投稿・更新予定の全文を含め、更新�
 
 ## 起動して本文を受け取る
 
-3. 単独指定時も [review-gate の実行と通過判定](../review-gate/SKILL.md#実行と通過判定)の手順 3 に従い、最終入力ファイルも secrets-scan に渡します。全対象で検出ゼロを確認してから送信します。gitleaks で検査できなければ停止し、利用者に報告します。
+3. 単独指定時も [review-gate の実行と通過判定](../review-gate/SKILL.md#実行と通過判定)の手順 3 に従い、全対象を secrets-scan で検査してから送信します。最終入力ファイルは下のコードが secrets-scan の検査スクリプトで検査し、検出か検査不能なら送らずに終了コード 98 で止まります。その場合は利用者に報告します。
 
    `REVIEW_INPUT` に入力ファイル、`REVIEW_OUTPUT`・`REVIEW_EVENTS`・`REVIEW_LOG` に実行ごとの一時ファイルの実パスを設定します。`PERSPECTIVE` は選んだ観点です。モデルは agent-delegation と review-gate の候補から選びます。既定は最新の Astra / xhigh で、Astra 系統だけが利用不能ならモデル系統を `sol`、推論量を `high` にします。Git repo 外では `--skip-git-repo-check` を加えます。
 
@@ -50,6 +50,8 @@ Git 外の対象は全観点で投稿・更新予定の全文を含め、更新�
    REVIEW_MODEL=$("$HOME/.agent-shared/bin/codex-model" astra) || exit 1  # 系統の最新を解決する
    REVIEW_EFFORT=xhigh
    PERSPECTIVE=correctness
+   # 送る入力に秘密情報があるか検査できなければ、送らずに止める
+   bash "$HOME/.agent-shared/bin/scan-agent-secrets.sh" --files-only "$REVIEW_INPUT" || exit 98
    STARTED_AT=$(date +%s)
    # 保つため別の行で設定する。export が codex exec に届くよう、このブロックは 1 回の Bash 呼び出しで実行する
    export AGENT_DELEGATED_SESSION=1
