@@ -8,9 +8,10 @@ case "$hook_dir" in /* | ?:/*) ;; *) hook_dir="$repo_root/$hook_dir" ;; esac
 mkdir -p "$hook_dir"
 git config --local dotfiles.portabilityCheck true
 
-install_pre_commit() (
-  name=pre-commit
-  source="$repo_root/agent-shared/git-hooks/pre-commit"
+# $1 の hook (pre-commit・commit-msg) を、既存の hook を残したまま、この repo の検査を先に呼ぶ入口に置き換える。
+install_hook() (
+  name=$1
+  source="$repo_root/agent-shared/git-hooks/$name"
   marker='# managed by dotfiles: portability dispatcher'
   hook="$hook_dir/$name"
   runner="$hook.dotfiles"
@@ -49,7 +50,8 @@ install_pre_commit() (
   trap - EXIT
 )
 
-install_pre_commit
+install_hook pre-commit
+install_hook commit-msg
 
 runtime="$(git rev-parse --git-common-dir)/dotfiles-hooks"
 if [ -L "$runtime" ]; then

@@ -22,6 +22,9 @@ class PortabilityTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+        # 実行中のエージェントの印は外し、エージェントの commit を試すテストだけで付ける
+        for name in ['CLAUDECODE', 'CODEX_THREAD_ID']:
+            self.env.pop(name, None)
         self.git('init', '-q')
         self.git('config', 'user.name', 'Test')
         self.git('config', 'user.email', 'test@example.invalid')
@@ -31,7 +34,9 @@ class PortabilityTest(unittest.TestCase):
                      'agent-shared/bin/install-dotfiles-hooks.sh',
                      'agent-shared/git-hooks/refresh-skill-sources',
                      'agent-shared/git-hooks/pre-commit',
+                     'agent-shared/git-hooks/commit-msg',
                      'tests/skills-sync.sh',
+                     'tests/skill-lint.py',
                      'tests/reviewer-agents-sync.sh']:
             if (ROOT / path).exists():
                 target = self.root / path
@@ -151,7 +156,7 @@ class PortabilityTest(unittest.TestCase):
         cache = self.root / '.git/skill-sources.tsv'
         skill = 'codex/skills/sample'
         source = skill + '.skill-source'
-        self.write(skill + '/SKILL.md', '# Example\n')
+        self.write(skill + '/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Example\n')
         self.write(source, './\tImported procedure\thttps://example.org/initial\n')
         self.git('add', 'codex/skills')
         self.write('initial.txt', 'other work\n')
@@ -166,6 +171,8 @@ class PortabilityTest(unittest.TestCase):
         self.assertEqual(cache.stat().st_mtime_ns, before)
         self.git('mv', skill, 'codex/skills/renamed')
         self.git('mv', source, 'codex/skills/renamed.skill-source')
+        self.write('codex/skills/renamed/SKILL.md', '---\nname: renamed\ndescription: Use when testing.\n---\n# Example\n')
+        self.git('add', 'codex/skills/renamed/SKILL.md')
         self.assertEqual(self.commit().returncode, 0)
         self.assertIn('renamed/\t', cache.read_text(encoding='utf-8'))
         self.assertNotIn('sample/\t', cache.read_text(encoding='utf-8'))
@@ -213,13 +220,13 @@ class PortabilityTest(unittest.TestCase):
 
     def test_skill_that_differs_between_agents_is_rejected(self):
         self.install()
-        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep one\n')
-        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep two\n')
+        self.write('claude/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Claude\nstep one\n')
+        self.write('codex/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Codex\nstep two\n')
         self.git('add', 'claude/skills', 'codex/skills')
         result = self.commit()
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn('sample', result.stderr)
-        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep one\n')
+        self.write('codex/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Codex\nstep one\n')
         self.git('add', 'codex/skills')
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -290,22 +297,104 @@ class PortabilityTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_skill_sync_checks_the_staged_contents(self):
-        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep one\n')
-        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep one\n')
-        self.write('claude/skills/other/SKILL.md', '# Other for Claude\n')
-        self.write('codex/skills/other/SKILL.md', '# Other for Codex\n')
+        self.write('claude/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Claude\nstep one\n')
+        self.write('codex/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Codex\nstep one\n')
+        self.write('claude/skills/other/SKILL.md', '---\nname: other\ndescription: Use when testing.\n---\n# Other for Claude\n')
+        self.write('codex/skills/other/SKILL.md', '---\nname: other\ndescription: Use when testing.\n---\n# Other for Codex\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'add skills')
         self.install()
         # 別セッションの未コミット変更で片側だけ変わった skill は、stage していなければ止めない
-        self.write('claude/skills/other/SKILL.md', '# Other for Claude\nunfinished\n')
-        self.write('claude/skills/sample/SKILL.md', '# Sample for Claude\nstep two\n')
-        self.write('codex/skills/sample/SKILL.md', '# Sample for Codex\nstep two\n')
+        self.write('claude/skills/other/SKILL.md', '---\nname: other\ndescription: Use when testing.\n---\n# Other for Claude\nunfinished\n')
+        self.write('claude/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Claude\nstep two\n')
+        self.write('codex/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Codex\nstep two\n')
         self.git('add', 'claude/skills/sample')
         result = self.commit()
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn('sample', result.stderr)
         self.git('add', 'codex/skills/sample')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def commit_as_agent(self, message, marker='CLAUDECODE'):
+        self.write('change.txt', message + '\n')
+        self.git('add', 'change.txt')
+        env = {**self.env, marker: '1'}
+        return subprocess.run(['git', 'commit', '-qm', message], cwd=self.root, env=env,
+                              capture_output=True, text=True)
+
+    def test_agent_commit_needs_a_conventional_subject(self):
+        self.install()
+        result = self.commit_as_agent('update files')
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Conventional Commit', result.stderr)
+        result = self.commit_as_agent('update files', marker='CODEX_THREAD_ID')
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        result = self.commit_as_agent('fix(hooks): keep line endings')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_only_feat_and_fix_mark_breaking_changes(self):
+        self.install()
+        result = self.commit_as_agent('refactor!: rename the hook')
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('only feat! and fix!', result.stderr)
+        result = self.commit_as_agent('feat(setup)!: drop the old link')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.commit_as_agent('docs(hooks): allow only feat!: and fix!:')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_agent_subject_is_the_first_line_git_keeps(self):
+        self.install()
+        message = self.root / 'message.txt'
+        message.write_text('#42 調査\n\nfix: repair\n', newline='')
+        self.write('change.txt', 'hash subject\n')
+        self.git('add', 'change.txt')
+        result = subprocess.run(['git', 'commit', '-q', '-F', str(message)], cwd=self.root,
+                                env={**self.env, 'CLAUDECODE': '1'}, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('#42', result.stderr)
+        result = self.commit_as_agent('wez: tune the font size')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_human_and_merge_commits_keep_any_subject(self):
+        self.install()
+        self.write('change.txt', 'by hand\n')
+        self.git('add', 'change.txt')
+        result = self.git('commit', '-qm', '調査', check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # merge の途中でなければ、Merge で始まる件名も検査する
+        result = self.commit_as_agent("Merge branch 'master' of example")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.git('reset', '-q', '--hard')
+        self.git('checkout', '-q', '-b', 'side', 'HEAD~1')
+        self.write('side.txt', 'side\n')
+        self.git('add', 'side.txt')
+        self.git('commit', '-qm', 'side work')
+        self.git('checkout', '-q', '-')
+        result = subprocess.run(['git', 'merge', '--no-ff', '-q', '-m', "Merge branch 'side'", 'side'],
+                                cwd=self.root, env={**self.env, 'CLAUDECODE': '1'}, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_broken_skill_link_is_rejected(self):
+        self.install()
+        for agent in ['claude', 'codex']:
+            self.write(f'{agent}/skills/sample/SKILL.md',
+                       '---\nname: sample\ndescription: Use when testing.\n---\n[gone](references/gone.md)\n')
+        self.git('add', 'claude/skills', 'codex/skills')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('references/gone.md does not exist', result.stderr)
+
+    def test_docs_commit_does_not_need_tomllib(self):
+        self.install()
+        # tomllib の無い Python 3.10 以前を、import tomllib だけ失敗する python3 で模す
+        self.write('old-python/python3', '#!/bin/sh\n[ "$1" = -c ] && [ "$2" = "import tomllib" ] && exit 1\nexec '
+                   + shlex.quote(sys.executable) + ' "$@"\n')
+        (self.root / 'old-python/python3').chmod(0o755)
+        (self.root / 'old-python/python').symlink_to('python3')
+        self.env['PATH'] = str(self.root / 'old-python') + os.pathsep + self.env['PATH']
+        self.write('docs/notes.md', '# Notes\n')
+        self.git('add', 'docs/notes.md')
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
 

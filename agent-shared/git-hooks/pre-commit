@@ -59,29 +59,38 @@ gitleaks git --staged --no-banner --redact --log-level warn . >&2 ||
 
 # 同期と生成物の検査は、作業ツリーではなく commit される内容 (index) の写しで行う。
 # 別セッションの未コミット変更で止まらず、片側だけ stage した変更も見逃さない。
-if staged claude/skills codex/skills claude/agents codex/agents agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+if staged claude/skills codex/skills docs claude/agents codex/agents agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
   snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
   trap 'rm -rf "$snapshot"' EXIT
   git checkout-index -a --prefix="$snapshot/"
-  # 同期と生成物の検査は tomllib を使うので、読み込める Python (3.11 以上) を選ぶ。
-  PYTHON=
-  for candidate in python3 python; do
-    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import tomllib' >/dev/null 2>&1; then
-      PYTHON=$candidate
-      break
-    fi
-  done
-  [ -n "$PYTHON" ] || fail 'the staged skill, agent, or action rule changes need Python 3.11 or later (tomllib) to be checked.'
-  export PYTHON
+  # reviewer 定義の同期と生成物の検査は tomllib を使うので、その検査の前に読み込める Python (3.11 以上) を選ぶ。
+  need_tomllib() {
+    [ -z "${PYTHON:-}" ] || return 0
+    for candidate in python3 python; do
+      if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import tomllib' >/dev/null 2>&1; then
+        PYTHON=$candidate
+        export PYTHON
+        return 0
+      fi
+    done
+    fail 'the staged reviewer agent or action rule changes need Python 3.11 or later (tomllib) to be checked.'
+  }
   if staged claude/skills codex/skills; then
     check bash "$snapshot/tests/skills-sync.sh" ||
       fail 'the staged claude/skills and codex/skills differ (see above); keep shared skills identical apart from agent names.'
   fi
+  # skill は docs/ の見出しにもリンクするので、docs だけの変更でもリンクを確かめる。
+  if staged claude/skills codex/skills docs; then
+    check "$python" "$snapshot/tests/skill-lint.py" "$snapshot" ||
+      fail 'the staged skills have a broken link, heading, or frontmatter (see above).'
+  fi
   if staged claude/agents codex/agents; then
+    need_tomllib
     check bash "$snapshot/tests/reviewer-agents-sync.sh" ||
       fail 'the staged reviewer agents in claude/agents and codex/agents differ, or could not be compared (see above).'
   fi
   if staged agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+    need_tomllib
     check "$PYTHON" "$snapshot/agent-shared/bin/apply-action-policy" --check ||
       fail 'the action rules check failed (see above). If it shows a diff, regenerate with python3 agent-shared/bin/apply-action-policy after editing agent-shared/policy/action-policy.json if needed (see docs/agents.md).'
   fi

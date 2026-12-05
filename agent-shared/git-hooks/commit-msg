@@ -1,0 +1,24 @@
+#!/bin/sh
+# エージェント (Claude Code・Codex) が作る commit の件名を、git-commit skill の形式に合わせる。
+# 利用者が手で作る commit は止めない。エージェントのシェル実行やエージェントが開いた端末は環境変数を引き継ぐので検査する。
+set -eu
+[ "$(git config --local --get dotfiles.portabilityCheck || :)" = true ] || exit 0
+[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ] || exit 0
+
+# エージェントは -F・-m で渡すので、Git は # で始まる行も件名として残す。最初の空でない行を件名とする。
+subject=$(tr -d '\r' < "$1" | sed -n '/[^[:space:]]/{p;q;}')
+fail() {
+  printf 'dotfiles commit-msg: %s\n  subject: %s\n' "$1" "$subject" >&2
+  exit 1
+}
+
+case $subject in
+  'Revert "'* | 'Reapply "'* | 'fixup! '* | 'squash! '* | 'amend! '*) exit 0 ;;
+  'Merge '*) git rev-parse -q --verify MERGE_HEAD >/dev/null && exit 0 ;;
+esac
+printf '%s\n' "$subject" | grep -Eq '^[a-z]+(\([^()]+\))?!?: [^ ]' ||
+  fail 'use a Conventional Commit subject such as "fix(scope): reason".'
+if printf '%s\n' "$subject" | grep -Eq '^[a-z]+(\([^()]+\))?!: '; then
+  printf '%s\n' "$subject" | grep -Eq '^(feat|fix)(\([^()]+\))?!: ' ||
+    fail 'only feat! and fix! may mark a breaking change; recategorize a behavior change as feat or fix.'
+fi

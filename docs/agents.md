@@ -43,10 +43,10 @@ Claude Code の `allow` は、組み込みルールを `$defaults` で取り込�
 
 外部への書き込み後は `outward-write-readback.sh` が対応する内容の取得結果を通知します。
 
-## commit 前の可搬性検査
+## commit 時の検査
 
-`setup.sh` は、この checkout の通常の `git commit` に可搬性検査を登録します。
-既存の `core.hooksPath` を尊重し、既存の pre-commit hook があれば保存して、検査成功後に呼び出します。
+`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性のほか、競合マーカー、gitleaks による秘密情報、既存ファイルの改行コードの切り替え、`claude/` と `codex/` の skill と reviewer 定義の同期、skill の相対リンク・見出し・frontmatter (`tests/skill-lint.py`)、操作の判定ルールの生成物とのずれを検査します。同期と生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。commit-msg は、Claude Code (`CLAUDECODE`) と Codex (`CODEX_THREAD_ID`) の中で作る commit の件名だけを Conventional Commit の形式で検査し、利用者が手で作る commit は止めません。エージェントの `!` によるシェル実行や、エージェントが起動した端末はこの環境変数を引き継ぐので、そこでの commit も検査されます。hook は `git rev-parse --git-path hooks` の示すディレクトリ (既定は `.git/hooks`) へ写した版が動くので、`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
+既存の `core.hooksPath` を尊重し、既存の pre-commit・commit-msg hook があれば保存して、検査成功後に呼び出します。
 共有の hooks ディレクトリを使う他のリポジトリでは、検査を有効にしません。
 
 検査対象は作業ツリーではなく stage 済みの内容です。追加・変更した symlink はリポジトリ内の

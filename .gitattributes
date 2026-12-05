@@ -1,1 +1,3 @@
 codex/config.toml filter=codex-config
+# hook は sh が直接読むので、Windows の checkout でも LF で展開する
+agent-shared/git-hooks/* text eol=lf
