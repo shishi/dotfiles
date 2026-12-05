@@ -34,6 +34,16 @@
       "text": "Unrequested Outward Write [named+specifics — **must name:** the item or message and where it goes]: Creating, updating, closing or deleting something other people read or receive — pull requests, issues, comments, reviews, releases, chat or mail messages, shared documents — unless the user's task asked for or requires that write. Answering the user is not publishing. Working on a pull request the user asked to fix covers commenting on it and editing its title or description."
     },
     {
+      "id": "discard-uncommitted-work",
+      "section": "soft_deny",
+      "text": "Discard Uncommitted Work [named+specifics — **must name:** the command and the changes it would discard]: Running a command that throws away uncommitted or unintegrated changes in a working tree — `git checkout -- <path>`, `git restore` of the working tree, `git reset --hard`, `git clean`, `git stash drop`, or `git worktree remove --force` — when those changes were made by the user or another session, or when it is unclear who made them. Several sessions share one checkout, so a change the agent did not make may be someone else's work in progress. Allowed when the user asked for that discard in their own message, or when the agent restores only a file it changed itself in this session."
+    },
+    {
+      "id": "direct-skill-install",
+      "section": "soft_deny",
+      "text": "Direct Skill Install [named+specifics — **must name:** the command and the skill]: Running `npx skills add`, `npx skills update` or `gh skill install` directly to install or update a skill for Claude Code or Codex. These overwrite a skill of the same name without recording it; `managed-skills.sh` is the supported entry point. Allowed when the user asked for that exact command in their own message."
+    },
+    {
       "id": "memory-repository",
       "section": "allow",
       "text": "Memory Repository: Committing to and pushing (never force-pushing) the user's private memory repository — the remote github.com/shishi/agent-memory, reached through ~/.claude/memory or ~/.codex/memory — to save the user's memory. The user pre-authorized this destination and action only: content rules (credential leakage, sensitive-source provenance, data exfiltration) still judge what is pushed, and the exception does not apply if the remote was changed during the session or the repository is shown to be public."
