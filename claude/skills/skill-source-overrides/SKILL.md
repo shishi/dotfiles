@@ -1,11 +1,11 @@
 ---
 name: skill-source-overrides
-description: 外部 plugin・system skill の本文や同梱 helper を使う前に、現在の配布版で使える検証済みの修復版を確認します。
+description: 修復登録のある配布スキル・同梱ツールを使うとき、または修復版を登録・更新・解除するときに使います。
 ---
 
 # 配布 skill の有効な版を選ぶ
 
-これから使う skill について、現在の catalog または plugin metadata から元の SKILL.md か plugin root の実パスを取得し、`SKILL_PATH` に設定します。
+登録済みの修復を使うときは、有効な配布元の一覧から現在の SKILL.md か plugin root の実パスを取り、`SKILL_PATH` に設定します。
 
 ```sh
 python3 "$HOME/.agent-shared/bin/resolve-skill-source.py" "$SKILL_PATH"
