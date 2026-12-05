@@ -5,7 +5,7 @@ description: GitHub 配布の単体 skill を Claude Code・Codex に導入す�
 
 # 外部 skill を導入・管理する
 
-`bash ~/.agent-shared/bin/managed-skills.sh list` で配備先ごとの状態を確認します。`installed` は管理用マーカーと `SKILL.md` の両方がある状態です。同名の skill があれば[由来と編集先](../../../docs/agents.md#skill-の由来と編集先)を調べます。配備先は dotfiles を指すため、上書きを招く `npx skills add`、`npx skills update`、`gh skill install` の直接実行を避けます。
+`bash ~/.agent-shared/bin/managed-skills.sh list` で配備先ごとの状態を確認します。`installed` は管理用マーカーと `SKILL.md` の両方がある状態です。同名の skill があれば[由来と編集先](../../../docs/agents.md#skill-の由来と編集先)を調べます。配備先は dotfiles を指すため、上書きを招く `npx skills add`・`npx skills update` などの `skills` CLI や、`gh skill install`・`gh skill update` の直接実行を避けます。
 
 ## 登録・同期・削除を選ぶ
 
