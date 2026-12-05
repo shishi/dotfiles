@@ -52,7 +52,8 @@ FINISHED_AT=$(date +%s)
 RUN_RECORD=$(bash "$HOME/.agent-shared/bin/agent-run-record.sh" claude "$DELEGATE_MODEL" "$DELEGATE_EFFORT" "$ROLE" "$STARTED_AT" "$rc" "$WORK/result.json" "" "$FINISHED_AT") || exit 95
 printf 'Run record: %s\n' "$RUN_RECORD" >&2
 [ "$rc" -eq 0 ] || { tail -c 4000 "$WORK/run.log"; exit "$rc"; }
-jq -e '.is_error == false and .subtype == "success" and (.structured_output | type == "object")' "$WORK/result.json" >/dev/null || exit 97
+# status と blockers の組合せは schema では強制できないので、ここで確かめる
+jq -e '.is_error == false and .subtype == "success" and (.structured_output | type == "object" and ((.status == "done" and (.blockers | length) == 0) or ((.status == "partial" or .status == "blocked") and (.blockers | length) > 0 and all(.blockers[]; test("\\S")))))' "$WORK/result.json" >/dev/null || exit 97
 jq '.structured_output' "$WORK/result.json"
 ```
 

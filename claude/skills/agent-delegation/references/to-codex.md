@@ -64,17 +64,18 @@ codex exec -s read-only --model "$DELEGATE_MODEL" \
   - < "$WORK/prompt.md" > "$WORK/events.jsonl" 2> "$WORK/run.log"
 rc=$?
 FINISHED_AT=$(date +%s)
-TASK_STATUS=$(jq -r '.status // "unknown"' "$WORK/out.json" 2>/dev/null) || TASK_STATUS=unknown
+# status と blockers が食い違う結果は error として記録する
+TASK_STATUS=$(jq -r 'if type == "object" and ((.status == "done" and (.blockers | length) == 0) or ((.status == "partial" or .status == "blocked") and (.blockers | length) > 0 and all(.blockers[]; test("\\S")))) then .status else "error" end' "$WORK/out.json" 2>/dev/null) || TASK_STATUS=unknown
 RUN_RECORD=$(bash "$HOME/.agent-shared/bin/agent-run-record.sh" codex "$DELEGATE_MODEL" "$DELEGATE_EFFORT" "$ROLE" "$STARTED_AT" "$rc" "$WORK/events.jsonl" "$TASK_STATUS" "$FINISHED_AT") || { echo "記録保存失敗。結果は $WORK に保全" >&2; exit 95; }
 printf 'Run record: %s\n' "$RUN_RECORD" >&2
 printf 'Run artifacts: %s\n' "$WORK" >&2
-if [ "$rc" -eq 0 ] && [ -s "$WORK/out.json" ] && jq -e 'type == "object" and (.status == "done" or .status == "partial" or .status == "blocked")' "$WORK/out.json" >/dev/null; then
+if [ "$rc" -eq 0 ] && [ -s "$WORK/out.json" ] && jq -e 'type == "object" and ((.status == "done" and (.blockers | length) == 0) or ((.status == "partial" or .status == "blocked") and (.blockers | length) > 0 and all(.blockers[]; test("\\S"))))' "$WORK/out.json" >/dev/null; then
   cat "$WORK/out.json"
   exit 0
 fi
 tail -c 4000 "$WORK/run.log"
 tail -c 4000 "$WORK/events.jsonl"
-[ "$rc" -ne 0 ] || rc=97   # 終了コードは 0 だが JSON が返っていない
+[ "$rc" -ne 0 ] || rc=97   # 終了コードは 0 だが、JSON が無いか、status と blockers が食い違う (done なのに blockers がある・未完了なのに理由が無い)
 exit "$rc"
 ```
 

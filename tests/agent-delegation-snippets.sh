@@ -82,6 +82,10 @@ check "to-codex: 作業ディレクトリの名前が違えば触らない" 96 "
 check "to-codex: prompt が無ければ起動しない" 96 "$(run to-codex.sh codex-delegate-ghi789 noprompt)"
 check "to-codex: 終了コード 0 でも JSON が無ければ 97" 97 "$(STUB_OUT='not json' run to-codex.sh codex-delegate-jkl012)"
 check "to-codex: codex の失敗の終了コードを返す" 3 "$(STUB_RC=3 run to-codex.sh codex-delegate-mno345)"
+check "to-codex: done なのに blockers があれば 97" 97 "$(STUB_OUT='{"status":"done","summary":"ok","blockers":["x"]}' run to-codex.sh codex-delegate-pqr678)"
+check "to-codex: 未完了なのに blockers が空なら 97" 97 "$(STUB_OUT='{"status":"partial","summary":"ok","blockers":[]}' run to-codex.sh codex-delegate-stu901)"
+check "to-codex: 理由が空白だけなら 97" 97 "$(STUB_OUT='{"status":"blocked","summary":"ok","blockers":["   "]}' run to-codex.sh codex-delegate-yza567)"
+check "to-codex: 未完了で理由があれば結果を返す" 0 "$(STUB_OUT='{"status":"blocked","summary":"ok","blockers":["need access"]}' run to-codex.sh codex-delegate-vwx234)"
 
 export STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"done","summary":"ok","blockers":[]}}'
 check "to-claude: 構造化された結果を返して 0 で終わる" 0 "$(run to-claude.sh claude-delegate-abc123)"
@@ -92,5 +96,8 @@ check "to-claude: 入力に秘密情報があれば 98 で終わる" 98 "$(STUB_
 check "to-claude: 秘密情報で止めたときは claude を起動しない" absent "$(started)"
 check "to-claude: エラーの結果は 97 で終わる" 97 "$(STUB_OUT='{"is_error":true,"subtype":"error_max_turns"}' run to-claude.sh claude-delegate-ghi789)"
 check "to-claude: claude の失敗の終了コードを返す" 2 "$(STUB_RC=2 run to-claude.sh claude-delegate-jkl012)"
+check "to-claude: done なのに blockers があれば 97" 97 "$(STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"done","summary":"ok","blockers":["x"]}}' run to-claude.sh claude-delegate-mno345)"
+check "to-claude: 理由が空白だけなら 97" 97 "$(STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"partial","summary":"ok","blockers":[""]}}' run to-claude.sh claude-delegate-stu901)"
+check "to-claude: 未完了なのに blockers が空なら 97" 97 "$(STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"partial","summary":"ok","blockers":[]}}' run to-claude.sh claude-delegate-pqr678)"
 
 exit $fail
