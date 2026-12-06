@@ -121,7 +121,8 @@ def unquote(name):
 def staged():
     # 利用者の diff の設定 (色・外部 diff・textconv) に左右されないよう明示し、名前の変更も追う。
     diff = git("-c", "core.quotePath=false", "diff", "--cached", "-U0", "--inter-hunk-context=0", "-M", "--no-color",
-               "--no-ext-diff", "--no-textconv", "--diff-filter=AMR").decode("utf-8", errors="replace")
+               "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
+               "--diff-filter=AMR").decode("utf-8", errors="replace")
     added, path, remaining = {}, None, 0
     for line in diff.split("\n"):
         # hunk の中の行は、本文が「++ 」で始まっても見出しと取り違えないよう、行数を数えて読み飛ばす

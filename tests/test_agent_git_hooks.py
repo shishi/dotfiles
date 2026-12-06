@@ -198,6 +198,142 @@ class AgentGitHooksTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn("my note.md:5", result.stderr)
 
+    def test_new_mod_rs_is_rejected_in_cargo_repositories(self):
+        self.write("Cargo.toml", "[package]\nname = \"x\"\n")
+        self.git("add", "Cargo.toml")
+        self.git("commit", "-qm", "chore: add cargo")
+        result = self.commit("feat: add the foo module", path="src/foo/mod.rs", text="pub fn f() {}\n")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("src/foo/mod.rs", result.stderr)
+        self.git("reset", "-q", "--hard")
+        self.assertEqual(self.commit("feat: add the foo module", path="src/foo.rs", text="pub fn f() {}\n").returncode, 0)
+        # 既存の mod.rs を直すのは止めない。利用者の commit も止めない。
+        self.assertEqual(self.commit("feat: add bar", agent=None, path="src/bar/mod.rs", text="pub fn g() {}\n").returncode, 0)
+        self.assertEqual(self.commit("fix: change bar", path="src/bar/mod.rs", text="pub fn h() {}\n").returncode, 0)
+        # 統合テストの共通部品と vendor、既存の mod.rs を含むモジュールの改名は止めない
+        self.assertEqual(self.commit("test: share helpers", path="tests/common/mod.rs", text="pub fn s() {}\n").returncode, 0)
+        self.assertEqual(self.commit("chore: vendor a crate", path="vendor/x/src/a/mod.rs", text="\n").returncode, 0)
+        self.git("mv", "src/bar", "src/baz")
+        result = self.git("commit", "-q", "-m", "refactor: rename bar to baz", agent="CLAUDECODE", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # foo.rs を foo/mod.rs へ移すのは、mod.rs を作るのと同じなので止める
+        (self.root / "src/foo").mkdir()
+        self.git("mv", "src/foo.rs", "src/foo/mod.rs")
+        result = self.git("commit", "-q", "-m", "refactor: move foo", agent="CLAUDECODE", check=False)
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("src/foo/mod.rs", result.stderr)
+
+    def test_superseding_adrs_must_link_both_ways(self):
+        self.write("docs/ADR/001-old.md", "# 古い決定\n\n- 状態: 採用\n")
+        self.git("add", "docs/ADR/001-old.md")
+        self.git("commit", "-qm", "docs: add the first adr")
+        # 状態欄で置き換えを書いたのに、相手がリンクし返していなければ止める
+        result = self.commit("docs: supersede the first adr", path="docs/ADR/002-new.md",
+                             text="# 新しい決定\n\n## 状態\n\n採用。次を置き換える:\n[001](001-old.md)\n")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("docs/ADR/001-old.md does not link back", result.stderr)
+        self.write("docs/ADR/001-old.md", "# 古い決定\n\n- 状態: [002](002-new.md) で置き換え\n")
+        self.git("add", "docs/ADR/001-old.md")
+        result = self.git("commit", "-q", "-m", "docs: supersede the first adr", agent="CLAUDECODE", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # 逆リンクだけを消す変更も止める
+        result = self.commit("docs: drop a link", path="docs/ADR/001-old.md", text="# 古い決定\n\n- 状態: 廃止\n")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("does not link back", result.stderr)
+        self.git("reset", "-q", "--hard")
+        # 本文の「置き換える」や、索引の README・雛形は対象にしない
+        self.assertEqual(self.commit("docs: add a decision", path="docs/ADR/003-key.md",
+                                     text="# 鍵\n\n- 状態: 採用\n\n[001](001-old.md) のとおり鍵を置き換える。\n").returncode, 0)
+        self.assertEqual(self.commit("docs: index adrs", path="docs/ADR/README.md",
+                                     text="# ADR\n\n- Superseded by [002](002-new.md)\n").returncode, 0)
+        # 利用者の diff の接頭辞の設定でも検査を外さない
+        subprocess.run(["git", "config", "--file", str(self.config), "diff.noPrefix", "true"], check=True)
+        result = self.commit("docs: supersede again", path="docs/ADR/004-next.md",
+                             text="# 次\n\n- 状態: 採用。[003](003-key.md) を置き換える\n")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("003-key.md does not link back", result.stderr)
+
+    def test_adr_template_supersession_passes_and_deletion_is_checked(self):
+        # adr skill の雛形どおり: 古い ADR の状態が新しい ADR を指し、新しい ADR は「関連」で古い ADR を指す
+        self.write("docs/ADR/001-old.md", "# 古い決定\n\n- 状態: 採用\n")
+        self.git("add", "docs/ADR/001-old.md")
+        self.git("commit", "-qm", "docs: add the first adr")
+        self.write("docs/ADR/001-old.md", "# 古い決定\n\n- 状態: [002](002-new.md) で置き換え\n")
+        self.write("docs/ADR/002-new.md", "# 新しい決定\n\n- 状態: 採用\n\n## 関連 (任意)\n\n[001](001-old.md)\n")
+        self.git("add", "docs/ADR")
+        result = self.git("commit", "-q", "-m", "docs: supersede the first adr", agent="CLAUDECODE", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # コード例の中のリンクは逆リンクに数えない
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.write("docs/ADR/001-old.md", "# 古い決定\n\n- 状態: [002](002-new.md) で置き換え\n")
+        self.write("docs/ADR/002-new.md", "# 新しい決定\n\n- 状態: 採用\n\n```md\n[001](001-old.md)\n```\n")
+        self.git("add", "docs/ADR")
+        result = self.git("commit", "-q", "-m", "docs: supersede the first adr", agent="CLAUDECODE", check=False)
+        self.assertIn("001-old.md: docs/ADR/002-new.md does not link back", result.stderr)
+        self.git("reset", "-q", "--hard")
+        # 状態欄で指されている ADR を消すだけの commit も止める
+        self.write("docs/ADR/002-new.md", "# 新しい決定\n\n- 状態: 採用\n\n[001](001-old.md)\n")
+        self.write("docs/ADR/001-old.md", "# 古い決定\n\n- 状態: [002](002-new.md) で置き換え\n")
+        self.git("add", "docs/ADR")
+        self.git("commit", "-qm", "docs: supersede the first adr", "--no-verify")
+        self.git("rm", "-q", "docs/ADR/002-new.md")
+        result = self.git("commit", "-q", "-m", "docs: drop an adr", agent="CLAUDECODE", check=False)
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("002-new.md, which is not in the commit", result.stderr)
+        self.git("reset", "-q", "--hard")
+        # 置き換えられた古い側を消し、新しい側の「関連」のリンクが切れるのも止める
+        self.git("rm", "-q", "docs/ADR/001-old.md")
+        result = self.git("commit", "-q", "-m", "docs: drop an adr", agent="CLAUDECODE", check=False)
+        self.assertIn("002-new.md: links to docs/ADR/001-old.md, which is not in the commit", result.stderr)
+        self.git("reset", "-q", "--hard")
+
+    def test_renamed_adr_must_not_leave_old_links(self):
+        # adr skill の `_` 付きの改名: 改名前のパスを指す状態欄が残れば止める
+        self.write("docs/adr/_001-a.md", "# A\n\n- 状態: [002](002-b.md) で置き換え\n")
+        self.write("docs/adr/002-b.md", "# B\n\n- 状態: 採用\n\n## 関連\n\n[001](_001-a.md)\n")
+        self.git("add", "docs/adr")
+        self.git("commit", "-qm", "docs: add adrs")
+        self.git("mv", "docs/adr/002-b.md", "docs/adr/_002-b.md")
+        self.write("docs/adr/_002-b.md", "# B\n\n- 状態: [003](003-c.md) で置き換え\n\n## 関連\n\n[001](_001-a.md)\n")
+        self.write("docs/adr/003-c.md", "# C\n\n- 状態: 採用\n\n## 関連\n\n[002](_002-b.md)\n")
+        self.git("add", "docs/adr")
+        result = self.git("commit", "-q", "-m", "docs: supersede b", agent="CLAUDECODE", check=False)
+        self.assertIn("_001-a.md: links to docs/adr/002-b.md, which is not in the commit", result.stderr)
+        # 古い ADR のリンクも新しい名前に直せば通る。title 付きのリンクとルートからのリンクも読む。
+        self.write("docs/adr/_001-a.md", "# A\n\n- 状態: [002](/docs/adr/_002-b.md \"B\") で置き換え\n")
+        self.git("add", "docs/adr")
+        result = self.git("commit", "-q", "-m", "docs: supersede b", agent="CLAUDECODE", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_adr_links_in_code_and_prose_status_words_are_ignored(self):
+        self.write("docs/adr/001-a.md", "# A\n\n- 状態: 採用\n")
+        self.git("add", "docs/adr")
+        self.git("commit", "-qm", "docs: add an adr")
+        # インラインコードのリンクは逆リンクに数えない
+        self.write("docs/adr/001-a.md", "# A\n\n- 状態: [002](002-b.md) で置き換え\n")
+        self.write("docs/adr/002-b.md", "# B\n\n- 状態: 採用\n\n例: `[001](001-a.md)`\n")
+        self.git("add", "docs/adr")
+        result = self.git("commit", "-q", "-m", "docs: supersede a", agent="CLAUDECODE", check=False)
+        self.assertIn("002-b.md does not link back", result.stderr)
+        self.git("reset", "-q", "--hard")
+        # 状態の行でも、置き換えの語を伴わないリンクは宣言ではない
+        self.assertEqual(self.commit("docs: add a note", path="docs/adr/003-note.md",
+                                     text="# Note\n\n- 状態: 採用 ([001](001-a.md) を補足)\n").returncode, 0)
+        # 参照形式の宣言も読み、見出しや <...> で書いた逆リンクも数える
+        self.write("docs/adr/001-a.md", "# A\n\n- 状態: [002][next] で置き換え\n\n[next]: <0 02-b.md>\n")
+        self.write("docs/adr/0 02-b.md", "# B\n\n- 状態: 採用\n")
+        self.git("add", "docs/adr")
+        result = self.git("commit", "-q", "-m", "docs: supersede a", agent="CLAUDECODE", check=False)
+        self.assertIn("0 02-b.md does not link back", result.stderr)
+        self.write("docs/adr/0 02-b.md", "# B\n\n- 状態: 採用\n\n## 関連: [001](<001-a.md>)\n")
+        self.git("add", "docs/adr")
+        result = self.git("commit", "-q", "-m", "docs: supersede a", agent="CLAUDECODE", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # 英語の本文の「Status codes ...」は置き換えの宣言ではない
+        result = self.commit("docs: add errors", path="docs/adr/002-errors.md",
+                             text="# Errors\n\n- Status: Accepted\n\nStatus codes follow [ADR 1](001-a.md).\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_code_spans_blocks_and_other_languages_are_skipped(self):
         text = ("# メモ\n\n``S3バケット`` は例です。\n\n説明します。\n\n    echo 日本語abc\n\n"
                 "> ```sh\n> echo 日本語abc\n> ```\n")
@@ -214,6 +350,7 @@ class AgentGitHooksTest(unittest.TestCase):
     def test_user_diff_settings_do_not_change_the_lines(self):
         subprocess.run(["git", "config", "--file", str(self.config), "color.ui", "always"], check=True)
         subprocess.run(["git", "config", "--file", str(self.config), "diff.interHunkContext", "100"], check=True)
+        subprocess.run(["git", "config", "--file", str(self.config), "diff.noPrefix", "true"], check=True)
         self.write("README.md", "# 例\n\n先頭は S3 バケット。\n\n既存の文はS3バケットのまま。\n\n末尾は S3 バケット。\n")
         self.git("add", "README.md")
         result = self.git("commit", "-q", "-m", "docs: touch both ends", agent="CLAUDECODE", check=False)
