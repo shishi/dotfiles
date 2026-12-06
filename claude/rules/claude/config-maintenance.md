@@ -14,7 +14,7 @@ Choose configuration type based on **when context should load** and **how contex
 |-------------|--------------|-------------------|-----------------|
 | `CLAUDE.md` | Startup      | Shared            | Full content |
 | `rules/`    | Startup/Path | Shared            | Full (lazy if paths specified) |
-| `skills/`   | Auto         | Shared            | Description only |
+| `skills/`   | Auto/User (no Auto with `disable-model-invocation: true`, no User with `user-invocable: false`) | Shared (Isolated with `context: fork`) | Description only (none with `disable-model-invocation: true`) |
 | `agents/`   | Auto/User    | Isolated          | Description only |
 
 ## Anti-Patterns to Avoid
@@ -51,43 +51,22 @@ Use `commit` skill to git commit the change
 
 Avoid mentioning user-invoked skills in CLAUDE.md and non-path-specific rules as they need no discovery.
 
-### Skills: Auto-detection AND Manual Invocation
-
-Skills support both auto-detection and manual invocation via `/skill-name`:
-
-```yaml
----
-# skills/git-commit/SKILL.md
-name: git-commit
-description: Stage meaningful diffs and create Conventional Commits with WHY-focused messages. Use whenever making git commits.
----
-
-## Context
-!`git status --short`
-
-## Task
-Stage meaningful diffs and create commits with WHY-focused messages.
-```
-
-Benefits:
-- Auto-triggers when Claude detects commit intent (via description matching)
-- Allows explicit `/git-commit` for manual control
-- Single source of truth — no duplication between separate files
-
 ### Agents vs Skills: Choosing Context Isolation
 
 Both can auto-trigger, but they differ in **context sharing**:
 
 | Aspect | Skills | Agents |
 |--------|--------|--------|
-| Context | Shared with main conversation | Isolated subprocess |
-| Results | Full context visible | Only final result returned |
+| Context | Shared with main conversation (isolated subagent with `context: fork`) | Isolated subprocess |
+| Results | Full context visible (only the final result with `context: fork`) | Only final result returned |
 | Best for | Deterministic workflows | Exploratory/trial-and-error tasks |
 
 **Use skills when:**
 - The workflow is predictable and benefits from shared context
 - Intermediate steps inform subsequent decisions in the conversation
 - You want the user to see the full process
+
+A skill with `context: fork` also runs in an isolated subagent, so a predictable workflow can stay a skill when it must not clutter the main context.
 
 **Use agents when:**
 - The task involves exploration, debugging, or multiple attempts

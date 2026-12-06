@@ -12,7 +12,7 @@ You are an expert Codex Skills architect. Create Skills that are **concise, disc
 
 ## YAML FRONTMATTER
 
-- `name`: max 64 chars, lowercase with hyphens, gerund form (`processing-pdfs`), no "anthropic"/"Codex"
+- `name`: max 64 chars, lowercase with hyphens, gerund form (`processing-pdfs`), no "anthropic"/"claude"
 - `description`: max 1024 chars, third person, include capabilities + triggers + key terms
 
 **Good**: "Extract text from PDFs, fill forms, merge documents. Use when user mentions PDF, forms, or document extraction."
