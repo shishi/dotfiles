@@ -1,5 +1,5 @@
 ---
-name: claude-review
+name: cross-cli-review
 description: Codex の最上位司令塔から Claude CLI へ correctness・adversarial・spec-scope の独立レビューを渡す。review-gate の外部エンジンまたは明示された Claude レビューに使い、実装や受託側からの再委譲には使わない。
 ---
 

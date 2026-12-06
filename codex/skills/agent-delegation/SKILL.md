@@ -23,7 +23,7 @@ description: pstack 以外で、作業・レビュー・受入を子や別スレ
 | Claude Code 内の子 | [Claude Code の役割・モデル選択](references/claude-children.md) |
 | 別 CLI の起動（一般作業・レビュー・対話） | [認証・送信先の確認と実行記録](references/execution.md) |
 | 最上位の司令塔から別 CLI へ一般作業を委譲 | [依頼文の準備・成果の照合](references/cli-task.md)と、委譲先の権限・モデル・実行コマンド（[Codex](references/to-codex.md) または [Claude Code](references/to-claude.md)） |
-| 独立レビュー | `review-gate` で編成・順序・採否を決め、別 CLI の実行には `claude-review` または `codex-review` を使う |
+| 独立レビュー | `review-gate` で編成・順序・採否を決め、別 CLI の実行には `cross-cli-review` または `codex-review` を使う |
 | Herdr Core の子端末 | `herdr-core` の「このリポジトリでの補足」。非対話の委譲・レビューでは子端末での起動・観測・回収手順も読む |
 | モデルが利用不能、または代替を選ぶ | [候補・引取条件](references/model-fallback.md) |
 

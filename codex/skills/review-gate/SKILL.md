@@ -54,7 +54,7 @@ repo 内の設計・移行手順・計測・関連記憶、global・project の 
 | 司令塔 | spec-scope | 同系統 correctness / adversarial | 他系統 correctness / adversarial |
 |---|---|---|---|
 | Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`codex-review`、Astra / xhigh) |
-| Codex | Codex の新規観点 agent | Astra の新規観点 agent / xhigh(司令塔が Sol でも同じ) | Claude CLI(`claude-review`、Opus / high) |
+| Codex | Codex の新規観点 agent | Astra の新規観点 agent / xhigh(司令塔が Sol でも同じ) | Claude CLI(`cross-cli-review`、Opus / high) |
 
 曜日による制限はありません。両系統に同じ基準 commit、逐語要件、既存保証、総差分、新規本文、検証結果を渡します。観点の分担や自己点検だけでは同一対象の独立確認を満たしません。
 
@@ -119,7 +119,7 @@ Git 管理外に、原因・版・条件・破る要件・証拠・採否の理�
 
 ### 一つの観点だけを実行する
 
-spec-scope など一つの観点だけを任意の時点で確かめる依頼や、`codex-review` / `claude-review` を名指しした依頼も、入力の組成・引用の照合・採否・反復・報告はこの skill に従い、指定された観点・エンジンのレーンだけを dispatch します。外部 CLI へ送る場合は手順 3 の secrets-scan を先に実行します。手順 7 の条件をそのレーンについて満たした場合だけ clean とし、ゲートの通過とは扱いません。
+spec-scope など一つの観点だけを任意の時点で確かめる依頼や、`codex-review` / `cross-cli-review` を名指しした依頼もこの skill に従います。入力の組成・引用の照合・採否・反復・報告はこの skill の手順で行い、指定された観点・エンジンのレーンだけを dispatch します。外部 CLI へ送る場合は手順 3 の secrets-scan を先に実行します。手順 7 の条件をそのレーンについて満たした場合だけ clean とし、ゲートの通過とは扱いません。
 
 ## 実績への追記
 
