@@ -1,8 +1,11 @@
 """Git で追跡している skill の形を検査する。使い方: python3 tests/skill-lint.py [repo のルート]
 
 - SKILL.md の frontmatter に name と description があり、name がディレクトリ名と一致する
+- name は 64 文字以内の小文字・数字・ハイフンで、claude と anthropic を含まない
 - description は 1024 文字以内 (Claude Code と Codex が一覧に載せる上限)
-- skill 内の Markdown の相対リンクが、実在するファイルと見出しを指す
+- references/ の各ファイルが SKILL.md から直接リンクされている (参照は 1 段まで)
+- skill 内の Markdown の相対リンクが、実在するファイルと見出しを指し、区切りにバックスラッシュを使わない
+- claude/agents/*.md の frontmatter に name (ファイル名と一致)・description があり、model は既知の値
 引数でルートを渡すと、pre-commit が index から取り出した写しを検査できる。
 """
 import re
@@ -81,7 +84,7 @@ def frontmatter(path):
                 value = value[1:end]
             else:
                 value = re.sub(r"(^|\s)#.*$", "", value).strip()  # 引用符の外の # 以降は YAML のコメント
-            fields[key] = value
+            fields[key] = "" if value in ("|", ">", "|-", ">-") else value
         elif key and line.startswith((" ", "\t")):
             fields[key] = (fields[key] + " " + line.strip()).strip()
     return fields
@@ -100,8 +103,21 @@ for path in files:
         if fields is None:
             errors.append(f"{rel}: frontmatter is missing")
         else:
-            if fields.get("name") != path.parent.name:
-                errors.append(f"{rel}: name {fields.get('name')!r} differs from the directory {path.parent.name!r}")
+            name = fields.get("name") or ""
+            if name != path.parent.name:
+                errors.append(f"{rel}: name {name!r} differs from the directory {path.parent.name!r}")
+            if len(name) > 64 or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
+                errors.append(f"{rel}: name {name!r} must be up to 64 lowercase letters, digits, and hyphens")
+            if re.search(r"claude|anthropic", name):
+                errors.append(f"{rel}: name {name!r} must not contain claude or anthropic")
+            linked = set()
+            for _, line, inside in fence_lines(path.read_text(encoding="utf-8")):
+                if not inside:
+                    for target in LINK.findall(re.sub(r"`[^`]*`", "", line)):
+                        linked.add((path.parent / unquote(target.partition("#")[0])).resolve())
+            for reference in sorted((path.parent / "references").rglob("*")):
+                if reference.is_file() and reference.resolve() not in linked:
+                    errors.append(f"{rel}: {reference.relative_to(path.parent)} is not linked from SKILL.md")
             description = fields.get("description", "")
             if not description or description == "|" or description == ">":
                 errors.append(f"{rel}: description is missing")
@@ -115,6 +131,9 @@ for path in files:
         for target in LINK.findall(re.sub(r"`[^`]*`", "", line)):
             if re.match(r"^[a-z][a-z0-9+.-]*:", target):  # https: mailto: など
                 continue
+            if "\\" in target:
+                errors.append(f"{rel}:{number}: link {target} uses backslashes; use / in paths")
+                continue
             file_part, _, anchor = target.partition("#")
             file_part, anchor = unquote(file_part), unquote(anchor)
             if file_part.startswith("/"):
@@ -126,6 +145,28 @@ for path in files:
                 errors.append(f"{rel}:{number}: link target {target} does not exist")
             elif anchor and dest.suffix == ".md" and anchor.lower() not in anchors(dest):
                 errors.append(f"{rel}:{number}: heading #{anchor} is not in {file_part or path.name}")
+
+MODELS = re.compile(r"(opus|sonnet|haiku|fable|inherit|claude-[a-z0-9.-]+)")
+agents = tracked("claude/agents")
+for path in agents:
+    if path.suffix != ".md":
+        continue
+    rel = path.relative_to(ROOT)
+    try:
+        fields = frontmatter(path)
+    except ValueError as error:
+        errors.append(f"{rel}: frontmatter {error}")
+        continue
+    if fields is None:
+        errors.append(f"{rel}: frontmatter is missing")
+        continue
+    if fields.get("name") != path.stem:
+        errors.append(f"{rel}: name {fields.get('name')!r} differs from the file name")
+    if not fields.get("description", "").strip():
+        errors.append(f"{rel}: description is missing")
+    if "model" in fields and not MODELS.fullmatch(fields["model"]):
+        errors.append(f"{rel}: model {fields['model']!r} is not an alias (opus, sonnet, haiku, fable, inherit) or a claude-* model ID")
+files = files + agents
 
 for error in errors:
     print("NG:", error)

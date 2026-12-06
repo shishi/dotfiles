@@ -1,0 +1,173 @@
+{
+ "PostToolUse": [
+  [
+   "Bash",
+   [
+    [
+     "bash ~/.agent-shared/hooks/outward-write-readback.sh",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/outward-write-readback.sh'"
+    ]
+   ]
+  ],
+  [
+   "Bash",
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh post-bash",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh post-bash'"
+    ]
+   ]
+  ],
+  [
+   "collaborationwait_agent",
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh post-wait",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh post-wait'"
+    ]
+   ]
+  ],
+  [
+   "collaborationfollowup_task",
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh post-followup",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh post-followup'"
+    ]
+   ]
+  ],
+  [
+   "collaborationclose_agent|collaborationinterrupt_agent",
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh post-close",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh post-close'"
+    ]
+   ]
+  ]
+ ],
+ "PreToolUse": [
+  [
+   "Bash",
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh pre-bash",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh pre-bash'"
+    ]
+   ]
+  ],
+  [
+   "collaborationwait_agent",
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh pre-wait",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh pre-wait'"
+    ]
+   ]
+  ]
+ ],
+ "SessionStart": [
+  [
+   "startup|resume|clear|compact",
+   [
+    [
+     "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory'"
+    ]
+   ]
+  ],
+  [
+   null,
+   [
+    [
+     "bash ~/.agent-shared/hooks/herdr-skill-nudge.sh",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/herdr-skill-nudge.sh'"
+    ]
+   ]
+  ],
+  [
+   null,
+   []
+  ],
+  [
+   "startup|resume",
+   [
+    [
+     "bash ~/.agent-shared/hooks/codex-review-policy.sh",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/codex-review-policy.sh'"
+    ]
+   ]
+  ],
+  [
+   "compact",
+   [
+    [
+     "bash ~/.agent-shared/hooks/compaction-recovery.sh codex",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/compaction-recovery.sh codex'"
+    ]
+   ]
+  ],
+  [
+   null,
+   [
+    [
+     "bash ~/.codex/herdr-agent-state.sh session",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.codex/herdr-agent-state.sh session'"
+    ]
+   ]
+  ]
+ ],
+ "Stop": [
+  [
+   null,
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh stop",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh stop'"
+    ]
+   ]
+  ]
+ ],
+ "SubagentStart": [
+  [
+   null,
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh subagent-start",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh subagent-start'"
+    ]
+   ]
+  ]
+ ],
+ "SubagentStop": [
+  [
+   null,
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh subagent-stop",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh subagent-stop'"
+    ]
+   ]
+  ]
+ ],
+ "UserPromptSubmit": [
+  [
+   null,
+   [
+    [
+     "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup'"
+    ]
+   ]
+  ],
+  [
+   null,
+   [
+    [
+     "bash ~/.agent-shared/hooks/task-monitor-codex.sh prompt",
+     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/task-monitor-codex.sh prompt'"
+    ]
+   ]
+  ]
+ ]
+}

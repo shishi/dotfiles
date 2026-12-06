@@ -19,12 +19,17 @@ done
 [ -n "$python" ] || fail 'Python is not available. Install Python 3 to validate the commit.'
 "$python" agent-shared/bin/check-dotfiles-portability.py
 
+# この repo は master 1 本で開発する (AGENTS.md)。rebase などで HEAD がブランチを指さないときは止めない。
+branch=$(git symbolic-ref --short -q HEAD || :)
+[ -z "$branch" ] || [ "$branch" = master ] || fail "commit on master; this repository does not use the branch $branch."
+
 # 追加した行に残った競合マーカー (diff3 の ||||||| を含む) を、Git 自身の判定でファイル名と行番号つきで示す。
 # 空白の誤りも同じ出力に出るが、ここでは競合マーカーだけを扱う。
 conflicted=$(git -c core.quotePath=false diff --cached --check --no-ext-diff 2>/dev/null | grep ': leftover conflict marker$' || :)
 [ -z "$conflicted" ] || { printf '%s\n' "$conflicted" >&2; fail 'conflict markers are staged at the lines above.'; }
 
-# 既存のテキストファイルは改行コードを保つ。改行の無い版と新規ファイルは比べない。
+# 既存のテキストファイルは改行コードを保つ。改行の無い版は比べない。
+# 新しいファイルは LF で作る。同じディレクトリに同じ拡張子の CRLF のファイルがあれば、それに合わせた CRLF も認める。
 "$python" - <<'PY' || fail 'the staged changes switch the line endings of the files above; keep each file in its current line endings.'
 import subprocess, sys
 
@@ -37,14 +42,36 @@ def kind(data):
     crlf = data.count(b"\r\n")
     return "crlf" if crlf == data.count(b"\n") else "lf" if crlf == 0 else "mixed"
 
-out = subprocess.run(["git", "diff", "--cached", "--name-status", "-z", "--find-renames", "--diff-filter=MR"],
+out = subprocess.run(["git", "diff", "--cached", "--name-status", "-z", "--find-renames", "--diff-filter=AMR"],
                      capture_output=True, check=True).stdout.split(b"\0")
+
+def sibling_is_crlf(path):
+    # 新しいディレクトリ (モジュールの新しい版など) にも合わせられるよう、HEAD にある最も近い祖先ディレクトリの下を探す。
+    # repo 全体から探すと何でも通るので、ルートまで上ったら認めない。
+    directory, _, name = path.rpartition(b"/")
+    if b"." not in name or not directory:
+        return False
+    suffix = b"." + name.rpartition(b".")[2]
+    while True:
+        listing = subprocess.run(["git", "ls-tree", "-r", "-z", "--name-only", "HEAD", (directory + b"/") if directory else b"."],
+                                 capture_output=True).stdout.split(b"\0")
+        listing = [other for other in listing if other]
+        if listing:
+            return any(other.endswith(suffix) and kind(blob(b"HEAD:" + other)) == "crlf" for other in listing)
+        directory = directory.rpartition(b"/")[0]
+        if not directory:
+            return False
 changed, i = [], 0
 while i < len(out) - 1:
     status = out[i].decode()
     old = out[i + 1]
     new = out[i + 2] if status.startswith("R") else old
     i += 3 if status.startswith("R") else 2
+    if status == "A":
+        after = kind(blob(b":0:" + new))
+        if after in ("crlf", "mixed") and not (after == "crlf" and sibling_is_crlf(new)):
+            changed.append(f"{new.decode(errors='replace')} (new file, {after}; use lf)")
+        continue
     before, after = kind(blob(b"HEAD:" + old)), kind(blob(b":0:" + new))
     if before in ("crlf", "lf") and after is not None and after != before:
         changed.append(f"{new.decode(errors='replace')} ({before} -> {after})")
@@ -59,7 +86,7 @@ gitleaks git --staged --no-banner --redact --log-level warn . >&2 ||
 
 # 同期と生成物の検査は、作業ツリーではなく commit される内容 (index) の写しで行う。
 # 別セッションの未コミット変更で止まらず、片側だけ stage した変更も見逃さない。
-if staged claude/skills codex/skills docs claude/agents codex/agents agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+if staged claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
   snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
   trap 'rm -rf "$snapshot"' EXIT
   git checkout-index -a --prefix="$snapshot/"
@@ -80,7 +107,7 @@ if staged claude/skills codex/skills docs claude/agents codex/agents agent-share
       fail 'the staged claude/skills and codex/skills differ (see above); keep shared skills identical apart from agent names.'
   fi
   # skill は docs/ の見出しにもリンクするので、docs だけの変更でもリンクを確かめる。
-  if staged claude/skills codex/skills docs; then
+  if staged claude/skills codex/skills docs claude/agents; then
     check "$python" "$snapshot/tests/skill-lint.py" "$snapshot" ||
       fail 'the staged skills have a broken link, heading, or frontmatter (see above).'
   fi
@@ -88,6 +115,11 @@ if staged claude/skills codex/skills docs claude/agents codex/agents agent-share
     need_tomllib
     check bash "$snapshot/tests/reviewer-agents-sync.sh" ||
       fail 'the staged reviewer agents in claude/agents and codex/agents differ, or could not be compared (see above).'
+  fi
+  # 並びを固定するテストがある repo (この dotfiles) でだけ確かめる
+  if staged codex/hooks.json && [ -f "$snapshot/tests/codex-hooks-order.py" ]; then
+    check "$python" "$snapshot/tests/codex-hooks-order.py" "$snapshot" ||
+      fail 'codex/hooks.json moved a hook to another position (see above); Codex users would have to re-trust it.'
   fi
   if staged agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
     need_tomllib

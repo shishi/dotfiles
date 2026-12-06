@@ -25,7 +25,7 @@ class PortabilityTest(unittest.TestCase):
         # 実行中のエージェントの印は外し、エージェントの commit を試すテストだけで付ける
         for name in ['CLAUDECODE', 'CODEX_THREAD_ID']:
             self.env.pop(name, None)
-        self.git('init', '-q')
+        self.git('init', '-q', '-b', 'master')
         self.git('config', 'user.name', 'Test')
         self.git('config', 'user.email', 'test@example.invalid')
         self.git('config', 'commit.gpgSign', 'false')
@@ -355,6 +355,59 @@ class PortabilityTest(unittest.TestCase):
         self.assertEqual((hooks / 'commit-msg').read_text(), '#!/bin/sh\necho mine\n')
         self.assertFalse((hooks / 'commit-msg.dotfiles').exists())
         self.assertFalse((hooks / 'commit-msg.previous.abc123').exists())
+
+    def test_new_files_use_lf_unless_their_neighbours_use_crlf(self):
+        self.install()
+        self.write('new.sh', 'echo one\r\n')
+        self.git('add', 'new.sh')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('new.sh (new file, crlf; use lf)', result.stderr)
+        self.git('rm', '-q', '--cached', 'new.sh')
+        (self.root / 'new.sh').unlink()
+        self.write('ps/old.ps1', 'one\r\n')
+        self.git('add', 'ps/old.ps1')
+        # 前からある CRLF のファイルとして、検査を通さずに置く
+        self.git('commit', '-q', '--no-verify', '-m', 'add crlf script')
+        self.write('ps/new.ps1', 'two\r\n')
+        self.git('add', 'ps/new.ps1')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # 新しい版のディレクトリでも、祖先のディレクトリにある同じ拡張子の CRLF に合わせられる
+        self.write('ps/2.0.0/module.ps1', 'three\r\n')
+        self.git('add', 'ps/2.0.0/module.ps1')
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # 拡張子が違えば認めない
+        self.write('ps/x.txt', 'five\r\n')
+        self.git('add', 'ps/x.txt')
+        result = self.commit()
+        self.assertIn('ps/x.txt (new file, crlf; use lf)', result.stderr)
+        self.git('rm', '-q', '--cached', 'ps/x.txt')
+        # HEAD にある最も近い祖先のディレクトリに LF しか無ければ、それより上は探さない
+        self.write('ps/lf/a.ps1', 'lf\n')
+        self.git('add', 'ps/lf/a.ps1')
+        self.git('commit', '-q', '--no-verify', '-m', 'add lf script')
+        self.write('ps/lf/new/b.ps1', 'six\r\n')
+        self.git('add', 'ps/lf/new/b.ps1')
+        result = self.commit()
+        self.assertIn('ps/lf/new/b.ps1 (new file, crlf; use lf)', result.stderr)
+        self.git('rm', '-q', '--cached', 'ps/lf/new/b.ps1')
+        # ルート直下の新しいファイルは、repo のどこかに CRLF があっても認めない
+        self.write('notes.ps1', 'four\r\n')
+        self.git('add', 'notes.ps1')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('notes.ps1 (new file, crlf; use lf)', result.stderr)
+
+    def test_commits_stay_on_master(self):
+        self.install()
+        self.git('checkout', '-q', '-b', 'topic')
+        self.write('topic.txt', 'topic\n')
+        self.git('add', 'topic.txt')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('branch topic', result.stderr)
 
     def test_shared_hook_directory_does_not_block_another_repository(self):
         self.git('config', 'core.hooksPath', str(self.root / 'shared-hooks'))

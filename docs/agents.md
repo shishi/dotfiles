@@ -45,7 +45,7 @@ Claude Code の `allow` は、組み込みルールを `$defaults` で取り込�
 
 ## commit 時の検査
 
-`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性・競合マーカー・gitleaks による秘密情報・既存ファイルの改行コードの切り替えを検査します。`claude/` と `codex/` の skill と reviewer 定義の同期、skill の相対リンク・見出し・frontmatter (`tests/skill-lint.py`)、操作の判定ルールの生成物とのずれも検査します。同期と生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。hook は `git rev-parse --git-path hooks` の示すディレクトリ (既定は `.git/hooks`) へ写した版が動きます。`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
+`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性・master 以外のブランチでの commit・競合マーカー・gitleaks による秘密情報を検査します。既存ファイルの改行コードの切り替えと、CRLF の新しいファイル (HEAD にある最も近い祖先のディレクトリの下に同じ拡張子の CRLF ファイルがあれば認める。ルート直下は認めない) も止めます。`claude/` と `codex/` の skill と reviewer 定義の同期、skill と `claude/agents` の形 (`tests/skill-lint.py`)、操作の判定ルールの生成物とのずれも検査します。同期と生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。hook は `git rev-parse --git-path hooks` の示すディレクトリ (既定は `.git/hooks`) へ写した版が動きます。`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
 
 エージェント (Claude Code・Codex) の commit は、どの repo でも個人の git 設定の hook が検査します。`.gitconfig.*` の `hook.agent-commit-msg` は、件名を Conventional Commit の形式と 50 字未満で検査します。`hook.agent-pre-commit` は、stage した Markdown の追加した行を writing-prose の日本語の表記で検査します。Cargo の repo に新しく追加した mod.rs と、ADR の置き換えで互いのリンクが無いことも止めます。対象は `CLAUDECODE` か `CODEX_THREAD_ID` がある環境の commit だけで、利用者が手で作る commit は止めません。エージェントの `!` によるシェル実行やエージェントが起動した端末はこの環境変数を引き継ぐので、そこでの commit も検査されます。個人記憶の repo と、merge・cherry-pick・revert の途中の commit は検査しません。設定による hook は Git 2.54 以降で動き、それより前の Git では検査されません。
 既存の `core.hooksPath` を尊重します。既存の pre-commit hook があれば保存し、検査に成功した後に呼び出します。

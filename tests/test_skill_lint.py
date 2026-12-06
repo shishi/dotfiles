@@ -77,5 +77,37 @@ class SkillLintTest(unittest.TestCase):
         self.assertNotIn("由来と編集先", result.stdout)
 
 
+    def test_name_rules_references_backslashes_and_agents(self):
+        result = self.run_lint({
+            "claude/skills/claude-helper/SKILL.md": self.skill("claude-helper"),
+            "claude/skills/Bad_Name/SKILL.md": self.skill("Bad_Name"),
+            "claude/skills/alpha/SKILL.md": self.skill("alpha", "[a](references\\a.md)"),
+            "claude/skills/alpha/references/orphan.md": "# 孤立\n",
+            "claude/agents/reviewer.md": "---\nname: other\ndescription: x\nmodel: gpt\n---\n",
+        })
+        self.assertIn("must not contain claude or anthropic", result.stdout)
+        self.assertIn("must be up to 64 lowercase letters", result.stdout)
+        self.assertIn("uses backslashes", result.stdout)
+        self.assertIn("references/orphan.md is not linked from SKILL.md", result.stdout)
+        self.assertIn("reviewer.md: name 'other' differs from the file name", result.stdout)
+        self.assertIn("model 'gpt' is not an alias", result.stdout)
+        ok = self.run_lint({
+            "claude/skills/alpha/SKILL.md": self.skill("alpha", "[a](references/a.md) [b](references/sub/b.md)"),
+            "claude/skills/alpha/references/a.md": "# a\n",
+            "claude/skills/alpha/references/sub/b.md": "# b\n",
+            "claude/agents/reviewer.md": "---\nname: reviewer\ndescription: x\nmodel: claude-opus-5-5\n---\n",
+        })
+        self.assertEqual(ok.returncode, 0, ok.stdout)
+        # インラインコードに書いたパスはリンクと数えない。下の階層の references も見る。空の説明は止める。
+        bad = self.run_lint({
+            "claude/skills/alpha/SKILL.md": self.skill("alpha", "`references/a.md`"),
+            "claude/skills/alpha/references/a.md": "# a\n",
+            "claude/skills/alpha/references/sub/b.md": "# b\n",
+            "claude/agents/reviewer.md": "---\nname: reviewer\ndescription: |\nmodel: opus\n---\n",
+        })
+        self.assertIn("references/a.md is not linked from SKILL.md", bad.stdout)
+        self.assertIn("references/sub/b.md is not linked from SKILL.md", bad.stdout)
+        self.assertIn("reviewer.md: description is missing", bad.stdout)
+
 if __name__ == "__main__":
     unittest.main()
