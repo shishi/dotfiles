@@ -10,7 +10,7 @@ if not set -q __dotfiles_fish_initialized
     set -x EDITOR nvim
     set -x VISUAL nvim
 
-    # nh(nix-config)の対象 flake。引数なし `nh home switch` など用。非 nix マシンでは無害
+    # nh(nix-config)の対象 flake。引数なし `nh os switch` など用。非 nix マシンでは無害
     set -x NH_FLAKE ~/dev/src/github.com/shishi/nix-config
 
     # ghq 配下の dotfiles を使い、~/.codex のリンク状態には依存しない。
