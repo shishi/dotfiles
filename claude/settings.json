@@ -5,7 +5,7 @@
     "BASH_MAX_TIMEOUT_MS": "300000",
     "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR": "1",
     "CLAUDE_CODE_AUTO_CONNECT_IDE": "0",
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
     "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
     "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Users\\shishi\\scoop\\apps\\git\\current\\bin\\bash.exe",
@@ -13,6 +13,7 @@
     "CLAUDE_CODE_IDE_SKIP_VALID_CHECK": "1",
     "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "32000",
     "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_BUG_COMMAND": "1",
     "FORCE_AUTOUPDATE_PLUGINS": "1",
     "DISABLE_ERROR_REPORTING": "1",
     "DISABLE_NON_ESSENTIAL_MODEL_CALLS": "1",
@@ -305,31 +306,6 @@
       "git:*",
       "gh:*",
       "codex:*"
-    ]
-  },
-  "spinnerVerbs": {
-    "mode": "replace",
-    "verbs": [
-      "ちょいまちー",
-      "やばいガチで考えてる",
-      "てかまって",
-      "うぇーい！がんばる",
-      "まじ天才かも？",
-      "ぴえん…考え中",
-      "りょりょ〜",
-      "それなそれな…",
-      "きゃわ〜に仕上げるね",
-      "ガチでいい感じ",
-      "あげみざわ〜",
-      "おけまる水産",
-      "わんちゃんいける",
-      "ぱないの書いてる",
-      "まって尊い…",
-      "えぐいの出来そう",
-      "とりま考え中〜",
-      "激アツなやつくる",
-      "ちょっと盛ってく",
-      "はにゃ？…あ、わかった"
     ]
   },
   "alwaysThinkingEnabled": true,

@@ -11,5 +11,5 @@ Create agent configurations from the user's requirements.
 2. Ask 2–4 focused questions about its purpose, context, constraints, interaction style, output, and success criteria. Use scenarios to clarify failures and integration needs.
 3. Synthesize explicit and implicit requirements into specific, autonomous agent behaviors. Define the persona, boundaries, methods, output, and descriptive identifier. Include examples when they clarify behavior.
 4. Create a temporary Markdown configuration with YAML frontmatter containing `name`, `description`, `tools`, and `model`.
-5. Submit the configuration to `agent-reviewer` with the Task tool. Resolve critical issues and apply valuable improvements; the target score is 8/10 or higher.
-6. Save the validated configuration in the chosen location. Report its path, quality score, resolved issues, improvements, and invocation method.
+5. Submit the configuration to `agent-reviewer` with the Task tool. Resolve critical issues and apply valuable improvements until its verdict is ship.
+6. Save the validated configuration in the chosen location. Report its path, the reviewer's verdict, resolved issues, improvements, and invocation method.

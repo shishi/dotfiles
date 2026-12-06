@@ -1,0 +1,81 @@
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+LINT = Path(__file__).resolve().parent / "skill-lint.py"
+
+
+class SkillLintTest(unittest.TestCase):
+    def run_lint(self, files):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for rel, text in files.items():
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            return subprocess.run([sys.executable, LINT, root], capture_output=True, text=True)
+
+    def skill(self, name, body="", description="Use when testing."):
+        return f"---\nname: {name}\ndescription: {description}\n---\n# Title\n\n## 由来と編集先\n\n{body}\n"
+
+    def test_valid_links_and_headings_pass(self):
+        result = self.run_lint({
+            "claude/skills/alpha/SKILL.md": self.skill("alpha", "[b](../beta/SKILL.md#由来と編集先) [self](#title) [web](https://example.org)"),
+            "claude/skills/beta/SKILL.md": self.skill("beta"),
+        })
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_missing_file_and_heading_are_reported(self):
+        result = self.run_lint({
+            "codex/skills/alpha/SKILL.md": self.skill("alpha", "[gone](references/gone.md) [bad](../beta/SKILL.md#無い見出し)"),
+            "codex/skills/beta/SKILL.md": self.skill("beta"),
+        })
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("references/gone.md does not exist", result.stdout)
+        self.assertIn("#無い見出し is not in ../beta/SKILL.md", result.stdout)
+
+    def test_links_in_code_are_ignored(self):
+        result = self.run_lint({
+            "claude/skills/alpha/SKILL.md": self.skill("alpha", "`[x](missing.md)`\n\n```md\n[y](missing.md)\n```"),
+        })
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_frontmatter_name_and_description_are_checked(self):
+        result = self.run_lint({
+            "claude/skills/alpha/SKILL.md": self.skill("other"),
+            "claude/skills/beta/SKILL.md": self.skill("beta", description="x" * 1025),
+            "claude/skills/gamma/SKILL.md": "# no frontmatter\n",
+        })
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("name 'other' differs from the directory 'alpha'", result.stdout)
+        self.assertIn("description is 1025 characters", result.stdout)
+        self.assertIn("gamma/SKILL.md: frontmatter is missing", result.stdout)
+
+    def test_yaml_comments_and_quotes_are_read_as_yaml(self):
+        result = self.run_lint({
+            "claude/skills/alpha/SKILL.md": "---\nname: alpha # comment\ndescription: Use when testing.\n---\n",
+            "claude/skills/beta/SKILL.md": "---\nname: beta\ndescription: # TODO\n---\n",
+            "claude/skills/gamma/SKILL.md": "---\nname: gamma\ndescription: \"broken\n---\n",
+        })
+        self.assertNotIn("alpha/SKILL.md", result.stdout)
+        self.assertIn("beta/SKILL.md: description is missing", result.stdout)
+        self.assertIn("gamma/SKILL.md: frontmatter description: the quoted value is not closed", result.stdout)
+
+    def test_titles_long_fences_absolute_and_encoded_links(self):
+        body = ('[t](gone.md "説明")\n\n````md\n```\n[x](inside.md)\n```\n````\n\n'
+                '[root](/README.md) [enc](#%E7%94%B1%E6%9D%A5%E3%81%A8%E7%B7%A8%E9%9B%86%E5%85%88)')
+        result = self.run_lint({
+            "README.md": "# readme\n",
+            "claude/skills/alpha/SKILL.md": self.skill("alpha", body),
+        })
+        self.assertIn("gone.md does not exist", result.stdout)
+        self.assertNotIn("inside.md", result.stdout)
+        self.assertIn("link /README.md starts with /", result.stdout)
+        self.assertNotIn("%E7", result.stdout)
+        self.assertNotIn("由来と編集先", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,17 +1,6 @@
 # Claude Code の委譲とモデル選択
 
 常用の司令塔は `fable` です。ユーザーが `opus` を選んだ回はその選択を維持します。
-短いコマンド・結果照合は親が直接処理することを第一候補にします。
-独立した担当範囲と受入条件を切り出せ、引き継ぎ・検証の負担に見合う作業を委譲します。
-
-## 委譲先の選択
-
-最上位の Claude は、Claude 内の子と `codex-delegate` を、[作業の割当・観測・利用枠と履歴](execution.md)と同じ基準で選びます。explore(所在探索・原因調査・読解)、chore(定型修正・テスト追加)、implement(feature / bugfix)という種別だけで Codex を優先しません。必要なツール・権限、既存文脈、引継ぎと統合の負担、同種作業の実績、レビュー余力から担当を決めます。共通 AGENTS.md と同参照の循環禁止に従い、受託側の Claude は Codex へ再委譲しません。
-
-- `codex-delegate` の対象外: 設計判断とユーザーとの対話が要る作業、レビュー(review-gate / codex-review skill の責務)、記憶 repo への書き込み。`~/.codex` が dotfiles の `codex/` を指していないマシンでは chore と implement を委譲しません。
-- タスクごとの選択: ネットワークを開けるか(既定は遮断)、`workspace-write` を今の worktree に流してよいか(codex の上書きは差分に現れないため、未コミット変更と範囲が重なるなら先に commit します)。
-- 委譲で入った変更は自分が書いた変更と同じ扱いです。委譲専用の検査は持たず、差分確認と`review-gate` による独立レビューで見ます。
-- Codex へは定型作業なら Luna / `high`、通常の実装・調査なら Sol / `medium`(複雑なら `high`)、広い影響を伴う難しい作業なら Astra / `high` を初期値にし、各系統の最新を `~/.agent-shared/bin/codex-model <系統>` で解決して渡し、CLI のモデルと推論量を明示します。Codex の子の既定値は、委譲先の CLI 本体のモデルを変えません。
 
 ## Claude 内の子の選択
 

@@ -17,8 +17,8 @@ bash setup.sh
 | 実行前ガードとイベント処理 | `agent-shared/hooks/` |
 | 操作の判定ルールの元ファイルと生成 | `agent-shared/policy/action-policy.json`、`agent-shared/bin/apply-action-policy` |
 | 作業別の手順 | `claude/skills/`、`codex/skills/` |
-| skill の由来の一覧 | `agent-shared/skill-sources.tsv` |
-| モデル間の委譲 | [codex-delegate](../claude/skills/codex-delegate/SKILL.md)、[claude-delegate](../codex/skills/claude-delegate/SKILL.md) |
+| 外部から取り込んだ skill・ファイル・節を表示 | `python3 agent-shared/bin/skill-sources.py` |
+| モデル間の委譲 | [agent-delegation](../codex/skills/agent-delegation/SKILL.md) |
 | 独立レビュー | [review-gate](../codex/skills/review-gate/SKILL.md)、[codex-review](../claude/skills/codex-review/SKILL.md)、[claude-review](../codex/skills/claude-review/SKILL.md) |
 
 ## 操作の判定ルール
@@ -33,7 +33,7 @@ Claude Code は auto mode の組み込みルール、Codex は Auto-review の�
 
 独自ルールは `action-policy.json` の `rules` に定義します。片方の CLI にだけ渡す規則は `targets` で指定します。依頼のない push を止める独自ルールは、`disabled` を付けて戻し方と一緒に残しています。
 
-独自ルールは、エージェント自身が作業を続けられなくなる操作を止めます。記憶リポジトリや利用者自身のリポジトリへの通常の push、Claude Code と Codex への委譲・レビュー、同じ会話で承認済みの操作の繰り返しは許可します。削除、履歴の書き換え、公開先への公開には承認を持ち越しません。通常の push を許可する宛先に組織や他人のリポジトリは含まれず、force push や push する内容は引き続き審査します。
+独自ルールは、エージェント自身が作業を続けられなくなる操作を止めます。ほかのセッションの未コミット変更を捨てる操作と、dotfiles が配備する skill フォルダへ `managed-skills.sh` を通さずに skill を入れる操作も止めます。記憶リポジトリや利用者自身のリポジトリへの通常の push、Claude Code と Codex への委譲・レビュー、同じ会話で承認済みの操作の繰り返しは許可します。削除、履歴の書き換え、公開先への公開には承認を持ち越しません。通常の push を許可する宛先に組織や他人のリポジトリは含まれず、force push や push する内容は引き続き審査します。
 
 Claude Code の `allow` は、組み込みルールを `$defaults` で取り込みます。組み込みの `allow` は `soft_deny` に足した規則より優先されるため、組み込みの `allow` を外す場合は `drop_default_allow` にそのラベルを書きます。その場合は組み込みの一覧から該当するルールを除いた全文を生成します。`classifyAllShell` で、シェルコマンドが `permissions.allow` に一致したときも auto mode の分類器を通します。
 
@@ -43,10 +43,12 @@ Claude Code の `allow` は、組み込みルールを `$defaults` で取り込�
 
 外部への書き込み後は `outward-write-readback.sh` が対応する内容の取得結果を通知します。
 
-## commit 前の可搬性検査
+## commit 時の検査
 
-`setup.sh` は、この checkout の通常の `git commit` に可搬性検査を登録します。
-既存の `core.hooksPath` を尊重し、既存の pre-commit hook があれば保存して、検査成功後に呼び出します。
+`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性・競合マーカー・gitleaks による秘密情報・既存ファイルの改行コードの切り替えを検査します。`claude/` と `codex/` の skill と reviewer 定義の同期、skill の相対リンク・見出し・frontmatter (`tests/skill-lint.py`)、操作の判定ルールの生成物とのずれも検査します。同期と生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。hook は `git rev-parse --git-path hooks` の示すディレクトリ (既定は `.git/hooks`) へ写した版が動きます。`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
+
+エージェント (Claude Code・Codex) の commit は、どの repo でも個人の git 設定の hook が検査します。`.gitconfig.*` の `hook.agent-commit-msg` は、件名を Conventional Commit の形式と 50 字未満で検査します。`hook.agent-pre-commit` は、stage した Markdown の追加した行を writing-prose の日本語の表記で検査します。対象は `CLAUDECODE` か `CODEX_THREAD_ID` がある環境の commit だけで、利用者が手で作る commit は止めません。エージェントの `!` によるシェル実行やエージェントが起動した端末はこの環境変数を引き継ぐので、そこでの commit も検査されます。個人記憶の repo と、merge・cherry-pick・revert の途中の commit は検査しません。設定による hook は Git 2.54 以降で動き、それより前の Git では検査されません。
+既存の `core.hooksPath` を尊重します。既存の pre-commit hook があれば保存し、検査に成功した後に呼び出します。
 共有の hooks ディレクトリを使う他のリポジトリでは、検査を有効にしません。
 
 検査対象は作業ツリーではなく stage 済みの内容です。追加・変更した symlink はリポジトリ内の
@@ -61,17 +63,22 @@ Hunk の手順も、固定した配布先への symlink ではなく、実行版
 
 ## skill の由来と編集先
 
-skill には、この repo で書いたものと、外部の成果物に由来するものがあります。由来によって、直してよいファイルと上流の更新の取り込み方が違います。取り違えると、同期や生成で変更が消えたり、自前の変更を上流の本文で置き換えたりします。各 skill の種類と出所は由来の一覧 `agent-shared/skill-sources.tsv` にまとめ、`tests/skill-sources.sh` で実物と照合します。skill を追加・編集・更新する前に、由来の一覧で種類を確かめます。
+外部から取り込んだ範囲と出典は、repo のルートで次のコマンドを実行すると、配備先ごとに確認できます。
 
-| 種類 | 内容 | 編集先 | 上流の更新 |
-|---|---|---|---|
-| own | この repo で書いた skill | `claude/skills/`・`codex/skills/` の本文 | 無し |
-| adapted | 外部の本文を取り込んで書き直し、Git で管理する skill | 同上 | 上流の差分を読み、必要な内容を取り込む。出典は由来の一覧で確認する |
-| managed | 外部から取得する skill | fork 後に Git で管理 | [managed-skills](../codex/skills/managed-skills/SKILL.md) |
-| generated | 端末の CLI が出力する手引きから生成し、Git で管理しない skill | `agent-shared/skill-overlays/<skill 名>.md`。生成した SKILL.md は直接編集しない | `herdr-skills.sh sync` |
-| entry | 本文を実行時に CLI から取得する、この repo で書いた入口 | 入口の SKILL.md | CLI の更新で反映される |
+```sh
+python3 agent-shared/bin/skill-sources.py
+```
 
-外部に由来する skill の出所と著作権表示は `claude/skills/*.LICENSE` にあります。plugin が配布する skill と Codex の system skill はこの由来の一覧の対象外で、修正は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) の手順で配布物とは別の場所に修正版を置きます。
+自作 skill を追加するだけなら登録作業はありません。初めて扱う skill は配備先の実ファイル、Git の履歴・初版、必要なら前身を調べます。表に記載がないだけで自作と判断せず、自作と確認できた箇所を編集します。由来が確定しない箇所は読み取りに留めます。
+
+- [自動取得の manifest](../agent-shared/managed-skills.tsv) にある skill は [managed-skills](../codex/skills/managed-skills/SKILL.md) で更新します。`fork` すると、選んだ CLI の `skills/<名前>.skill-source` に配布元と取り込み範囲が自動で残ります。
+- 個別に外部の本文・補助ファイル・節を取り込む場合は、その出典が分かる時点で、同じ配備先の `<名前>.skill-source` に一度記録します。ファイルは skill ディレクトリの隣に置きます。1行に「skill 内の相対パス（全体は `./`）・取り込んだ範囲・出典 URL」をタブ区切りで書きます。片側にだけ配備するものはその側だけに置きます。skill 名や対象ファイルを移すときは出典も移し、範囲を外すときは対応する宣言を消します。
+- 整理中は、記録された外部の部分を比較に使います。翻案版の更新を頼まれた場合は、上流の差分を確認して Git 管理中のローカル版に必要な変更を取り込みます。配布物の写しは更新時に差し替えます。
+- Herdr の生成元は各 CLI の手引きで、この repo が加える説明は [overlay](../agent-shared/skill-overlays) にあります。Hunk のように CLI から手引きを読む入口では、入口と CLI が返す本文の由来を分けます。
+
+出典表は直接編集しません。セットアップと fork の完了時、出典の変更や skill ファイルの増減・移動を含む commit の直前、checkout・merge の後に、ローカルの表が更新されます。同じ内容なら書き直しません。checkout・merge ではセットアップ時に Git の管理領域に配置した生成器を使います。保存先は `git rev-parse --git-path skill-sources.tsv` で確認できます。表は Git のステージに追加されません。冒頭のコマンドでは commit 前の手元の変更もすぐに確認できます。設定から複数の hook を登録できない旧版の Git で既存の post-checkout または post-merge がある場合、インストーラーはその hook を保持し、追加できなかったイベント名を表示します。
+
+配布元の著作権表示と過去の出典は `claude/skills/*.LICENSE` と[追加の出典・ライセンス表示](../agent-shared/skill-sources.NOTICE)にあります。plugin と Codex の system skill の修復は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) に従います。
 
 ## 外部 skill
 
@@ -141,7 +148,7 @@ pstack は上流のプラグインとして両 CLI に入れます。共通指�
 
 上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換え、`node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
 
-pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。Superpowers に由来する既存の補助スキルは、由来の一覧を参照して個別に更新します。
+pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 

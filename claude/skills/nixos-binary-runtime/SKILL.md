@@ -3,20 +3,10 @@ name: nixos-binary-runtime
 description: NixOS で外部配布の Electron/Chromium 等が ELF interpreter や共有ライブラリ不足で起動しない場合に診断します。キャッシュからの取得可否は nix-binary-cache を使います。
 ---
 
-# NixOS の外部バイナリ起動
+# NixOS で外部バイナリが起動しない原因を調べる
 
-既存の Nix パッケージとプロジェクト環境で必要機能を満たせるかを先に確認します。
-ここでは一般の Linux 向けバイナリと NixOS の runtime の差を診断します。
-ホスト固有の設定と過去の成功例は関連記憶から取得します。
+既存の Nix パッケージやプロジェクト環境が必要機能を満たすか確認します。ホスト設定と過去の成功例は関連記憶を参照します。一般の Linux 向けバイナリを使う場合は、次の順で調べます。
 
-1. 実際の実行ファイルを特定し、アーキテクチャ、ELF interpreter、必要な共有ライブラリ、
-   RPATH / RUNPATH を調べます。ラッパーの存在と実 ELF を分けます。
-   `file`、`readelf`、`patchelf --print-interpreter` / `--print-rpath` などを使います。
-2. loader 不在と、loader が動いた後のライブラリ不足を分けます。
-   `nix-ld` が有効でも、必要なライブラリが一式あるとは判断しません。
-   `NIX_LD` と `NIX_LD_LIBRARY_PATH` の実効値・対象 system を確認します。
-   Nix でパッチ済みの実行ファイルは nix-ld の環境変数を使わない場合があります。
-3. FHS 環境や別の wrapper で動かす場合も、必要な依存がその環境の中にあるかを確かめます。
-
-実行環境の追加・変更は元の依頼と既存の構成管理の範囲に従います。
-設定と制限は [nix-ld の仕様](https://github.com/nix-community/nix-ld) で確認します。
+1. ラッパーと実際に起動する ELF を区別します。`file`、`readelf`、`patchelf --print-interpreter` と `--print-rpath` でアーキテクチャ、ELF interpreter、必要な共有ライブラリ、RPATH / RUNPATH を調べます。
+2. loader が存在するか確かめ、起動後のライブラリ不足と区別します。`nix-ld` が有効なら、対象 system と `NIX_LD`・`NIX_LD_LIBRARY_PATH` の実効値を調べます。Nix でパッチ済みの実行ファイルがこれらの変数を使うとは限りません。
+3. FHS 環境や別の wrapper を使う場合は、その中で必要な依存を解決できるか確かめます。環境の変更は依頼と既存の構成管理の範囲で行います。[nix-ld の仕様](https://github.com/nix-community/nix-ld)

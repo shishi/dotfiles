@@ -1,10 +1,25 @@
 import importlib.util
+import os
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+
+
+# 実行したエージェントの印をテストの間だけ消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
+_AGENT_MARKERS = {}
+
+
+def setUpModule():
+    for name in ("CLAUDECODE", "CODEX_THREAD_ID"):
+        if name in os.environ:
+            _AGENT_MARKERS[name] = os.environ.pop(name)
+
+
+def tearDownModule():
+    os.environ.update(_AGENT_MARKERS)
 
 sys.dont_write_bytecode = True
 
@@ -30,7 +45,8 @@ class MemoryUsageReportTest(unittest.TestCase):
                            "b.md": "bravo\n", "projects/p.md": "project\n", "rare.md": "x" * 40}.items():
             (self.repo / path).write_bytes(body.encode("utf-8"))
         for command in (["init", "-q", "-b", "main"], ["add", "-A"],
-                        ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "fixture"]):
+                        ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                         "commit", "--no-gpg-sign", "-qm", "fixture"]):
             subprocess.run(["git", "-C", str(self.repo), *command], check=True)
         self.commit = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "main"], text=True).strip()
         self.claude = root / "claude"

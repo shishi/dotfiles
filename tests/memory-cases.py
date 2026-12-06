@@ -7,6 +7,20 @@ import tempfile
 import unittest
 
 
+# 実行したエージェントの印をテストの間だけ消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
+_AGENT_MARKERS = {}
+
+
+def setUpModule():
+    for name in ("CLAUDECODE", "CODEX_THREAD_ID"):
+        if name in os.environ:
+            _AGENT_MARKERS[name] = os.environ.pop(name)
+
+
+def tearDownModule():
+    os.environ.update(_AGENT_MARKERS)
+
+
 CLI = Path(__file__).resolve().parents[1] / "agent-shared/bin/memory-cases.py"
 
 

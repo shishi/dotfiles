@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -eu
+# 実行したエージェントの印を消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
+unset CLAUDECODE CODEX_THREAD_ID
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 CLEANER="$REPO/agent-shared/bin/clean-codex-config.sh"

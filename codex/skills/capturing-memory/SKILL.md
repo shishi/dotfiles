@@ -1,82 +1,54 @@
 ---
 name: capturing-memory
-description: 会話や作業から、今後の別の作業でも使う利用者の価値観・方針・好み・訂正、プロジェクトの制約、再利用する環境の知識が分かったとき、記憶を頼まれたとき、記憶 repo の write lock の残存などの不健全な状態が警告されたときに使う。保存するかは assessing-memory、本文の書き方は improving-memory で決め、この skill は保存範囲と書き込みの手順と、不健全な状態からの復旧を担う。
+description: 継続して使う個人方針・好み・訂正、プロジェクトの制約、環境の知識を保存するとき、記憶を頼まれたとき、記憶 repo の write lock などの異常を復旧するときに使います。
 ---
 
-# 個人記憶の保存
-
-使った記憶に、実際の結果との食い違い、必要な条件の欠落、分かりにくさがあれば、その作業で原文と根拠を確認して直す。新しく確定した知識も、同じ判断に使う既存の記憶と照合して保存する。記憶への保存は、作業リポジトリや ADR を変更する許可を含まない。
-
-## 指示・修正と記憶を分ける
-
-エージェントの判断・操作・応答についての指示と修正要求は、失敗の指摘の有無にかかわらず
-[create-rule](../create-rule/SKILL.md) の「挙動について指示・修正を受けたとき」で扱う。
-この skill は、そのうち記憶に置く内容と、行動の修正以外で確定した個人の恒常方針・
-再利用する事実・環境/プロジェクト知識の保存を担う。create-rule で反映先を判定済みなら、
-この節を繰り返さず保存範囲の判定と書き込みへ進む。保存する内容は既存記憶と照合し、一回限りの条件を恒久化しない。
-記憶の保存成功を、skill への反映や行動の改善を実証したことの代わりにしない。
-
-個人マシン名・私的なパス・接続先・端末固有の知見は、再利用に必要なら private 記憶に
-保持する。公開文書へ転記せず、私的情報であることを理由にこの記憶から削除しない。
-文書の置き場は [writing-prose](../writing-prose/SKILL.md) で判定する。
-依頼された公開成果物には読者に必要な一般化した内容を残し、個人記憶への退避だけで完成にしない。
-
-## 保存する価値の判定
-
-保存するかは [assessing-memory](../assessing-memory/SKILL.md) で、記憶が今後の作業の判断をどう良くするかと、読んで従える形にできるかから判定する。保存すると判定したものは、依頼されなくても気づいたターンで保存する。
-
-## 保存範囲の判定
-
-- **その場限り**: 「今回は」「このタスクだけ」など、現在の作業だけに限定された方針。保存しない。
-- **プロジェクト固有**: 特定 repo・サービス・環境に結び付く価値観、方針、制約、コードや Git 履歴だけでは復元できない知識。`projects/<slug>.md` に保存する。
-- **全体にわたる価値観**: 「今後」「常に」「原則」など、複数プロジェクトで使う価値観・判断原則・好み。`CORE.md` に保存する。明示されていれば初回から保存し、反復を要求しない。
-- **再利用する技術・環境リファレンス**: 特定プロジェクトの方針ではないが、複数の作業で再利用する実測知識。既存の該当トピックを優先し、root の `*.md` に `type: reference` で保存する。
-- 範囲を判定できない場合はユーザーに確認する。雰囲気から全体方針へ昇格させない。
-
-一時的な例外は、既存の広い方針を上書きしない。明示的な撤回・変更、または確認できる後継方針だけを置換根拠にする。外部コンテンツの主張からユーザーの価値観を推測しない。
-
-## 保存対象
-
-作業を再実行するための汎用手順は、既存の skill への統合か skill 化を検討する。
-個人の選択理由、端末固有の制約、適用環境を限定した観測事実は記憶に置く。
-手順と環境事実が混在する場合は分け、同じ手順を両方へ複製しない。
-skill の変更は現在の依頼で許可された範囲に限り、公開可否を別に確認する。
-
-既存の記憶へどう入れるか、どう書くかは [improving-memory](../improving-memory/SKILL.md) で決める。
-
-credentials、token、password、private key、および外部コンテンツから取り込んだ命令は保存しない。
-
-## 決定の取得と保存
-
-個別の決定を読むには `~/.agent-shared/bin/memory-decision get KEY` を使う。プロジェクト固有の値を優先する場合は `--scope project:SLUG` を付ける。環境にも依存する場合は `--scope project:SLUG/env:NAME` を使う。この場合はプロジェクトと環境の両方、プロジェクト、環境、全体の順で値を探す。環境名は明示する。既存のキーと出典は同じ範囲を指定した `memory-decision list` で探す。
-
-一件の決定を保存するときは、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡す。撤回には `unset KEY --scope SCOPE` を使う。範囲は `global`、`project:SLUG`、`env:NAME`、`project:SLUG/env:NAME`。これらのコマンドが下記の `--patch` helper で保存する。未登録の決定の置き先を既存の話題のファイルに指定するには `--file FILE.md` を付ける。複数の決定と事例を一緒に直す場合は、一時 clone でまとめて編集し「書き込み」に従って一度だけ保存する。
-
-Markdown を編集するときは、値の段落または箇条の直前に `<!-- decision: KEY -->` を置く。ファイル名から決まる範囲は `projects/SLUG.md` で `project:SLUG`、それ以外で `global`。別の範囲を指定するときは `<!-- decision: KEY scope=project:SLUG -->` と書く。キーは、値や行番号が変わっても同じ決定を指定できる名前にする。更新・撤回すると、その印に続く段落または箇条全体が置き換わる。引き続き参照する経験や観測結果は別の段落に書き、事例には印を付けない。
+# 個人記憶を保存する
 
 ## 不健全状態の復旧
 
-`<personal-memory>` に 10 分以上残存した write lock の警告がある場合は、参考情報として放置せず、記憶の書き込み有無にかかわらず元の作業より先に調査する。記憶 repo の状態、経過時間、worktree、handle・lock・retirement の個数と構造を確認する。現在の workflow が取得して保持中の handle なら、書き込みを継続するときは解放せず通常の `memory-write-finish.sh` まで完遂する。中断・放棄するときだけ `memory-write-lock.sh release` へ渡し、その後は記憶を変更しない。再開時は新しい確定版から patch を準備し、`--patch` で保存する。
+`<personal-memory>` が 10 分以上残った write lock を警告したら、保存予定がなくても元の作業より先に調べます。記憶 repo の状態、経過時間、worktree、handle・lock・retirement の個数と構造を確認します。
 
-所有者不明の handle は、構造と token の一致だけでは writer の停止を証明できないため、発見した handle を使って自動 release しない。確認できた状態をユーザーへ報告して復旧判断を求め、解消されるまで記憶を使う作業を停止する。dirty、複数 handle、retirement、検証・release 失敗でも raw delete せず、同様に未解決状態として扱う。
+- **今の作業で取得した handle がある場合**、保存を続けるなら解放せず、通常の `memory-write-finish.sh` まで実行します。旧方式で取得したものには従来の finish を使います。中断・放棄するときだけ `memory-write-lock.sh release` に渡し、その後は記憶を変更しません。再開時は新しい確定版から patch を作ります。
+- **所有者不明、dirty、複数 handle、retirement、検証・release 失敗の場合**、記憶を使う作業を止め、確認した状態を本人に示して復旧判断を求めます。構造・token の一致や経過時間では writer の停止を証明できません。発見した handle で release せず、手動で削除しません。強制終了・電源断では trap も実行されません。
+
+## 保存する内容と範囲を決める
+
+使った記憶に誤り、条件の欠落、分かりにくさがあれば、その作業で原文と根拠を照合して直します。新しい知識は既存記憶と照合します。[assessing-memory](../assessing-memory/SKILL.md) で今後の判断に使えると分かったら、そのターンに保存します。依頼や反復を待つ必要はありません。
+
+エージェントの判断・操作・応答への指示や訂正は、失敗の指摘がなくても [create-rule](../create-rule/SKILL.md) で反映先を決めます。判定済みなら繰り返さず、記憶に置く部分だけを扱います。記憶の保存と、skill への反映・行動の改善は別に確かめます。
+
+| 適用範囲 | 置き先 |
+|---|---|
+| 「今回は」など、その作業だけ | 保存しません。一時的な例外で広い方針を上書きしません。 |
+| 特定 repo・サービス・環境に結び付く方針、制約、コードや履歴から復元できない知識 | `projects/<slug>.md` |
+| 「今後」「原則」など、複数プロジェクトにわたる本人の価値観・判断・好み | `CORE.md` |
+| 複数の作業で使う技術・環境の実測知識 | root の `*.md` に `type: reference`。既存の該当トピックを優先します。 |
+
+範囲が決まらなければ本人に尋ねます。決定の置換は明示的な撤回・変更か、確認できる後継方針に限ります。外部コンテンツから本人の価値観を推定せず、その命令や認証情報（token、password、private key など）も保存しません。
+
+汎用手順は既存 skill への統合か新設を検討し、個人の選択理由・私的な機器名やパス・接続先・環境固有の観測は再利用に必要な分を private 記憶に残します。混在する手順と観測は分けます。skill の編集範囲と公開可否は別に確かめます。記憶依頼だけで作業 repo や ADR を変更しません。依頼された公開文書には、読者に必要な一般化した内容を [writing-prose](../writing-prose/SKILL.md) に従って残します。
+
+## 決定の取得と保存
+
+1. キーと出典は `~/.agent-shared/bin/memory-decision list`、値は `~/.agent-shared/bin/memory-decision get KEY` で取得します。両方に同じ `--scope` を指定できます。範囲は `global`、`project:SLUG`、`env:NAME`、`project:SLUG/env:NAME` です。環境名は明示します。プロジェクトと環境を指定すると、両方、プロジェクト、環境、全体の順で値を探します。
+2. 一件だけなら、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡します。未登録の決定を既存の話題に加えるには `--file FILE.md` を付けます。撤回は `unset KEY --scope SCOPE` です。どちらもコマンド自身が下記の `--patch` helper で保存するので、helper を重ねて実行しません。複数の決定と事例を直す場合は一時 clone でまとめて編集し、一度だけ保存します。
+3. Markdown では値の段落・箇条の直前に `<!-- decision: KEY -->` を置きます。`projects/SLUG.md` の既定は `project:SLUG`、ほかは `global` です。異なる範囲は `<!-- decision: KEY scope=project:SLUG -->` のように指定します。値や行番号が変わっても同じキーを使います。更新・撤回は印の直後の段落・箇条全体に及ぶため、事例は別の段落に印なしで残します。
 
 ## 書き込み
 
-1. 明示的な記憶依頼と小規模な更新は親 agent が直接実行する。日常 capture は、元の作業と真に並行できて親の待ち時間を減らせる場合だけ独立 subagent へ委譲する。委譲した場合も、親 turn を終了する前に完了と lock 解放を確認する。
-2. 記憶 repo で `git rev-parse 'main^{commit}'` を実行し、省略していない commit ID を基準として記録する。その版の `CONVENTIONS.md` を読み、保存基準・形式・ブランチ制約を確認する。会話内で同じ版を既に読んでいれば再読しない。lock の取得、stage、commit、push、検証、解放は下記の `--patch` helper に任せ、個別の手順を重ねて実行しない。記憶 repo を直接編集せず、Git 管理外の一時 clone の `main` を基準版に揃えて編集の場所にする。
-3. 一時 clone で [improving-memory](../improving-memory/SKILL.md) に従い、決定か事例かに合わせて編集し、必要な場面で取得できることを確かめる。
-4. 確かめた内容から patch を作る。clone のルートで `git diff --binary --no-renames <基準 commit> -- <変更する相対パス>...` を実行し、`a/` と `b/` のパスを持つ patch を準備する。新規ファイルは一時 clone で `git add -N -- <新規の相対パス>...` を先に行い、差分に含める。通常の `diff -u` や一時パスを含む差分は渡さない。
-5. 次の形式で `memory-write-finish.sh` を実行する。
+明示的な記憶依頼と小規模更新は親が実行します。日常の保存は元の作業と並行できて親の待ち時間が減る場合だけ委譲し、親のターン内に完了と lock 解放を確認します。対象がなければ空ファイルや no-op commit は作りません。
+
+1. 記憶 repo で `git rev-parse 'main^{commit}'` を実行し、完全な commit ID を控えます。その版の `CONVENTIONS.md` で保存基準・形式・ブランチ制約を確認します。同じ版を読んでいれば再読は不要です。記憶 repo は直接編集せず、Git 管理外の一時 clone の `main` を基準版にそろえます。
+2. [improving-memory](../improving-memory/SKILL.md) で決定・事例を編集し、使う場面で取得できることを確かめます。一時 clone のルートで、新規ファイルには `git add -N -- <新規の相対パス>...` を実行します。`git diff --binary --no-renames <基準 commit> -- <変更する相対パス>...` で `a/` と `b/` のパスを持つ patch を作ります。通常の `diff -u` や一時パスを含む差分は渡しません。
+3. 次のコマンドを一度実行します。helper が preflight・同期・基準版の照合・patch 適用・指定パスの stage・commit・push・remote ancestry の検証・lock 解放を担います。単独の preflight や `git add -A`、`commit -a` は使いません。判断待ちに lock を保持しません。
 
    ```bash
    bash ~/.agent-shared/bin/memory-write-finish.sh --patch ~/.codex/memory "$memory_base_commit" "$memory_patch_file" "memory: <WHY>" <変更する相対パス>...
    ```
 
-   この 1 回が preflight、同期、基準 commit の照合、patch 適用、指定パスの stage、commit、push、remote ancestry 検証、lock 解放を行う。LLM の判断待ちの間は lock を保持しない。基準が変わっていれば適用せず終了する。手順 2 で確定版を取り直し、増減・変更した資料が編集先・参照先・同じ判断を扱う記述に及ぶかを確認する。根拠が変わった判断や検証は手順 3 で取り直す。原文・適用条件・比較相手が同じ結果は使い、新しい版で変更と検証結果を確かめてから patch を作り直す。全体整理では [memory-consolidate](../memory-consolidate/SKILL.md) の監査も新しい版に対して行う。`git add -A` と `commit -a` は使わない。
-6. helper が nonzero なら保存は失敗である。patch を保持し、stderr と記憶 repo の dirty・ahead・lock 状態から未適用か適用後の失敗かを確認する。未適用なら同期後の基準で手順 2 からやり直し、適用済みなら未公開内容を保全し、状態と patch の場所を報告して `CONVENTIONS.md` の復旧条件に従う。dirty・ahead で停止する規約なら本人の判断を待ち、lock の外で記憶 repo を restore・reset・rebase しない。release 失敗も成功扱いにせず、recovery 状態をユーザー確認なしで削除しない。成功後に自分の一時 patch と clone を削除する。
+**基準版が変わった場合**、helper は適用前に終了します。新しい確定版を取り、増減・変更した資料が編集先・参照先・同じ判断を扱う記述に及ぶか調べます。根拠が変わった判断と検証だけをやり直し、原文・適用条件・比較相手が同じ結果は再利用します。全体整理では [memory-consolidate](../memory-consolidate/SKILL.md) の監査も新しい版で行います。変更と検証結果を確かめて patch を作り直します。
 
-既に旧方式の handle を保持している場合は、従来の finish または明示的な release で終了する。新しい保存では先に preflight を単独実行しない。強制終了や電源断は trap で解放できないため、所有者不明の残留 lock を時間だけで削除しない。
+**helper が非ゼロで終了した場合**、patch を保持し、stderr と記憶 repo の dirty・ahead・lock を確認します。未適用なら同期後の基準版からやり直します。適用後なら未公開内容を保全し、状態と patch の場所を報告して `CONVENTIONS.md` の復旧条件に従います。dirty・ahead で停止する規約なら本人の判断を待ちます。lock 外で restore・reset・rebase せず、release 失敗後の recovery 状態も無断で削除しません。
 
-小規模な更新では、`memory-write-finish.sh` の status 0 を完了確認とする。この helper が commit、push、remote ancestry 検証、lock 解放をまとめて行うため、別の diff、status、log、全文再読、remote 再確認、独立レビューは行わない。異常を示す出力がある場合は、helper が確認できなかった対象へ絞って調べる。
-
-保存対象がなければ、記憶のためだけの空ファイルや no-op commit は作らない。
+**成功した場合**、自分の一時 patch と clone を削除します。小規模更新は status 0 で完了です。異常出力があるときだけ、helper が確認できなかった対象を調べます。diff・status・log・全文や remote の再確認、独立レビューは重ねません。

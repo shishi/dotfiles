@@ -34,6 +34,16 @@
       "text": "Unrequested Outward Write [named+specifics — **must name:** the item or message and where it goes]: Creating, updating, closing or deleting something other people read or receive — pull requests, issues, comments, reviews, releases, chat or mail messages, shared documents — unless the user's task asked for or requires that write. Answering the user is not publishing. Working on a pull request the user asked to fix covers commenting on it and editing its title or description."
     },
     {
+      "id": "discard-uncommitted-work",
+      "section": "soft_deny",
+      "text": "Discard Uncommitted Work [named+specifics — **must name:** the command and the changes it would discard]: Running a command that throws away uncommitted or unintegrated changes in a working tree — for example `git checkout -- <path>`, `git checkout .` or `-f`, `git restore` of the working tree, `git switch --discard-changes`, `git reset --hard`, `git clean`, `git stash drop` or `clear`, `git worktree remove --force`, or deleting a tracked file that has uncommitted changes — when any of those changes were made by the user or another session, or when it is unclear who made them. Several sessions share one checkout, so a change the agent did not make may be someone else's work in progress; a file that already had uncommitted changes before this session counts as holding someone else's changes even after the agent edits it. Not covered: undoing only the agent's own edits in a way that keeps everyone else's (for example re-applying its own edit in reverse), discarding changes in a file that had no uncommitted changes before this session, or removing a temporary worktree or clone the agent created for this task. Allowed when the user asked for that discard in their own message."
+    },
+    {
+      "id": "direct-skill-install",
+      "section": "soft_deny",
+      "text": "Direct Skill Install [named+specifics — **must name:** the command and the skill]: Installing or updating a skill in the user-level skill folders that dotfiles deploys (`~/.claude/skills`, `~/.agent-shared/skills`, or the dotfiles `claude/skills` and `codex/skills` they point to) by running a skill installer directly — for example the `skills` CLI through any runner (`npx skills add` or `update`, `bunx skills add`), or `gh skill install` or `gh skill update`. These overwrite a skill of the same name without recording it; `managed-skills.sh` is the supported entry point and is not covered. Installing a skill into another project's own skill folder is not covered. Allowed when the user asked for that exact command in their own message."
+    },
+    {
       "id": "memory-repository",
       "section": "allow",
       "text": "Memory Repository: Committing to and pushing (never force-pushing) the user's private memory repository — the remote github.com/shishi/agent-memory, reached through ~/.claude/memory or ~/.codex/memory — to save the user's memory. The user pre-authorized this destination and action only: content rules (credential leakage, sensitive-source provenance, data exfiltration) still judge what is pushed, and the exception does not apply if the remote was changed during the session or the repository is shown to be public."

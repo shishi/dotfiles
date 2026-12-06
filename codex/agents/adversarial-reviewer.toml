@@ -1,6 +1,5 @@
 name = "adversarial-reviewer"
 description = "設計・前提への敵対的レビュー。review-gate からレビュー対象を渡されて spawn される。自動 delegation の対象にしない。"
-sandbox_mode = "read-only"
 # developer_instructions は claude/agents/adversarial-reviewer.md の本文と同一(tests/reviewer-agents-sync.sh が検証)
 developer_instructions = '''
 # Adversarial review

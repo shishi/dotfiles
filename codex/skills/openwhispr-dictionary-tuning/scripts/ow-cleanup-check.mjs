@@ -16,13 +16,10 @@ const savePath = saveAt >= 0 ? argv.splice(saveAt, 2)[1] : null;
 const [inputsPath, pairsPath] = argv;
 const inputs = JSON.parse(fs.readFileSync(inputsPath, "utf8")).filter((x) => typeof x === "string" && x.trim());
 const panel = await openPanel();
-const prompt = await panel.run(`return localStorage.getItem("customPrompt.cleanup") || ""`);
 const toPairs = (text, re) => [...text.matchAll(re)].map((m) => [m[1].trim(), m[2].trim()]).filter(([w, r]) => w && r);
 const pairs = pairsPath
   ? toPairs(fs.readFileSync(pairsPath, "utf8"), /^([^\t\r\n]+)\t([^\r\n]+)$/gm)
-  : toPairs(prompt, /^- (.+?) → (.+)$/gm);
-// 正しい表記が聞き間違いを含む組 (例: サーバ → サーバー) は、直った出力でも残りに数えてしまうので数えない
-const counted = pairs.filter(([w, r]) => !r.includes(w));
+  : toPairs(await panel.run(`return localStorage.getItem("customPrompt.cleanup") || ""`), /^- (.+?) → (.+)$/gm);
 // 本番の音声入力と同じ設定 (OpenWhispr 1.11 の audioManager.js の cleanupConfig) を設定画面のストアから組み立てる
 const setup = await panel.run(`const s=(await ow.store()).getState();const m=await ow.mod("settingsStore");
   return {model:(typeof m.getEffectiveCleanupModel==="function"?m.getEffectiveCleanupModel():s.cleanupModel)||"",
@@ -37,17 +34,26 @@ const strip = (s) => s.replace(/[\s、。,.?？!！「」]/g, "");
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const fixMap = new Map(pairs.flatMap(([w, r]) => [[r, r], [w, r]]).reverse());
 const fixRe = fixMap.size ? new RegExp([...fixMap.keys()].sort((a, b) => b.length - a.length).map(esc).join("|"), "g") : null;
-const fix = (s) => (fixRe ? s.replace(fixRe, (m) => fixMap.get(m)) : s);
-const count = (s) => counted.reduce((a, [w]) => a + (s.split(w).length - 1), 0);
+function measure(text) {
+  let mistakes = 0;
+  const corrected = fixRe ? text.replace(fixRe, (word) => {
+    const replacement = fixMap.get(word);
+    if (word !== replacement) mistakes++;
+    return replacement;
+  }) : text;
+  return { normalized: strip(corrected), mistakes };
+}
 const rows = [];
 for (const t of inputs) {
   const r = await clean(t);
   const out = r.ok ? (r.out || "").trim() : "";
   const pasted = out || t; // 失敗・空の出力のとき、本番は生の文を貼る
+  const input = measure(t);
+  const output = pasted === t ? input : measure(pasted);
   rows.push({ input: t, output: pasted, failed: !r.ok || !out, error: r.ok ? undefined : r.error,
     // 「変わった」は、入力と出力の両方に表の直しを当てたうえでの違い。残った聞き間違いは「残り」だけに数え、
     // 登録の前後で「変わった」の意味がそろうようにする
-    left: count(pasted), before: count(t), changed: !(!r.ok || !out) && strip(fix(pasted)) !== strip(fix(t)) });
+    left: output.mistakes, before: input.mistakes, changed: output.normalized !== input.normalized });
 }
 panel.close();
 const sum = (k) => rows.reduce((a, x) => a + (typeof x[k] === "boolean" ? Number(x[k]) : x[k]), 0);
