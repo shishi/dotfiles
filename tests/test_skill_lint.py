@@ -63,6 +63,21 @@ class SkillLintTest(unittest.TestCase):
         self.assertIn("beta/SKILL.md: description is missing", result.stdout)
         self.assertIn("gamma/SKILL.md: frontmatter description: the quoted value is not closed", result.stdout)
 
+    def test_plain_values_with_colon_space_are_rejected(self):
+        # 引用符の無い値に「: 」があると YAML として読めない (description を取得できない)
+        result = self.run_lint({
+            "claude/skills/alpha/SKILL.md": self.skill("alpha", description="次の場面で使います: 作業のとき。"),
+            "claude/skills/beta/SKILL.md": self.skill("beta", description='"次の場面で使います: 作業のとき。"'),
+            "claude/skills/gamma/SKILL.md": self.skill("gamma", description="時刻 12:30 と URL https://example.org を含む。"),
+            "claude/skills/delta/SKILL.md": self.skill("delta", description="次の場面で使います:"),
+            "claude/skills/epsilon/SKILL.md": self.skill("epsilon", description="全角空白の前のコロン:　は区切りではない。"),
+        })
+        self.assertIn("alpha/SKILL.md: frontmatter description: quote the value", result.stdout)
+        self.assertIn("delta/SKILL.md: frontmatter description: quote the value", result.stdout)
+        self.assertNotIn("epsilon/SKILL.md", result.stdout)
+        self.assertNotIn("beta/SKILL.md", result.stdout)
+        self.assertNotIn("gamma/SKILL.md", result.stdout)
+
     def test_titles_long_fences_absolute_and_encoded_links(self):
         body = ('[t](gone.md "説明")\n\n````md\n```\n[x](inside.md)\n```\n````\n\n'
                 '[root](/README.md) [enc](#%E7%94%B1%E6%9D%A5%E3%81%A8%E7%B7%A8%E9%9B%86%E5%85%88)')

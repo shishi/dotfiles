@@ -84,6 +84,9 @@ def frontmatter(path):
                 value = value[1:end]
             else:
                 value = re.sub(r"(^|\s)#.*$", "", value).strip()  # 引用符の外の # 以降は YAML のコメント
+                if re.search(r":([ \t]|$)", value):
+                    # 引用符の無い値の「: 」は YAML では対応付けになり、値を読めない
+                    raise ValueError(f"{key}: quote the value; a plain YAML value cannot contain ': '")
             fields[key] = "" if value in ("|", ">", "|-", ">-") else value
         elif key and line.startswith((" ", "\t")):
             fields[key] = (fields[key] + " " + line.strip()).strip()
