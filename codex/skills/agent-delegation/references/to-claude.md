@@ -39,6 +39,7 @@ WORK=/tmp/claude-delegate-XXXXXX
 DELEGATE_MODEL=sonnet
 DELEGATE_EFFORT=medium
 ROLE=explore
+command -v claude >/dev/null && command -v jq >/dev/null || { echo 'claude と jq が必要' >&2; exit 1; }
 bash "$HOME/.agent-shared/bin/scan-agent-secrets.sh" --files-only "$WORK/prompt.md" || exit 98   # 検出あり・検査不能とも委譲しない
 mkdir "$WORK/run.claim" || exit 96
 SCHEMA=$(jq -c . "$HOME/.codex/skills/agent-delegation/schema.json") || {

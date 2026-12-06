@@ -31,7 +31,7 @@ description: 自作 skill の本文・構成・呼び出し方を見直し、条
 
 元の要件と草稿を双方向に照合し、移した要件は行き先を、消した要件は理由を記録します。言い換えだけで読む時機・判断・操作が同じなら、この照合で確認できます。構成・判断を変えた場合は [empirical-prompt-tuning](../empirical-prompt-tuning/SKILL.md) で通常の依頼を新旧に渡し、必要な時点で本文を取得できたかと、その後の結果を分けて確かめます。旧名から入る経路や参照先も試します。
 
-両 CLI にある skill は `bash tests/skills-sync.sh` で照合します。外部範囲を移動する承認がある場合は出典も移し、追加・移動したファイルを stage して `bash tests/skill-sources.sh` を通します。
+両 CLI にある skill は `bash tests/skills-sync.sh` で照合します (commit 時は pre-commit も照合します)。外部範囲を移動する承認がある場合は出典も移し、追加・移動したファイルを stage して `bash tests/skill-sources.sh` を通します。
 
 ### 性能劣化を許さない
 

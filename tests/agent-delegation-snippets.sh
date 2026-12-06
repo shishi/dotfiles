@@ -30,6 +30,11 @@ printf '#!/bin/sh\n[ "$1" = --files-only ] && [ "$2" = "$TEST_WORK/prompt.md" ] 
 for agent in claude codex; do
   cp "$root/claude/skills/agent-delegation/schema.json" "$home/.$agent/skills/agent-delegation/schema.json"
 done
+# 必要なコマンドが無ければ起動しない (jq だけを PATH から外した入れ物で確かめる)
+mkdir -p "$tmp/nojq"
+for tool in bash sh cat mkdir rmdir cp date dirname head tail printf tr sed awk grep env mktemp rm; do
+  found=$(command -v "$tool") && ln -sf "$found" "$tmp/nojq/$tool"
+done
 # 偽の codex: 起動の印を残し、-o の後ろへ STUB_OUT を書き、STUB_RC で終わる。
 cat > "$tmp/bin/codex" <<'STUB'
 #!/bin/sh
@@ -87,6 +92,11 @@ check "to-codex: 未完了なのに blockers が空なら 97" 97 "$(STUB_OUT='{"
 check "to-codex: 理由が空白だけなら 97" 97 "$(STUB_OUT='{"status":"blocked","summary":"ok","blockers":["   "]}' run to-codex.sh codex-delegate-yza567)"
 check "to-codex: 未完了で理由があれば結果を返す" 0 "$(STUB_OUT='{"status":"blocked","summary":"ok","blockers":["need access"]}' run to-codex.sh codex-delegate-vwx234)"
 
+work=$tmp/nojq-case/codex-delegate-bcd890; mkdir -p "$work"; printf 'task\n' > "$work/prompt.md"
+TEST_WORK=$work HOME=$home PATH=$tmp/bin:$tmp/nojq bash "$tmp/to-codex.sh" > /dev/null 2>&1
+check "to-codex: jq が無ければ起動しない" 1 "$?"
+check "to-codex: jq が無いときは codex を起動しない" absent "$(test -e "$work/started" && echo started || echo absent)"
+
 export STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"done","summary":"ok","blockers":[]}}'
 check "to-claude: 構造化された結果を返して 0 で終わる" 0 "$(run to-claude.sh claude-delegate-abc123)"
 check "to-claude: 結果の status を出力する" done "$(jq -r .status "$tmp/stdout" 2>/dev/null)"
@@ -95,6 +105,10 @@ check "to-claude: 同じ作業ディレクトリでは二重に起動しない" 
 check "to-claude: 入力に秘密情報があれば 98 で終わる" 98 "$(STUB_LEAK=1 run to-claude.sh claude-delegate-def456)"
 check "to-claude: 秘密情報で止めたときは claude を起動しない" absent "$(started)"
 check "to-claude: エラーの結果は 97 で終わる" 97 "$(STUB_OUT='{"is_error":true,"subtype":"error_max_turns"}' run to-claude.sh claude-delegate-ghi789)"
+work=$tmp/nojq-case/claude-delegate-vwx234; mkdir -p "$work"; printf 'task\n' > "$work/prompt.md"
+TEST_WORK=$work HOME=$home PATH=$tmp/bin:$tmp/nojq bash "$tmp/to-claude.sh" > /dev/null 2>&1
+check "to-claude: jq が無ければ起動しない" 1 "$?"
+check "to-claude: jq が無いときは claude を起動しない" absent "$(test -e "$work/started" && echo started || echo absent)"
 check "to-claude: claude の失敗の終了コードを返す" 2 "$(STUB_RC=2 run to-claude.sh claude-delegate-jkl012)"
 check "to-claude: done なのに blockers があれば 97" 97 "$(STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"done","summary":"ok","blockers":["x"]}}' run to-claude.sh claude-delegate-mno345)"
 check "to-claude: 理由が空白だけなら 97" 97 "$(STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"partial","summary":"ok","blockers":[""]}}' run to-claude.sh claude-delegate-stu901)"

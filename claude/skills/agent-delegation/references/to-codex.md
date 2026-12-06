@@ -36,6 +36,7 @@ Do not commit, stash, or create branches. Leave all changes in the working tree.
 WORK=/tmp/xxxxxxxx   # 1 回目が返したパス
 case "${WORK##*/}" in (codex-delegate-??????) ;; (*) exit 96 ;; esac  # 1 回目が作った形でなければ触らない
 [ -s "$WORK/prompt.md" ] || exit 96   # パスの貼り間違い、または Write がまだ
+command -v codex >/dev/null && command -v jq >/dev/null || { echo 'codex と jq が必要' >&2; exit 1; }
 bash "$HOME/.agent-shared/bin/scan-agent-secrets.sh" --files-only "$WORK/prompt.md" || exit 98   # 検出あり・検査不能とも委譲しない
 # 起動済みの目印を作る前に解決する。失敗後に再実行しても「起動済み」(96) と誤らないため
 DELEGATE_MODEL=$("$HOME/.agent-shared/bin/codex-model" sol) || exit 1  # 仕事内容に応じて選んだ系統
