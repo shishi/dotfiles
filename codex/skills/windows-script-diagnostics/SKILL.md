@@ -17,5 +17,3 @@ OS・実シェル・PowerShell の版・native Windows/WSL・親プロセス・�
 原因が分かった境界に限って修正します。パス変換停止や CR 除去を全子プロセスへ広げず、環境変数の伝播先を確かめます。
 
 元の起動元と実アプリで同じ操作を繰り返し、保存先と最終状態を確かめます。仮想ビューの外への反映は、その外側から読みます。再現条件・原因を区別した観測・修正後の結果・未確認部分を示します。
-
-CLI 不足は `missing-tools`、winget/Scoop は `windows-package-maintenance`、GPU の採取は `windows-gpu-diagnostics` を使います。

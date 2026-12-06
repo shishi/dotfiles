@@ -6,7 +6,6 @@
 //   inputs.json: 文字起こしの文の配列 (python ow-history.py --raw-only の出力)
 //   pairs.tsv:   「聞き間違い<TAB>正しい表記」を 1 行に 1 組。省略すると、今の整形の指示の表 (「- 誤 → 正」の行) を使う
 //   --save:      結果を JSON で保存する。登録の前と後の結果を並べて比べるのに使う
-// OpenWhispr を --remote-debugging-port=9333 付きで起動し、設定画面を開いておく。
 import fs from "node:fs";
 
 const { openPanel } = await import(new URL("./ow-eval.mjs", import.meta.url));

@@ -1,13 +1,6 @@
-// OpenWhispr の設定画面 (panel=true のページ) で JavaScript を評価し、結果を標準出力へ書く。
-// 使い方: node ow-eval.mjs <file.js>
-//   file.js は async 関数の本体として評価する。値は return で返し、await をそのまま書ける。
-//   次の 2 つを使える:
-//     await ow.store()     設定画面のストア。getState() で設定値と setter を得る
-//     await ow.reasoning() 整形処理 (processText・getSystemPrompt を持つ)
-// OpenWhispr を --remote-debugging-port=9333 付きで起動しておく。ポートは環境変数 OW_CDP_PORT で変えられる。
+// OpenWhispr の接続口のポートは既定で 9333。別のポートで起動したときは環境変数 OW_CDP_PORT で指定する。
 import fs from "node:fs";
 
-// 設定画面が先読みしているモジュールから、ハッシュ付きの名前のバンドルを探して読み込む
 export const OW_PRELUDE = `const ow={
   async mod(name){const url=[...document.querySelectorAll("link[rel=modulepreload]")].map(l=>l.href).find(n=>new RegExp("/"+name+"-[^/]+\\\\.js$").test(n));if(!url)throw new Error(name+" のバンドルが見つかりません");return import(url)},
   async store(){const m=await this.mod("settingsStore");const s=Object.values(m).find(v=>{try{return v&&typeof v.getState==="function"&&typeof v.getState().setCustomPrompt==="function"}catch(e){return false}});if(!s)throw new Error("設定のストアが見つかりません");return s},

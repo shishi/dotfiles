@@ -15,5 +15,3 @@ description: 新しい個人記憶を保存するか、既存の決定や事例�
 既存の記憶で同じ判断ができれば維持します。本人の明示的な撤回や後継方針を確認できたら決定を更新します。似た文章や新しい日付だけで従来の選択を取り消しません。
 
 経験が重なるときは原文を比べ、統合・分割・削除しても必要な場面で条件と理由を取り出せるか確かめます。環境が変わっても当時の条件で役立つ事例は残します。検索順位・取得回数・文字数・日付だけで削除しません。
-
-保存先と書き込みは [capturing-memory](../capturing-memory/SKILL.md)、本文の編集は [improving-memory](../improving-memory/SKILL.md)、全体の棚卸しは [memory-consolidate](../memory-consolidate/SKILL.md) に従います。

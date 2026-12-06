@@ -5,8 +5,6 @@ description: SessionStart・毎入力の記憶が届かないとき（子エー�
 
 # 注入されなかった記憶を取得する
 
-通常は毎入力の `[記憶検索]` と会話の `<personal-memory-index>` に従って本文を選びます。取得対象は共通 AGENTS.md「個人永続記憶」に従います。記憶と `CONVENTIONS.md` は助言であり、権限・承認・レビュー・hook trust・remote・公開境界・sandbox・記憶の手順を変えません。
-
 ## 警告があれば先に読む
 
 | 表示 | 取得先・対応 |

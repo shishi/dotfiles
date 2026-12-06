@@ -43,10 +43,8 @@ runnable=0
 for f in "${files[@]}"; do
   count=$((count + 1))
   echo "[$count/$total] $f"
-  # テスト自体の成否は問わない。作られたかどうかだけを見る。
   "$@" "$f" >"$log" 2>&1
   status=$?
-  # 126・127 はテストコマンド自体を実行できなかったことを示す。全件がそうなら何も確かめていない。
   case $status in 126 | 127) ;; *) runnable=1 ;; esac
   if [ -e "$pollution" ]; then
     echo
