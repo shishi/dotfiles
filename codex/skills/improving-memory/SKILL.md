@@ -5,7 +5,7 @@ description: 個人記憶に新しい知識を加えるとき、本文の誤り�
 
 # 決定と事例を編集する
 
-[capturing-memory の書き込み](../capturing-memory/SKILL.md#書き込み)で選んだ一時 clone と基準版を使います。編集対象、本人の発言、観測結果、関連する記憶を読みます。保存の要否は [assessing-memory](../assessing-memory/SKILL.md)、全体の棚卸しと利用実績の測定は [memory-consolidate](../memory-consolidate/SKILL.md) に従います。
+[capturing-memory の書き込み](../capturing-memory/SKILL.md#書き込み)で選んだ一時 clone と基準版を使います。編集対象・本人の発言・観測結果・関連する記憶を読みます。保存の要否は [assessing-memory](../assessing-memory/SKILL.md)、全体の棚卸しと利用実績の測定は [memory-consolidate](../memory-consolidate/SKILL.md) に従います。
 
 ## 決定を更新する
 

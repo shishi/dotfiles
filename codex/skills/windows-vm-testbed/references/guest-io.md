@@ -32,7 +32,7 @@ Run に渡した内容を Enter 前に画面で確認します。UAC の既定�
 隔離した使い捨て guest の無人昇格が明示的に承認された場合も、その範囲を host や他 VM の
 UAC policy へ広げず、検証条件と元の設定を保持します。
 
-認証には実行版が対応する password-file 等を使い、credential を command line、
-スクリーンショット、回収ログへ露出させません。
+認証には実行版が対応する password-file 等を使い、credential を command line・
+スクリーンショット・回収ログへ露出させません。
 操作の構文は [guestcontrol と controlvm の公式参照](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/vboxmanage.html)
 で確認します。

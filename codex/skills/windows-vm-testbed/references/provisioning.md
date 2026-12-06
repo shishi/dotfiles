@@ -26,8 +26,8 @@ Secure Boot 条件に対応する VM を選びます。過去の ISO の image i
 
 ## 無人導入
 
-`unattended detect` で対象 ISO を確認し、locale、timezone、account、edition、Guest Additions
-の要否を最初に決めます。認証値は必要最小限の保護された入力で渡し、command line や
+`unattended detect` で対象 ISO を確認し、locale・timezone・account・edition の値と
+Guest Additions の要否を最初に決めます。認証値は必要最小限の保護された入力で渡し、command line や
 生成 answer file を含むログへ残さないよう確認します。
 
 Guest Additions が補助媒体に同梱される構成では、専用 ISO が別接続されないだけで

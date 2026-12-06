@@ -6,7 +6,7 @@ Claude Code と Codex は [共通指示](../codex/AGENTS.md) と作業別の ski
 bash setup.sh
 ```
 
-リンク先が異なる既存のエージェント用ディレクトリは `.back` に退避します。マウントされた `~/.claude` は保持します。fish、nvim、helix、Emacs、wezterm、ghostty をリンクする場合、既存の実設定ディレクトリは削除します。ghostty のリンクは macOS と Linux が対象です。
+リンク先が異なる既存のエージェント用ディレクトリは `.back` に退避します。マウントされた `~/.claude` は保持します。fish・nvim・helix・Emacs・wezterm・ghostty をリンクする場合、既存の実設定ディレクトリは削除します。ghostty のリンクは macOS と Linux が対象です。
 
 ## 構成
 
@@ -33,11 +33,11 @@ Claude Code は auto mode の組み込みルール、Codex は Auto-review の�
 
 独自ルールは `action-policy.json` の `rules` に定義します。片方の CLI にだけ渡す規則は `targets` で指定します。依頼のない push を止める独自ルールは、`disabled` を付けて戻し方と一緒に残しています。
 
-独自ルールは、エージェント自身が作業を続けられなくなる操作を止めます。ほかのセッションの未コミット変更を捨てる操作と、dotfiles が配備する skill フォルダへ `managed-skills.sh` を通さずに skill を入れる操作も止めます。記憶リポジトリや利用者自身のリポジトリへの通常の push、Claude Code と Codex への委譲・レビュー、同じ会話で承認済みの操作の繰り返しは許可します。削除、履歴の書き換え、公開先への公開には承認を持ち越しません。通常の push を許可する宛先に組織や他人のリポジトリは含まれず、force push や push する内容は引き続き審査します。
+独自ルールは、エージェント自身が作業を続けられなくなる操作を止めます。ほかのセッションの未コミット変更を捨てる操作と、dotfiles が配備する skill フォルダーへ `managed-skills.sh` を通さずに skill を入れる操作も止めます。記憶リポジトリや利用者自身のリポジトリへの通常の push、Claude Code と Codex への委譲・レビュー、同じ会話で承認済みの操作の繰り返しは許可します。削除、履歴の書き換え、公開先への公開には承認を持ち越しません。通常の push を許可する宛先に組織や他人のリポジトリは含まれず、force push や push する内容は引き続き審査します。
 
 Claude Code の `allow` は、組み込みルールを `$defaults` で取り込みます。組み込みの `allow` は `soft_deny` に足した規則より優先されるため、組み込みの `allow` を外す場合は `drop_default_allow` にそのラベルを書きます。その場合は組み込みの一覧から該当するルールを除いた全文を生成します。`classifyAllShell` で、シェルコマンドが `permissions.allow` に一致したときも auto mode の分類器を通します。
 
-`PermissionRequest` フックは、auto mode でも組み込みの検査が確認画面を出すときに動きます。判定役の `claude -p` は、分類器の実効ルール、利用者の発言、過去のツール呼び出し、確認待ちの操作から許可か拒否を返します。判定に失敗した場合は操作を拒否します。利用者への質問と計画の承認は通常どおり表示します。
+`PermissionRequest` フックは、auto mode でも組み込みの検査が確認画面を出すときに動きます。判定役の `claude -p` は、分類器の実効ルール・利用者の発言・過去のツール呼び出し・確認待ちの操作から許可か拒否を返します。判定に失敗した場合は操作を拒否します。利用者への質問と計画の承認は通常どおり表示します。
 
 同梱ポリシーのライセンスは [Apache License 2.0](../agent-shared/policy/codex-policy.LICENSE) です。
 
@@ -72,11 +72,17 @@ python3 agent-shared/bin/skill-sources.py
 自作 skill を追加するだけなら登録作業はありません。初めて扱う skill は配備先の実ファイル、Git の履歴・初版、必要なら前身を調べます。表に記載がないだけで自作と判断せず、自作と確認できた箇所を編集します。由来が確定しない箇所は読み取りに留めます。
 
 - [自動取得の manifest](../agent-shared/managed-skills.tsv) にある skill は [managed-skills](../codex/skills/managed-skills/SKILL.md) で更新します。`fork` すると、選んだ CLI の `skills/<名前>.skill-source` に配布元と取り込み範囲が自動で残ります。
-- 個別に外部の本文・補助ファイル・節を取り込む場合は、その出典が分かる時点で、同じ配備先の `<名前>.skill-source` に一度記録します。ファイルは skill ディレクトリの隣に置きます。1行に「skill 内の相対パス（全体は `./`）・取り込んだ範囲・出典 URL」をタブ区切りで書きます。片側にだけ配備するものはその側だけに置きます。skill 名や対象ファイルを移すときは出典も移し、範囲を外すときは対応する宣言を消します。
+- 個別に外部の本文・補助ファイル・節を取り込む場合は、その出典が分かる時点で、同じ配備先の `<名前>.skill-source` に一度記録します。ファイルは skill ディレクトリの隣に置きます。1 行に「skill 内の相対パス（全体は `./`）・取り込んだ範囲・出典 URL」をタブ区切りで書きます。片側にだけ配備するものはその側だけに置きます。skill 名や対象ファイルを移すときは出典も移し、範囲を外すときは対応する宣言を消します。
 - 整理中は、記録された外部の部分を比較に使います。翻案版の更新を頼まれた場合は、上流の差分を確認して Git 管理中のローカル版に必要な変更を取り込みます。配布物の写しは更新時に差し替えます。
 - Herdr の生成元は各 CLI の手引きで、この repo が加える説明は [overlay](../agent-shared/skill-overlays) にあります。Hunk のように CLI から手引きを読む入口では、入口と CLI が返す本文の由来を分けます。
 
-出典表は直接編集しません。セットアップと fork の完了時、出典の変更や skill ファイルの増減・移動を含む commit の直前、checkout・merge の後に、ローカルの表が更新されます。同じ内容なら書き直しません。checkout・merge ではセットアップ時に Git の管理領域に配置した生成器を使います。保存先は `git rev-parse --git-path skill-sources.tsv` で確認できます。表は Git のステージに追加されません。冒頭のコマンドでは commit 前の手元の変更もすぐに確認できます。設定から複数の hook を登録できない旧版の Git で既存の post-checkout または post-merge がある場合、インストーラーはその hook を保持し、追加できなかったイベント名を表示します。
+出典表は直接編集しません。ローカルの表は次の時点で更新されます。同じ内容なら書き直しません。
+
+- セットアップと fork の完了時
+- 出典の変更や skill ファイルの増減・移動を含む commit の直前
+- checkout・merge の後
+
+checkout・merge ではセットアップ時に Git の管理領域に配置した生成器を使います。保存先は `git rev-parse --git-path skill-sources.tsv` で確認できます。表は Git のステージに追加されません。冒頭のコマンドでは commit 前の手元の変更もすぐに確認できます。設定から複数の hook を登録できない旧版の Git で既存の post-checkout または post-merge がある場合、インストーラーはその hook を保持し、追加できなかったイベント名を表示します。
 
 配布元の著作権表示と過去の出典は `claude/skills/*.LICENSE` と[追加の出典・ライセンス表示](../agent-shared/skill-sources.NOTICE)にあります。plugin と Codex の system skill の修復は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) に従います。
 
@@ -94,7 +100,7 @@ herdr-core と herdr-app の skill は、各 CLI が `--skill` で出力する�
 bash ~/.agent-shared/bin/herdr-skills.sh sync
 ```
 
-CLI が入っていない端末では何もしません。手引きを取得できなかったときは、既存の skill を残して失敗を報告します。生成した skill は Git に含まれないため、clone した直後の端末や、この仕組みを取り込んだ直後の端末では、`setup.sh` か上のコマンドを実行するまで herdr-core と herdr-app の skill がありません。
+CLI が入っていない端末では何もしません。手引きを取得できなかったときは、既存の skill を残して失敗を報告します。生成した skill は Git に含まれません。そのため、clone した直後の端末やこの仕組みを取り込んだ直後の端末では、`setup.sh` か上のコマンドを実行するまで herdr-core と herdr-app の skill がありません。
 
 旧 Herdr (`herdr` CLI のターミナル) の中でエージェントを動かすと、`herdr integration install` が入れる hook がセッションの状態を Herdr へ送り、`herdr` skill が操作の手順を示します。hook は旧 Herdr のペインを示す `HERDR_SOCKET_PATH` と `HERDR_PANE_ID` が無ければ何もせず正常終了するので、herdr の入っていない端末でも登録はそのままで動きます。Herdr Core の端末は Codex のクリップボード転送のために `HERDR_ENV=1` を立てるため、`herdr` skill の確認はそこでも通ってしまいます。Herdr Core の端末では `herdr-skill-nudge.sh` が、`herdr` skill を使わないよう案内します。
 
@@ -118,7 +124,7 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 プロジェクトは Git の `origin` から識別します。SSH と HTTPS で同じ接続先を指定した clone は同じ記憶を読みます。GitHub では所有者名とリポジトリ名の大文字・小文字が違う表記も同じ記憶を読みます。
 
-`origin` から識別できないリポジトリでは、各端末で `git config --local agentMemory.projectId <ID>` に同じ値を設定します。英数字、ピリオド、ハイフン、アンダースコアからなる単独の ID で、接続先を持たないリポジトリを識別できます。既存の接続先と同じ記憶を選ぶには、記憶の `repository` と同じ `ホスト名/所有者/リポジトリ名` を指定します。この値は記憶の選択にだけ使います。
+`origin` から識別できないリポジトリでは、各端末で `git config --local agentMemory.projectId <ID>` に同じ値を設定します。英数字・ピリオド・ハイフン・アンダースコアからなる単独の ID で、接続先を持たないリポジトリを識別できます。既存の接続先と同じ記憶を選ぶには、記憶の `repository` と同じ `ホスト名/所有者/リポジトリ名` を指定します。この値は記憶の選択にだけ使います。
 
 旧形式のプロジェクト記憶を移行するときは、既存のファイルの frontmatter に、認証情報を除いた `repository: ホスト名/所有者/リポジトリ名` を設定します。単独の ID を使う場合は `repository: local:<ID>`、特定の作業ディレクトリに限る場合は `repository: directory:<絶対パス>` を設定します。移行が揃った版に `projects/.repository-routing-v1` を置くと、接続先や適用範囲を確認できない旧形式のファイルを自動選択の対象から外します。
 
@@ -130,7 +136,7 @@ pstack は上流のプラグインとして両 CLI に入れます。共通指�
 - Codex は `pstack@pstack-codex` を使います。上流に Codex 用のツリーは無いため、[取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットの `agent-shared/pstack` から、上流の生成スクリプトと同じ規則で `agent-shared/pstack-codex/marketplace` を生成します。本文は変えず、Cursor の名前を使う SKILL.md に [Codex 用の読み替え表](../agent-shared/pstack-codex/codex.md) を読む一行を足します。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`poteto-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
 - `deslop` は上流の `cursor-team-kit` にあり、managed skill として両 CLI に入れます。
 
-上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換え、`node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
+上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換えます。次に `node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
 
 pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
@@ -138,18 +144,24 @@ pstack の手順には上流の本文を使います。独自の独立レビュ�
 
 ## コンテキストの圧縮
 
-圧縮の要約に残す内容は、Claude Code では `claude/CLAUDE.md` の「Compact Instructions」で指定します (採用・却下した案と理由、現在の段階、承認範囲、任せた作業の状態)。Codex は OpenAI のサーバー側で圧縮するため、`compact_prompt` は使われず、要約の中身を指定できません。
+圧縮の要約に残す内容は、Claude Code では `claude/CLAUDE.md` の「Compact Instructions」で指定します (採用・却下した案と理由・現在の段階・承認範囲・任せた作業の状態)。Codex は OpenAI のサーバー側で圧縮するため、`compact_prompt` は使われず、要約の中身を指定できません。
 
-圧縮の直後には、両エージェントで `agent-shared/hooks/compaction-recovery.sh` が SessionStart hook (matcher `compact`) として動きます。要約を次の行動の指示として扱わないこと、計画とルールを正とすること、圧縮だけを理由に承認を求め直さないことを、追加のコンテキストとして渡します。引数 `claude` / `codex` で、現在の作業を確かめる手段 (TaskList / 計画) を切り替えます。
+圧縮の直後には、両エージェントで `agent-shared/hooks/compaction-recovery.sh` が SessionStart hook (matcher `compact`) として動きます。追加のコンテキストとして、次の 3 点を渡します。
+
+- 要約を次の行動の指示として扱わないこと
+- 計画とルールを正とすること
+- 圧縮だけを理由に承認を求め直さないこと
+
+引数 `claude` / `codex` で、現在の作業を確かめる手段 (TaskList / 計画) を切り替えます。
 
 ## バックグラウンド処理の確認
 
-監視 hook は、エージェントがバックグラウンドのタスク (シェルのコマンド・子エージェント) を起動したまま、結果を待つだけになる状態を防ぎます。確認はターンの終了から 10 分後、その 20 分後、その 40 分後、以後 40 分ごとに行います。間隔を 60 分以下に保つのは、Codex で待機から戻ったエージェントが 1 時間のプロンプトキャッシュを使えるようにするためです。Claude Code では進んでいる間はエージェントを起こさないため、2 回目以降の確認で起こした場合はキャッシュが切れていることがあります。
+監視 hook は、エージェントがバックグラウンドのタスク (シェルのコマンド・子エージェント) を起動したまま、結果を待つだけになる状態を防ぎます。確認は、ターンの終了から 10 分後・その 20 分後・その 40 分後と、以後 40 分ごとに行います。間隔を 60 分以下に保つのは、Codex で待機から戻ったエージェントが 1 時間のプロンプトキャッシュを使えるようにするためです。Claude Code では進んでいる間はエージェントを起こさないため、2 回目以降の確認で起こした場合はキャッシュが切れていることがあります。
 
-Claude Code では `task-monitor-claude.sh` が Stop hook (`asyncRewake`) として待機します。確認のたびに、タスクの出力の末尾 (子エージェントは会話記録の直近の操作と本文) を判定役の Haiku へ渡します。判定役は前回の確認時と比べて、進んでいるか、止まっているか、判断できないかを返します。進んでいる間はエージェントを起こさないため、エージェントのトークンを使いません。止まっている・判断できない場合は、判定理由と出力の末尾を添えてエージェントを起こし、タスクを止めて原因を調べ、直すか別の方法でやり直すよう指示します。判定役の呼出しに失敗した場合も、止まったタスクを見逃さないよう、判断できないものとして起こします。タスクが終われば Claude Code 自身がエージェントを起こし、次のターン終了で数え直します。出力をすべてファイルへ向けたコマンドは判定役から進み具合が見えず、確認のたびに起こすことになるため、進み具合を標準出力にも出してください。
+Claude Code では `task-monitor-claude.sh` が Stop hook (`asyncRewake`) として待機します。確認のたびに、タスクの出力の末尾 (子エージェントは会話記録の直近の操作と本文) を判定役の Haiku へ渡します。判定役は前回の確認時と比べて、進んでいる・止まっている・判断できないのいずれかを返します。進んでいる間はエージェントを起こさないため、エージェントのトークンを使いません。止まっている・判断できない場合は、判定理由と出力の末尾を添えてエージェントを起こします。そして、タスクを止めて原因を調べ、直すか別の方法でやり直すようエージェントに指示します。判定役の呼出しに失敗した場合も、止まったタスクを見逃さないよう、判断できないものとして起こします。タスクが終われば Claude Code 自身がエージェントを起こし、次のターン終了で数え直します。出力をすべてファイルへ向けたコマンドは判定役から進み具合が見えず、確認のたびに起こすことになるため、進み具合を標準出力にも出してください。
 
 前面で動くコマンドの間は、エージェントもこの監視も動けません。Claude Code は上限を過ぎた前面のコマンドをバックグラウンドへ移すため、移った後はこの監視の対象になります。前面で監視されずに待つ時間を短く保つため、`claude/settings.json` で上限の最大値 (`BASH_MAX_TIMEOUT_MS`) を既定の上限と同じ 5 分にしています。
 
-Codex は待機中のエージェントを起こせないため、`task-monitor-codex.sh` が実行中の子エージェントとバックグラウンドのコマンドを記録し、残っている間はターンの終了を止めます。Linux と macOS では、hook がターン終了時にコマンドの呼び出し ID を実行中のプロセスと照合します。起動を拒否されたコマンドや終了済みのコマンドは待機対象から外します。OS がプロセスの環境変数を隠す場合や、ほかの OS でプロセスを照合できない場合、hook は Codex の終了記録を確認します。状態が分からない呼び出しが残れば、hook はエージェントに元のツールの返答を一度だけ確認させます。エージェントは返答にある実行中のセッション ID で結果を回収します。止めるときは、`wait_agent` または空の `write_stdin` で予定の時間だけ待ってから最新の内容を確かめるよう指示します。`wait_agent` の待ち時間は hook が予定の値へ書き換え、戻るたびに子の rollout の直近の操作と本文を渡します。進んでいるかはエージェント自身が判断します。停滞と意図した待機の見分け方は、Claude Code の判定役に渡す基準と共通です。待ち時間は、利用者の入力、子の起動・再依頼、新しいバックグラウンドのコマンドで 10 分から数え直します。エージェントがツールを一度も呼ばないままターンを終えることが 3 回続いたら、止めるのをやめ、残っているタスクを報告させます。空の `write_stdin` で 40 分待てるよう、`codex/config.toml` の `background_terminal_max_timeout` を 40 分にしています。Codex の Stop hook は `task-monitor-codex.sh stop` を直接呼び出します。Codex の `/hooks` でこの登録を信頼すると、未回収の処理がある間だけターンの終了を止めます。既存の起動時 hook の信頼設定を引き継ぐため、取り除いた起動時の登録位置には空のグループを置いています。
+Codex は待機中のエージェントを起こせないため、`task-monitor-codex.sh` が実行中の子エージェントとバックグラウンドのコマンドを記録し、残っている間はターンの終了を止めます。Linux と macOS では、hook がターン終了時にコマンドの呼び出し ID を実行中のプロセスと照合します。起動を拒否されたコマンドや終了済みのコマンドは待機対象から外します。OS がプロセスの環境変数を隠す場合や、ほかの OS でプロセスを照合できない場合、hook は Codex の終了記録を確認します。状態が分からない呼び出しが残れば、hook はエージェントに元のツールの返答を一度だけ確認させます。エージェントは返答にある実行中のセッション ID で結果を回収します。止めるときは、`wait_agent` または空の `write_stdin` で予定の時間だけ待ってから最新の内容を確かめるよう指示します。`wait_agent` の待ち時間は hook が予定の値へ書き換え、戻るたびに子の rollout の直近の操作と本文を渡します。進んでいるかはエージェント自身が判断します。停滞と意図した待機の見分け方は、Claude Code の判定役に渡す基準と共通です。待ち時間は、利用者の入力・子の起動や再依頼・新しいバックグラウンドのコマンドで 10 分から数え直します。エージェントがツールを一度も呼ばないままターンを終えることが 3 回続いたら、止めるのをやめ、残っているタスクを報告させます。空の `write_stdin` で 40 分待てるよう、`codex/config.toml` の `background_terminal_max_timeout` を 40 分にしています。Codex の Stop hook は `task-monitor-codex.sh stop` を直接呼び出します。Codex の `/hooks` でこの登録を信頼すると、未回収の処理がある間だけターンの終了を止めます。既存の起動時 hook の信頼設定を引き継ぐため、取り除いた起動時の登録位置には空のグループを置いています。
 
 Codex の hook を変更した場合は `/hooks` で信頼し直してください。

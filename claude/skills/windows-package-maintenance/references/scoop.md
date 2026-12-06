@@ -5,7 +5,7 @@
 `scoop install` は、前回の更新から 3 時間以上たっている場合 (前回の記録が無い場合を含む)、
 導入の前に Scoop 本体と全 bucket を `git pull` で更新します。git に
 `url.<base>.insteadOf` の設定があれば、この通信は SSH などの別経路と認証を使います。
-導入する manifest が手元の bucket にあり、その版で足りる場合は、`scoop install -u`
+導入する manifest が手元の bucket にあってその版で足りる場合は、`scoop install -u`
 (`--no-update-scoop`) で導入し、依頼にない更新と通信を起こしません。
 
 manifest の有無と版は、通信しない command で確かめます。
@@ -29,7 +29,7 @@ manifest は得られません。既存 bucket が古く新しい版が要る場
 ## 一括更新の対象を確定する
 
 per-user の Scoop 本体/bucket と global app root を分け、対象環境の help と実装で確認します。
-既存の更新 wrapper があるなら、その入口、除外、失敗時の継続方法を読みます。
+既存の更新 wrapper があるなら、その入口・除外・失敗時の継続方法を読みます。
 `update *` に未確認の除外 option を足さず、除外が必要なら対象名を列挙します。
 [更新処理の一次資料](https://github.com/ScoopInstaller/Scoop/blob/master/libexec/scoop-update.ps1)
 
@@ -48,7 +48,7 @@ hash 等で途中終了すると、後続が実行されず終了値が成功に
 
 ## 更新後
 
-各アプリの結果は、導入後と同じく `scoop list <app>`、`current` の実リンク先、実行ファイルの版で照合します。
+各アプリの結果は、導入後と同じく `scoop list <app>`・`current` の実リンク先・実行ファイルの版で照合します。
 既存の wrapper で更新した場合は、その wrapper の成否の判定 (実行前後の `scoop status` の比較など) に従います。
 更新が残っていないかは、本体と bucket を同期した後の手元の manifest で判定します。`scoop status` は
 アプリの版を手元の manifest と比べるので、bucket が古いとリモートにだけある新版が一覧に出ません。
@@ -58,7 +58,7 @@ hash 等で途中終了すると、後続が実行されず終了値が成功に
 リモートより遅れていないことを確かめ、`scoop status -l` で一覧を取ります。`git fetch` が失敗した bucket は
 追跡先が古いままで遅れが表示されないので、遅れていた bucket と同じく同期をやり直し、
 成功を確かめるまで「残る更新なし」と判定しません。
-更新が残っている理由を、実行中 skip、hash/展開失敗、未実行、scope 間違いに分けます。
+更新が残っている理由を、実行中 skip・hash/展開失敗・未実行・scope 間違いに分けます。
 `current` と実 version path の違いが二重起動やショートカットへ影響する場合は、起動元の
 登録と command line を調べます。OS 全アプリの自動再起動を一律に無効化しません。
 

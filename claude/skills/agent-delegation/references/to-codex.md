@@ -12,7 +12,7 @@
 
 未コミットの内容が上書きされると事後の差分からは復元できません。書込範囲が重なる場合は事前に承認範囲内で commit するか、担当範囲を変えます。`writable_roots=[]` でも `$TMPDIR` と `/tmp` には書き込めます。他の委譲の作業ディレクトリも同じ一時領域にあります。
 
-定型作業は Luna / high、通常の実装・調査は Sol / medium、複雑なら Sol / high、影響の広い難題は Astra / high から選びます。特定モデルの挙動検証では指定を維持します。下の `codex-model` に選んだ系統を渡し、解決した最新モデルと推論量を `codex exec` に明示します。子のモデル設定はこの CLI のモデルを選びません。
+定型作業は Luna / high、通常の実装・調査は Sol / medium から選びます。複雑なら Sol / high、影響の広い難題は Astra / high から選びます。特定モデルの挙動検証では指定を維持します。下の `codex-model` に選んだ系統を渡し、解決した最新モデルと推論量を `codex exec` に明示します。子のモデル設定はこの CLI のモデルを選びません。
 
 ## 入力を作る
 
@@ -93,7 +93,7 @@ Core では同じ子端末を待ちます。Core を使わない場合は起動�
 PreToolUse hook は受託側でも Bash の実行前に働き、拒否理由を返します。`hooks.state` で `enabled` が省略されていても無効と判断できません。検査対象はコマンド文字列であり、heredoc の本文は含みますが `bash script.sh` のファイル内容は含みません。成果は親が差分と受入結果で判断します。
 
 - `invalid peer certificate: UnknownIssuer` は Bash sandbox 内での TLS 接続でも発生します。Core を使わない直接起動では、除外設定が照合できるよう `codex exec` を関数・エイリアス・`sh -c` で包みません。`echo "$TMPDIR"` が `/tmp/claude-*` なら sandbox 内、システムの一時領域なら外です。
-- `Operation not permitted` の場合は経路、実効 sandbox 設定、hook のログを調べます。拒否や sandbox を無断で弱めません。既存の許可経路、Claude 内の子、親による引取りを検討し、必要な場合だけ根拠と最小権限を示して承認を求めます。
+- `Operation not permitted` の場合は経路、実効 sandbox 設定、hook のログを調べます。拒否や sandbox を無断で弱めません。既存の許可経路・Claude 内の子・親による引取りを検討し、必要な場合だけ根拠と最小権限を示して承認を求めます。
 - 認証・利用枠の失敗はログ末尾からモデル単位かサービス全体かを分け、[モデル代替](model-fallback.md)に従います。要件を満たす経路があれば元の CLI の復旧を待たずに完遂します。
 
 実行版の入出力は `codex exec --help` と [OpenAI の非対話実行](https://learn.chatgpt.com/docs/non-interactive-mode)で確認できます。

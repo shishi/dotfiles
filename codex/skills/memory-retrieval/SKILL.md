@@ -17,7 +17,7 @@ description: SessionStart・毎入力の記憶が届かないとき（子エー�
 
 ## 索引・本文を取り直す
 
-`~/.claude/memory` と `~/.codex/memory` は記憶 repo の clone へのリンクです。`bash ~/.agent-shared/bin/resolve-memory-dir.sh` は `AGENT_MEMORY_DIR`、`GHQ_ROOT`、global の `ghq.root` の順で場所を決め、どれも無ければ `~/dev/src` の下を使います。
+`~/.claude/memory` と `~/.codex/memory` は記憶 repo の clone へのリンクです。`bash ~/.agent-shared/bin/resolve-memory-dir.sh` は `AGENT_MEMORY_DIR`・`GHQ_ROOT`・global の `ghq.root` の順で場所を決め、どれも無ければ `~/dev/src` の下を使います。
 
 1. SessionStart は同期を試み、索引・CORE・現在のプロジェクト本文を渡します。未同期の表示があれば最新版とみなしません。SessionStart の注入も警告もなければ `git -C <agent home>/memory show main:MEMORY.md` で索引を読みます。同じ方法で `main:CORE.md` も読みます。
 2. 会話に索引がなく、まだ読んでいなければ上記の `git show` で読みます。依頼の対象・操作・制約で選んだパスを、空白で区切って `bash ~/.agent-shared/hooks/inject-memory.sh <agent home>/memory lookup '<索引の相対パス>'` にまとめて渡します。helper が検査して本文を返します。件数上限で未取得と表示されたパスは次の呼び出しへ渡します。索引を読めなければ同じ helper に検索語を渡し、本文が取得上限を超えれば表示された commit を `git show` で読みます。

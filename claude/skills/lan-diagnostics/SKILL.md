@@ -1,6 +1,6 @@
 ---
 name: lan-diagnostics
-description: LAN の機器が見つからない、DHCP・一時 IP・有線リンク速度を調べる、LAN 内の通信が遅い・Tailscale を通る、NAS/SMB が遅い、subnet route の広告と実経路が一致しない場合に診断します。通常のアプリ公開や ACL 設計だけでは使いません。
+description: LAN の機器が見つからない場合や、DHCP・一時 IP・有線リンク速度を調べる場合に診断します。LAN 内の通信が遅い・Tailscale を通る場合、NAS/SMB が遅い場合、subnet route の広告と実経路が一致しない場合にも診断します。通常のアプリ公開や ACL 設計だけでは使いません。
 ---
 
 # LAN の機器と通信経路を診断する
@@ -9,21 +9,21 @@ description: LAN の機器が見つからない、DHCP・一時 IP・有線リ�
 
 ## 機器を見つける
 
-1. LAN の調査範囲、NIC、IP/prefix、default gateway、DHCP サーバーを特定します。Windows は `ipconfig /all` と `Get-NetAdapter` を使えます。
+1. LAN の調査範囲・NIC・IP/prefix・default gateway・DHCP サーバーを特定します。Windows は `ipconfig /all` と `Get-NetAdapter` を使えます。
 2. 許可範囲で ARP/neighbor table、対象の管理ポート、対応機器の SSDP 応答を照合します。別 subnet の応答は送信元も記録します。ICMP 無応答や探索失敗だけで不在と判断して初期化しません。管理 IP のないブリッジでも L2 転送はできます。
-3. 配線、MAC、DHCP lease、設定済みの管理 subnet から所在を絞ります。MAC の先頭 octet の Local bit が立てばローカル管理のアドレスです。OUI から製造元は分からず、ランダム化したスマートフォンとも限りません (RFC 9542 §2.1.1)。複数 IP と NIC の対応は機器設定や別の観測と照合します。同じ MAC からの応答だけでは他の NIC を除外できません。
+3. 配線・MAC・DHCP lease・設定済みの管理 subnet から所在を絞ります。MAC の先頭 octet の Local bit が立てばローカル管理のアドレスです。OUI から製造元は分からず、ランダム化したスマートフォンとも限りません (RFC 9542 §2.1.1)。複数 IP と NIC の対応は機器設定や別の観測と照合します。同じ MAC からの応答だけでは他の NIC を除外できません。
 
 ### Windows で別 subnet に一時 IP が必要な場合
 
-`New-NetIPAddress` は DHCP が有効な NIC にアドレスを追加すると DHCP を無効にします。lease と gateway を失う場合に備え、対象 NIC と元の DHCP/IP/route を控え、管理接続を失った際の復元経路を決めます。変更後と復元後に DHCP、lease、gateway、必要な宛先への通信を確認します。再有効化は対象 NIC を指定した `Set-NetIPInterface -Dhcp Enabled` を使い、一時アドレスや route の残存も調べます。
+`New-NetIPAddress` は DHCP が有効な NIC にアドレスを追加すると DHCP を無効にします。lease と gateway を失う場合に備え、対象 NIC と元の DHCP/IP/route を控え、管理接続を失った際の復元経路を決めます。変更後と復元後には、DHCP・lease・gateway の状態を確認します。どちらの時点でも、必要な宛先と通信できているかを確認します。再有効化は対象 NIC を指定した `Set-NetIPInterface -Dhcp Enabled` を使い、一時アドレスや route の残存も調べます。
 
 ## 転送が遅いとき
 
-実 NIC の `LinkSpeed` を確認します。想定外に 100 Mbps なら、両端の挿し込み、別ポート、ケーブルを比べ、変更ごとにリンク速度を読み直します。経路外の末端 AP の速度で有線端末間の上限を決めません。実転送は同じ宛先・方向・データ量で比べます。物理リンクに問題がなければ、NAS/SMB を含む通信の実経路を調べます。
+実 NIC の `LinkSpeed` を確認します。想定外に 100 Mbps なら、両端の挿し込み・別ポート・ケーブルを比べ、変更ごとにリンク速度を読み直します。経路外の末端 AP の速度で有線端末間の上限を決めません。実転送は同じ宛先・方向・データ量で比べます。物理リンクに問題がなければ、NAS/SMB を含む通信の実経路を調べます。
 
 ## Tailscale を通る経路
 
-送受信端末、宛先名・IP、LAN prefix、物理リンク速度を控えます。同じ subnet の宛先でも Tailscale を通る場合があります。
+送受信端末・宛先名と IP・LAN prefix・物理リンク速度を控えます。同じ subnet の宛先でも Tailscale を通る場合があります。
 
 1. **配布。** router の広告 (`AdvertiseRoutes`)、管理側の承認、クライアントへの配布と `accept-routes` を照合します。`tailscale status` の health 行は広告の有無だけを示します。`tailscale status --json` で該当 peer の `AllowedIPs` は承認・配布済みの prefix、`PrimaryRoutes` は primary に選んだ prefix を示します。exit node なら `ExitNodeOption` も調べます。
 2. **実際に選ばれた経路。** `DESTINATION` に実際の宛先を指定し、OS の route と送信元を調べます。Windows の `Find-NetRoute -RemoteIPAddress "$DESTINATION"` は prefix 長を優先し、同長なら interface metric と route metric の合計を比べます。Linux は `ip rule show` の優先規則と参照先の routing table を先に確認します。同じ table 内の prefix/metric 比較を別 table 間に当てはめず、`ip route get "$DESTINATION"` の結果と照合します。

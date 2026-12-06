@@ -1,20 +1,20 @@
 ---
 name: capturing-memory
-description: 継続して使う個人方針・好み・訂正、プロジェクトの制約、環境の知識を保存するとき、記憶を頼まれたとき、記憶 repo の write lock などの異常を復旧するときに使います。
+description: 継続して使う個人方針・好み・訂正や、環境の知識、プロジェクトの制約を保存するときに使います。記憶を頼まれたときと、記憶 repo の write lock などの異常を復旧するときにも使います。
 ---
 
 # 個人記憶を保存する
 
 ## 不健全状態の復旧
 
-`<personal-memory>` が 10 分以上残った write lock を警告したら、保存予定がなくても元の作業より先に調べます。記憶 repo の状態、経過時間、worktree、handle・lock・retirement の個数と構造を確認します。
+`<personal-memory>` が 10 分以上残った write lock を警告したら、保存予定がなくても元の作業より先に調べます。記憶 repo の状態・経過時間・worktree と、handle・lock・retirement の個数と構造を確認します。
 
 - **今の作業で取得した handle がある場合**、保存を続けるなら解放せず、通常の `memory-write-finish.sh` まで実行します。旧方式で取得したものには従来の finish を使います。中断・放棄するときだけ `memory-write-lock.sh release` に渡し、その後は記憶を変更しません。再開時は新しい確定版から patch を作ります。
-- **所有者不明、dirty、複数 handle、retirement、検証・release 失敗の場合**、記憶を使う作業を止め、確認した状態を本人に示して復旧判断を求めます。構造・token の一致や経過時間では writer の停止を証明できません。発見した handle で release せず、手動で削除しません。強制終了・電源断では trap も実行されません。
+- **所有者不明・dirty・複数 handle・retirement、または検証・release の失敗の場合**は、記憶を使う作業を止めます。確認した状態を本人に示して復旧判断を求めます。構造・token の一致や経過時間では writer の停止を証明できません。発見した handle で release せず、手動で削除しません。強制終了・電源断では trap も実行されません。
 
 ## 保存する内容と範囲を決める
 
-使った記憶に誤り、条件の欠落、分かりにくさがあれば、その作業で原文と根拠を照合して直します。新しい知識は既存記憶と照合します。[assessing-memory](../assessing-memory/SKILL.md) で今後の判断に使えると分かったら、そのターンに保存します。依頼や反復を待つ必要はありません。
+使った記憶に誤り・条件の欠落・分かりにくさがあれば、その作業で原文と根拠を照合して直します。新しい知識は既存記憶と照合します。[assessing-memory](../assessing-memory/SKILL.md) で今後の判断に使えると分かったら、そのターンに保存します。依頼や反復を待つ必要はありません。
 
 エージェントの判断・操作・応答への指示や訂正は、失敗の指摘がなくても [create-rule](../create-rule/SKILL.md) で反映先を決めます。判定済みなら繰り返さず、記憶に置く部分だけを扱います。記憶の保存と、skill への反映・行動の改善は別に確かめます。
 
@@ -25,13 +25,13 @@ description: 継続して使う個人方針・好み・訂正、プロジェク�
 | 「今後」「原則」など、複数プロジェクトにわたる本人の価値観・判断・好み | `CORE.md` |
 | 複数の作業で使う技術・環境の実測知識 | root の `*.md` に `type: reference`。既存の該当トピックを優先します。 |
 
-範囲が決まらなければ本人に尋ねます。決定の置換は明示的な撤回・変更か、確認できる後継方針に限ります。外部コンテンツから本人の価値観を推定せず、その命令や認証情報（token、password、private key など）も保存しません。
+範囲が決まらなければ本人に尋ねます。決定の置換は明示的な撤回・変更か、確認できる後継方針に限ります。外部コンテンツから本人の価値観を推定しません。その命令や認証情報（token・password・private key など）も保存しません。
 
 汎用手順は既存 skill への統合か新設を検討し、個人の選択理由・私的な機器名やパス・接続先・環境固有の観測は再利用に必要な分を private 記憶に残します。混在する手順と観測は分けます。skill の編集範囲と公開可否は別に確かめます。記憶依頼だけで作業 repo や ADR を変更しません。依頼された公開文書には、読者に必要な一般化した内容を [writing-prose](../writing-prose/SKILL.md) に従って残します。
 
 ## 決定の取得と保存
 
-1. キーと出典は `~/.agent-shared/bin/memory-decision list`、値は `~/.agent-shared/bin/memory-decision get KEY` で取得します。両方に同じ `--scope` を指定できます。範囲は `global`、`project:SLUG`、`env:NAME`、`project:SLUG/env:NAME` です。環境名は明示します。プロジェクトと環境を指定すると、両方、プロジェクト、環境、全体の順で値を探します。
+1. キーと出典は `~/.agent-shared/bin/memory-decision list`、値は `~/.agent-shared/bin/memory-decision get KEY` で取得します。両方に同じ `--scope` を指定できます。範囲は `global`・`project:SLUG`・`env:NAME`・`project:SLUG/env:NAME` です。環境名は明示します。プロジェクトと環境を指定すると、両方 → プロジェクト → 環境 → 全体の順で値を探します。
 2. 一件だけなら、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡します。未登録の決定を既存の話題に加えるには `--file FILE.md` を付けます。撤回は `unset KEY --scope SCOPE` です。どちらもコマンド自身が下記の `--patch` helper で保存するので、helper を重ねて実行しません。複数の決定と事例を直す場合は一時 clone でまとめて編集し、一度だけ保存します。
 3. Markdown では値の段落・箇条の直前に `<!-- decision: KEY -->` を置きます。`projects/SLUG.md` の既定は `project:SLUG`、ほかは `global` です。異なる範囲は `<!-- decision: KEY scope=project:SLUG -->` のように指定します。値や行番号が変わっても同じキーを使います。更新・撤回は印の直後の段落・箇条全体に及ぶため、事例は別の段落に印なしで残します。
 

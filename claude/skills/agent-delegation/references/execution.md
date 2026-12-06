@@ -6,7 +6,7 @@
 
 ### Claude Code を起動する場合
 
-`claude auth status --json` の `loggedIn`、`authMethod`、`apiProvider` を確認します。実行環境と読み込む settings の `env` の両方で、`ANTHROPIC_BASE_URL`、`CLAUDE_CODE_USE_BEDROCK`、`CLAUDE_CODE_USE_VERTEX`、`CLAUDE_CODE_USE_FOUNDRY` の上書きを調べます。
+`claude auth status --json` の `loggedIn`、`authMethod`、`apiProvider` を確認します。実行環境と読み込む settings の `env` の両方で、`ANTHROPIC_BASE_URL`・`CLAUDE_CODE_USE_BEDROCK`・`CLAUDE_CODE_USE_VERTEX`・`CLAUDE_CODE_USE_FOUNDRY` の上書きを調べます。
 
 ### Codex を起動する場合
 

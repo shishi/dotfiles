@@ -11,7 +11,7 @@ Windows の通常のフォント導入には user 向けと全ユーザー向け
 [GDI の導入と削除](https://learn.microsoft.com/en-us/windows/win32/gdi/font-installation-and-deletion)
 
 user-scope が再ログオン後に使えないという実測がある場合は、OS/導入方式/対象を記録し、
-同条件でファイル、ACL、登録、実ロードを確認します。FontCache のファイルや registry の
+同条件でファイル・ACL・登録・実ロードを確認します。FontCache のファイルや registry の
 一致しない観測だけから Windows 全体のロードアルゴリズムを断定しません。
 プロジェクトが global 専用を選んでいる場合は、その個別契約を維持します。
 
@@ -19,9 +19,9 @@ user-scope が再ログオン後に使えないという実測がある場合は
 
 | 層 | 確認するもの |
 |---|---|
-| ファイル | 実パス、bytes/hash、フォント内部の名前/形式、ACL |
+| ファイル | 実パス・bytes/hash・フォント内部の名前/形式・ACL |
 | 登録 | 対象ユーザーまたは machine の Fonts 値と実パス、同名の user/global 登録 |
-| resource | Add/Remove の API と flag、成功数、通知、session |
+| resource | Add/Remove の API と flag・成功数・通知・session |
 | 列挙 | 新規 process の GDI/DirectWrite。private/non-enumerable の指定も確認 |
 | 描画 | 対応 API の実アプリで、対象文字と fallback を区別 |
 | 永続化 | 必要な再ログオン/再起動後の同じ検査 |

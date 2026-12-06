@@ -5,7 +5,7 @@
 - `-ErrorAction SilentlyContinue` の再帰列挙は読めない subtree を隠します。
   不在を判断する前に対象ルートを `-ErrorAction Stop` で開き、列挙エラーも回収します。
 - 非昇格から昇格プロセスの `CommandLine`/`ExecutablePath` が読めないことがあります。
-  空値を終了済みや保護プロセスの証明にせず、PID、生成時刻、取得可能な情報を使います。
+  空値を終了済みや保護プロセスの証明にせず、PID・生成時刻・取得可能な情報を使います。
 - Procmon に現れないことは、IPC や共有メモリを使っていない証拠にはなりません。
   ドライバーや昇格が必要な採取は、既存の承認範囲を確認して行います。
 - binary の文字列調査では Unicode の採取方式も確認します。ASCII 寄りの `strings` の
@@ -20,7 +20,7 @@ HKCU の書込みがアプリ専用領域になる場合があります。アプ
 
 `reg.exe` と .NET を同じ子プロセス境界から実行しても、独立した実ハイブの検査には
 ならない場合があります。UI、承認された外側プロセス、WMI `StdRegProv` 等から照合します。
-WMI の provider (`WmiPrvSE.exe`) はパッケージのコンテナ外で動くため、実ハイブを読めます。
+WMI の provider (`WmiPrvSE.exe`) はパッケージのコンテナー外で動くため、実ハイブを読めます。
 
 ```powershell
 Invoke-CimMethod -Namespace root\default -ClassName StdRegProv -MethodName EnumValues `
@@ -54,10 +54,10 @@ Explorer の shell と folder window が別プロセスの場合は片方の再�
 
 PowerShell は `[string]` 引数へ渡した `$null` を空文字列へ変換します。
 NULL ポインタを渡すには、引数を `IntPtr` で宣言して `[IntPtr]::Zero` を渡すか、
-`[NullString]::Value` を使います。どの値が届いたかは、使い捨てのファイルに対して
-`[string]` 宣言の signature で `$null` と `[NullString]::Value` を、`IntPtr` 宣言の別の signature で
-`[IntPtr]::Zero` を渡し、戻り値と、失敗した呼び出しの `[Runtime.InteropServices.Marshal]::GetLastWin32Error()` を
-比べて切り分けます(`DllImport` に `SetLastError = true` を指定します。成功時の値は前の失敗が残り得るため読みません)。`IntPtr` 宣言の呼び出しが NULL の基準です。
+`[NullString]::Value` を使います。どの値が届いたかは、使い捨てのファイルに対する呼び出しで切り分けます。
+`[string]` 宣言の signature で `$null` と `[NullString]::Value` を渡し、`IntPtr` 宣言の別の signature で
+`[IntPtr]::Zero` を渡します。戻り値と、失敗した呼び出しの `[Runtime.InteropServices.Marshal]::GetLastWin32Error()` を
+比べます(`DllImport` に `SetLastError = true` を指定します。成功時の値は前の失敗が残り得るため読みません)。`IntPtr` 宣言の呼び出しが NULL の基準です。
 たとえば非昇格の `MoveFileEx(<path>, NULL, MOVEFILE_DELAY_UNTIL_REBOOT)` では、空文字列が届くと
 `ERROR_PATH_NOT_FOUND` (3) になり、NULL が届いた呼び出しは HKLM への登録で `ERROR_ACCESS_DENIED` (5) に
 なった観測があります。5 は有効な移動先でも同じ権限不足で返るため、単独では NULL の証拠にしません。

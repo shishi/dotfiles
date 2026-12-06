@@ -22,6 +22,6 @@ description: Scoop manifest の checkver・autoupdate・hash・extract_dir を�
 
 ## release 直後に hash が一致しないとき
 
-manifest の更新時刻と資材の公開完了を、asset ID、size、state、digest、取得結果、CI / Excavator のログで照合します。`created_at` と `updated_at` の近さだけでは差し替えや転送未完了は分かりません。
+manifest の更新時刻と資材の公開完了を、asset ID・size・state・digest・取得結果と、CI / Excavator のログで照合します。`created_at` と `updated_at` の近さだけでは差し替えや転送未完了は分かりません。
 
 version が既に最新だと通常の更新で hash を再計算しない場合があります。資材の完成後に一時コピーで `-ForceUpdate` し、生成した hash と実物を照合します。根拠なく手書きで置き換えません。

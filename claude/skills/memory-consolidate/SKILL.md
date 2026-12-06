@@ -5,7 +5,7 @@ description: 記憶の整理・dream を頼まれたとき、決定や事例の�
 
 # 個人記憶を整理する
 
-記憶 repo の `main` の commit と、その版の `CONVENTIONS.md` を確認します。全体の整理なら `MEMORY.md` のリンクを `CORE.md`、各話題の Markdown、`projects/*.md` の実ファイルと照合し、リンク切れと索引外の本文を調べます。話題を指定されたらその話題と変更の影響先を扱います。単一の新事実の保存は [capturing-memory](../capturing-memory/SKILL.md) に従います。
+記憶 repo の `main` の commit と、その版の `CONVENTIONS.md` を確認します。全体の整理なら `MEMORY.md` のリンクを `CORE.md`・各話題の Markdown・`projects/*.md` の実ファイルと照合し、リンク切れと索引外の本文を調べます。話題を指定されたらその話題と変更の影響先を扱います。単一の新事実の保存は [capturing-memory](../capturing-memory/SKILL.md) に従います。
 
 ## 事例を探す
 

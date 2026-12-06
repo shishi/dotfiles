@@ -6,7 +6,7 @@
 
 ## ファイルと一時パス
 
-- 実 OS、実シェル、cwd、実パス、読み書き可能範囲を特定します。
+- 実 OS・実シェル・cwd・実パス・読み書き可能範囲を特定します。
   ツール名が Bash でも、実行シェルや GNU/BSD の構文を推測しません。
   zsh で動く場合、`"$REV:lib/x"` の `:l` は変数の修飾子として解釈されるため、
   `"${REV}:lib/x"` と波括弧で区切ります。zsh は一致しない glob を展開時にエラーにするため、
@@ -16,7 +16,7 @@
   別呼び出しの `TMPDIR` から組み直しません。外側と内側で環境が違う場合もあります。
 - ディレクトリの移動に失敗したら、後続の変更操作を実行しません。
   shell では `cd "$TASK_REPO" || exit 1`、またはツールの cwd 指定を使います。
-- 不自然な untracked、存在するはずのない設定ファイル、読み取り専用の device が出る場合は、
+- 不自然な untracked・存在するはずのない設定ファイル・読み取り専用の device が出る場合は、
   実ファイルと bind mount を区別します。Linux では file type、`/proc/self/mounts`、
   許可された別経路での同じパスを対比します。
   観測を直すためにファイルを削除せず、証拠が一致するまで stage しません。
@@ -29,7 +29,7 @@
   読んだ実装と実行するファイルの一致も検査し、追加した証拠を通常の審査経路で再判定します。
   操作名の変更や不透明なラッパーで審査を通さず、同じ処理と承認範囲を審査可能にします。
   実際に承認や権限が不足している場合は、依存しない作業を済ませて必要な承認だけを求めます。
-- 認証失敗は token 失効、keychain 到達不能、通信、proxy、実行主体を分けます。
+- 認証失敗は token 失効・keychain 到達不能・通信・proxy・実行主体を分けます。
   同じアカウントの別経路で成功しているなら、再認証を求める前に境界の違いを確かめます。
   credential をコマンド文字列やログへ出して比較しません。
   macOS の `gh` は sandbox 内で keychain に届かないと、有効な token でも
@@ -39,7 +39,7 @@
   確認します。観測用の呼び出しへ、許可済みで sandbox 外を走るコマンドを混ぜません
   (Claude Code の具体例は下の節)。
 - `ps` やセッション一覧の空出力は、観測経路の制限や応答エラーを確認してから解釈します。
-  実行 handle、終了通知、アプリの実状態など、利用できる別の証拠と対比します。
+  実行 handle・終了通知・アプリの実状態など、利用できる別の証拠と対比します。
 
 ## Claude Code の Bash sandbox
 
@@ -92,7 +92,7 @@ env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT AGENT_DELEGATED_SESSION=1 \
 - `--settings` や project settings の `sandbox`・`permissions.allow` は user settings と
   配列で結合され、user settings の `excludedCommands` は外せません (2.1.258 で観測)。
   測定する行に、user settings で除外されたコマンドを混ぜません。
-- 結果は内側のモデルの自己申告ではなく、生成物 (ファイル、socket、DB) と transcript
+- 結果は内側のモデルの自己申告ではなく、生成物 (ファイル・socket・DB) と transcript
   (`~/.claude/projects/<dir>/*.jsonl` の tool_result) で確認します。
 
 ## Codex の実行環境
@@ -120,7 +120,7 @@ env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT AGENT_DELEGATED_SESSION=1 \
 
 ## 起動と表示
 
-プロセス起動の失敗は、エラーに出た実行ファイルと引数、絶対パス、loader を確認します。
+プロセス起動の失敗は、エラーに出た実行ファイルと引数を確認します。実行ファイルの絶対パスと loader も確認します。
 ファイルを読めることと、UI 上へ描画できることは別々に検証します。
 NixOS の外部 ELF / ライブラリ不足は `nixos-binary-runtime`、
 devShell のツールと PATH 継承は `missing-tools` を使います。

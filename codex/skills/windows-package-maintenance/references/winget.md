@@ -35,9 +35,9 @@ already installed/no applicable update と処理失敗を分けます。
 コマンドが見つからない場合は、新規 process の PATH と実ファイルも確認します。
 
 ログ位置は `winget --info` から解決します。調査 command もログを増やすため、対象処理の
-command line、時刻、PID を照合します。最新ファイルだけを本処理としません。
+command line・時刻・PID を照合します。最新ファイルだけを本処理としません。
 [ログの公式手順](https://learn.microsoft.com/en-us/windows/package-manager/winget/troubleshooting)
 
-MSI の 1618 は他 installer の進行も確認します。msiexec、ログ更新、I/O を観測し、
+MSI の 1618 は他 installer の進行も確認します。msiexec・ログ更新・I/O を観測し、
 親 winget の idle を停止と取り違えません。非対話実行で window 作成 timeout がある場合は、
 対話 desktop から同じ対象で比較します。サービス経由の結果を通常利用の証拠にしません。

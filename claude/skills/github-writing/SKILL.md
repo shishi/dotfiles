@@ -9,7 +9,7 @@ description: GitHub の issue・PR・コメント・レビューの投稿や更�
 
 ## 宛先と本文を確定する
 
-1. GitHub ホスト、repository、issue / PR 番号、本文かコメントかを確認します。更新なら対象 ID と現在の本文も取得します。許可された操作・アカウントと、利用者指定の connector・API・CLI を使います。skill の選択は投稿の承認になりません。既にある承認は取り直しません。
+1. GitHub ホスト・repository・issue / PR 番号と、本文かコメントかを確認します。更新なら対象 ID と現在の本文も取得します。許可された操作・アカウントと、利用者指定の connector・API・CLI を使います。skill の選択は投稿の承認になりません。既にある承認は取り直しません。
 2. コメント・返信・レビューでは、主張や判断を誰が決めたか確かめます。本人の内容を整文・翻訳して送るだけなら AI 表記は不要です。エージェント自身の調査・判断には実際のエージェント名を読者に見える本文に書きます（例 `AI エージェント（Codex）によるコメントです。`）。混在する場合は該当部分を示します。草稿への了承や投稿許可だけでは、本人が内容を決めたことにはなりません。AI 表記をアカウント表示・HTML コメントで代用しません。本文に明記済みなら重ねません。
 3. 宛先と投稿全文の独立レビューは writing-prose の外部投稿の基準で判断し、必要なら [review-gate](../review-gate/SKILL.md) に渡します。pending review の作成・追加・修正・submit の前には [pending review と suggestion](references/pending-review.md) で入力・適用行・既存の未送信レビュー・投稿範囲を照合します。各 mutation の入力は [GitHub の PR GraphQL 仕様](https://docs.github.com/en/graphql/reference/pulls)で確認します。
 
