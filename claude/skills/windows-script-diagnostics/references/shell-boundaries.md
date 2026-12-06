@@ -2,11 +2,7 @@
 
 ## パスと引数
 
-- Git Bash のランチャーと stdout を返す `bash.exe` を区別します。設定する実行ファイルは
-  対象環境から解決し、特定ユーザーの Scoop パスをコピーしません。
-- MSYS は `/s` などの Windows CLI の引数をパスへ変換する場合があります。
-  破損した引数を確認してから、その呼出しに限って変換を調整するか PowerShell 側で組み立てます。
-  `MSYS_NO_PATHCONV` は子へ継承されるため、内側の Git/Scoop まで含めて確認します。
+- 設定する実行ファイルは対象環境から解決し、特定ユーザーの Scoop パスをコピーしません。
 - Bash → 昇格 launcher → PowerShell のように解釈が重なる場合は、PowerShell のファイルへ
   処理を置き `-File` で渡します。引数に出すパスを減らし、PowerShell 側の `Join-Path` を使えます。
 - 長文、JSON、正規表現はファイル編集ツールで書いてから渡します。heredoc が壊れた場合、
@@ -21,8 +17,6 @@ Windows PowerShell 5.1 は BOM のないスクリプトを従来の ANSI codepag
 異なります。実運用が 5.1 なら `powershell.exe -File` でも確認します。
 [PowerShell の文字コード](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding)
 
-- jq/native Python の出力を Bash で受ける場合は CR の有無を bytes で確かめます。
-  行末 CR が原因の場合だけ境界で除去し、ファイル内容の CR を無差別に消しません。
 - 改行の採取は `tr -cd '\r' | wc -c` と `tr -cd '\n' | wc -c`、または hex dump で対比できます。
   正規表現自体が壊れていないか、LF だけの既知の入力でも確認します。
 - Python の text mode は Windows の改行へ変換する場合があります。既存形式を維持する

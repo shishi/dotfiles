@@ -30,35 +30,18 @@ manifest は得られません。既存 bucket が古く新しい版が要る場
 
 per-user の Scoop 本体/bucket と global app root を分け、対象環境の help と実装で確認します。
 既存の更新 wrapper があるなら、その入口・除外・失敗時の継続方法を読みます。
-`update *` に未確認の除外 option を足さず、除外が必要なら対象名を列挙します。
 [更新処理の一次資料](https://github.com/ScoopInstaller/Scoop/blob/master/libexec/scoop-update.ps1)
-
-hash 等で途中終了すると、後続が実行されず終了値が成功になる場合があります。
-対象版の実装と結果を確認し、その条件ではアプリごとの子 process で結果を回収する既存 wrapper を使います。
-一括 command の終了値と各 app の実行済み状態を分けます。
 
 ## 実行中アプリと自己更新
 
-- 対象の process とファイルの使用状態を読みます。診断だけの依頼で停止しません。
-- pwsh 自体の更新では、Scoop を別 shell で起動しても呼出元 pwsh がファイルを保持して
-  いないか確認します。必要なら承認された更新を cmd/Windows PowerShell 等から実行します。
-- global 更新は対象と権限を確認し、`-g` を維持します。global 専用 installer へ user 更新を
-  渡すと途中状態になり得るため、旧版撤去前に scope を確認します。
+- 対象の process とファイルの使用状態を読みます。
 - 昇格 launcher の別 console から出力が戻らなくても成功とせず、対象の実状態を読みます。
 
 ## 更新後
 
-各アプリの結果は、導入後と同じく `scoop list <app>`・`current` の実リンク先・実行ファイルの版で照合します。
 既存の wrapper で更新した場合は、その wrapper の成否の判定 (実行前後の `scoop status` の比較など) に従います。
 更新が残っていないかは、本体と bucket を同期した後の手元の manifest で判定します。`scoop status` は
 アプリの版を手元の manifest と比べるので、bucket が古いとリモートにだけある新版が一覧に出ません。
-`scoop update` は bucket ごとの `git pull` の失敗を終了結果に反映しないので、成功の表示だけでは
-対象アプリの bucket が同期できたとは判断しません。対象の bucket のディレクトリ (既定は
-`~/scoop/buckets/<bucket>`) で `git fetch` を実行し、その終了コードが 0 のときだけ `git status -sb` で
-リモートより遅れていないことを確かめ、`scoop status -l` で一覧を取ります。`git fetch` が失敗した bucket は
-追跡先が古いままで遅れが表示されないので、遅れていた bucket と同じく同期をやり直し、
-成功を確かめるまで「残る更新なし」と判定しません。
-更新が残っている理由を、実行中 skip・hash/展開失敗・未実行・scope 間違いに分けます。
 `current` と実 version path の違いが二重起動やショートカットへ影響する場合は、起動元の
 登録と command line を調べます。OS 全アプリの自動再起動を一律に無効化しません。
 

@@ -21,7 +21,7 @@ description: skill・共通指示・タスク用プロンプトなど、エー�
 - Claude Code: `claude -p '<依頼>' --settings '{"skillOverrides":{"<名前>":"off"},"permissions":{"deny":["Read(//**/skills/<名前>/**)"]}}'`。`skillOverrides` が一覧から外し、`deny` が手元のどの写しの本文も `Read` で読めなくします。シェルの `cat` などはこの拒否を通らないので、依頼がシェルを要しないなら両方の条件で `--disallowedTools Bash` を付けます。依頼がシェルを要するなら両方で Bash を使えるままにして、流した後に確かめます。
 - Codex: `codex exec --skip-git-repo-check -c 'default_permissions="cmp"' -c 'permissions.cmp.filesystem={"/"="read","<写しのディレクトリ>"="deny",...}' -c 'skills.config=[{name="<名前>",enabled=false}]' '<依頼>' < /dev/null`。`permissions` の profile が、手元のすべての写しのディレクトリの読み取りを拒否します (Codex のベータの機能)。skill ありの側も、拒否の行を除いた同じ profile で流します。依頼がファイルの書き換えを要するなら、両方の profile で作業ディレクトリ (と書き込みが要るパス) を `"write"` にします。`--sandbox` を渡すと profile が使われないので付けません。`--skip-git-repo-check` は、Git の repo の外 (一時ディレクトリなど) で流すときに要ります。`codex exec` はパイプなど閉じない標準入力を引き継ぐと、引数のプロンプトがあっても入力の終わりを待ち続けます。そのため `< /dev/null` を付けます。
 
-どちらも毎回、試行の記録で次の 2 点を確かめます。外した skill がそのプロセスの一覧に載っていないことと、「なし」側の記録に本文が届いていないことです。記録の読み方 (一覧の残り方、本文が届いたことの見分け方) は [organizing-skills の references/usage.md](../organizing-skills/references/usage.md) の手順 3 と手順 4 の 1 にあります。本文が届いた試行は比較から外し、その件数を報告に添えます。共通指示がその skill を開くよう求めていると、「なし」側のエージェントは本文を読めないことを理由に作業を止めて聞き返すことがあります。止まった試行も比較から外し、件数を添えます。
+どちらも毎回、試行の記録で次の 2 点を確かめます。外した skill がそのプロセスの一覧に載っていないことと、「なし」側の記録に本文が届いていないことです。記録の読み方 (一覧の残り方、本文が届いたことの見分け方) は [organizing-skills の references/usage.md](../organizing-skills/references/usage.md) の手順 3 と手順 4 の最初の項目にあります。本文が届いた試行は比較から外し、その件数を報告に添えます。共通指示がその skill を開くよう求めていると、「なし」側のエージェントは本文を読めないことを理由に作業を止めて聞き返すことがあります。止まった試行も比較から外し、件数を添えます。
 
 ## 版を伏せて判定する
 

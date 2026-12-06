@@ -21,7 +21,7 @@
 
 ## Google：動画広告とアプリ内キャンペーン
 
-- [IMA HTML5 導入資料](https://developers.google.com/interactive-media-ads/docs/sdks/html5/client-side/get-started) の SDK は `https://imasdk.googleapis.com/js/sdkloader/ima3.js` です。同じホストの `ima3_dai.js` は動画へ広告を組み込む DAI に使われます。ホスト全体の遮断では一部の動画再生も損なう可能性があります。
+- [IMA HTML5 導入資料](https://developers.google.com/interactive-media-ads/docs/sdks/html5/client-side/get-started) の SDK は `https://imasdk.googleapis.com/js/sdkloader/ima3.js` です。
 - [Firebase iOS のキャンペーン取得実装](https://github.com/firebase/firebase-ios-sdk/blob/main/FirebaseInAppMessaging/Sources/Flows/FIRIAMMsgFetcherUsingRestful.m) は `firebaseinappmessaging.googleapis.com` の `eligibleCampaigns:fetch` を使います。[応答パーサー](https://github.com/firebase/firebase-ios-sdk/blob/main/FirebaseInAppMessaging/Sources/Data/FIRIAMFetchResponseParser.m) はバナー・モーダル・画像・カードと画像 URL を扱います。これはアプリ内キャンペーン配信であり、有料の AdMob 広告と同一視しません。保存済みメッセージや素材の表示も別に確認します。
 
 ## 広告復旧スクリプトと同一ホストの販促
@@ -38,5 +38,5 @@
 ## 素材配信と広告計測を区別する例
 
 - [Prebid の zMaticoo 資料](https://docs.prebid.org/dev-docs/bidders/zmaticoo.html) と対応する `https://creative.cdnyeah.com/tpl/renderer/video/zmaticooOutsteam.js` は、動画広告の描画処理を調べる入口です。
-- `disk.akamaized.net` の公開一覧から `/assets/` の広告 PNG と広告 HTML を確認しています。これは個別ホストの配信内容の根拠であり、`akamaized.net` 全体を広告専用とする根拠ではありません。HTML 内でも素材取得、表示計測、クリック遷移を分けます。
+- `disk.akamaized.net` の公開一覧から `/assets/` の広告 PNG と広告 HTML を確認しています。HTML 内でも素材取得、表示計測、クリック遷移を分けます。
 - [Yahoo の配信 JavaScript](https://s.yimg.jp/images/listing/tool/cv/ytag.js) の `yjad_retargeting` は `apm.yahoo.co.jp/rt` を取得し、応答の `X-Z-Burls` から追加の要求先を得ます。[公開通信記録](https://urlscan.io/result/01a07303-5fa3-72be-b476-07e473d593a4/) にある `dm.slim02.jp/tppa/v2/vs` は、この広告計測の関係を調べる根拠です。計測の遮断を素材の遮断と数えず、識別子入りの追跡 URL を検証のために再送しません。
