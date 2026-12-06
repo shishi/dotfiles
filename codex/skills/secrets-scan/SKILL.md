@@ -35,10 +35,13 @@ description: commit・外部送信の前や /secrets-scan の指定時に、未�
 人が秘密情報でないと確認し、利用者の承認を得た場合だけ、repo ルートの `.gitleaks.toml` の allowlist に追加します。
 
 ```toml
+[extend]
+useDefault = true
+
 [allowlist]
 description = "reviewed false positives"
 paths = ['''docs/example\.md''']
 regexes = ['''EXAMPLE_[A-Z_]+''']
 ```
 
-検査コマンドは repo ルートの設定を読みます。`paths` は作業ツリー内の相対パスに一致します。repo 外へ書き出した差分の誤検出には `regexes` を使います。
+`[extend]` の `useDefault = true` を省くと、この設定が gitleaks の既定の検出規則を置き換え、何も検出しなくなります (gitleaks 8.30.1 で確認)。検査コマンドは repo ルートの設定を読みます。`paths` は作業ツリー内の相対パスに一致します。repo 外へ書き出した差分の誤検出には `regexes` を使います。

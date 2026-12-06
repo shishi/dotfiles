@@ -2,7 +2,7 @@
 paths: "**/mod.rs"
 ---
 
-# Prefer the modern module file naming convention (Rust 2018+) over `mod.rs`
+# Prefer the modern module file naming convention (Rust 1.31+) over `mod.rs`
 
 * If you created `mod.rs`, rename it to match the module name
 * If existing code uses `mod.rs`:
@@ -36,7 +36,7 @@ src/
 
 ## Rationale
 
-- Supported since **Rust 2018 edition** (stabilized in Rust 1.31)
+- Supported on stable since **Rust 1.31** in every edition. The [Rust Reference](https://doc.rust-lang.org/reference/items/modules.html#module-source-filenames) says "rustc 1.30", but 1.30 still rejected it as unstable in the 2015 edition
 - Filenames directly indicate module names (clearer navigation)
 - No ambiguous "mod.rs" tabs in editors
 - Better tooling support (rust-analyzer, IDE search)
