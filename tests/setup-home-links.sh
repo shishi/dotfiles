@@ -57,7 +57,13 @@ printf '' >"$DOTFILES/herdr-core/config.windows.toml"
 printf '{}\n' >"$DOTFILES/herdr-app/keys.windows.json"
 printf '{}\n' >"$DOTFILES/herdr-app/keys.macos.json"
 printf '{}\n' >"$DOTFILES/herdr-app/keys.linux.json"
-printf '{"old": true}\n' >"$TMP/herdr-app-home/keys.json"
+mkdir -p "$DOTFILES/herdr-app/mods/"{launch-codex,launch-claude}
+printf '// launcher\n' >"$DOTFILES/herdr-app/mods/launch-agent.js"
+for mod in launch-codex launch-claude; do
+  printf '{}\n' >"$DOTFILES/herdr-app/mods/$mod/mod.json"
+done
+app_home="$TMP/herdr-app-home"
+persist_home=
 printf 'theme = "github-dark-default"\n' >"$DOTFILES/hunk/config.toml"
 printf 'theme = "old-theme"\n' >"$CONFIG_DIR/hunk/config.toml"
 printf '{"local":true}\n' >"$CONFIG_DIR/hunk/state.json"
@@ -87,12 +93,17 @@ case "$(uname -s)" in
   MINGW* | MSYS*)
     HERDR_CORE_CONFIG="$TMP/appdata/herdr-core/config.toml"
     HERDR_CORE_SOURCE="$DOTFILES/herdr-core/config.windows.toml"
+    app_home="$TMP/scoop/apps/herdr-app/current/data"
+    persist_home="$TMP/scoop/persist/herdr-app/data"
+    mkdir -p "$app_home" "$persist_home"
+    printf '{"old": true}\n' >"$persist_home/keys.json"
     ;;
   *)
     HERDR_CORE_CONFIG="$CONFIG_DIR/herdr-core/config.toml"
     HERDR_CORE_SOURCE="$DOTFILES/herdr-core/config.unix.toml"
     ;;
 esac
+printf '{"old": true}\n' >"$app_home/keys.json"
 case "$(uname -s)" in
   Darwin) HERDR_APP_KEYS_SOURCE="$DOTFILES/herdr-app/keys.macos.json" ;;
   Linux) HERDR_APP_KEYS_SOURCE="$DOTFILES/herdr-app/keys.linux.json" ;;
@@ -101,7 +112,7 @@ esac
 
 run_setup() {
   HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$CONFIG_DIR" XDG_STATE_HOME="$TMP/state" APPDATA="$TMP/appdata" \
-    HERDR_APP_HOME="$TMP/herdr-app-home" \
+    HERDR_APP_HOME="$app_home" \
     REMOTE_CONTAINERS=true AGENT_MEMORY_DIR="$MEMORY_DIR" \
     BASH_ENV="$TMP/hide-optional.sh" bash "$DOTFILES/setup.sh" \
     >"$TMP/setup.log" 2>&1
@@ -115,13 +126,20 @@ resolves_to() {
   [ "$actual" = "$expected" ]
 }
 
-run_setup
+assert "setup succeeds" run_setup
 assert "setup installs the commit guard" test -x "$DOTFILES/.git/hooks/pre-commit"
 assert "setup builds the local skill sources table" test -s "$DOTFILES/.git/skill-sources.tsv"
 assert "Hunk config is linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"
 assert "Hunk runtime stays local" grep -qx '{"local":true}' "$CONFIG_DIR/hunk/state.json"
 assert "herdr-core config is linked" resolves_to "$HERDR_CORE_CONFIG" "$HERDR_CORE_SOURCE"
-assert "Herdr app keymap is linked in HERDR_APP_HOME" resolves_to "$TMP/herdr-app-home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+assert "Herdr app replaces the existing keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+if [ -n "${persist_home:-}" ]; then
+  assert "Scoop persist has the new keymap for the next upgrade" resolves_to "$persist_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+  for mod in launch-codex launch-claude; do
+    assert "Scoop persist has $mod main.js" resolves_to "$persist_home/mods/$mod/main.js" "$DOTFILES/herdr-app/mods/launch-agent.js"
+    assert "Scoop persist has $mod manifest" resolves_to "$persist_home/mods/$mod/mod.json" "$DOTFILES/herdr-app/mods/$mod/mod.json"
+  done
+fi
 assert "Claude home is linked" resolves_to "$HOME_DIR/.claude" "$DOTFILES/claude"
 assert "Codex home is linked" resolves_to "$HOME_DIR/.codex" "$DOTFILES/codex"
 assert "personal skills are linked" resolves_to "$HOME_DIR/.agent-shared/skills" "$DOTFILES/codex/skills"
@@ -132,13 +150,22 @@ assert "Claude memory uses the canonical private repo" resolves_to "$DOTFILES/cl
 assert "Codex memory uses the canonical private repo" resolves_to "$DOTFILES/codex/memory" "$MEMORY_DIR"
 assert "setup synchronizes managed external skills" grep -q '^skill --help$' "$FAKE_GH_CALLS"
 
-run_setup
+printf '{}\n' >"$DOTFILES/herdr-app/obsolete.json"
+ln -sfn "$DOTFILES/herdr-app/obsolete.json" "$app_home/keys.json" || exit 1
+rm "$DOTFILES/herdr-app/obsolete.json"
+assert "setup can rerun over a dangling keymap link" run_setup
+assert "rerun repairs a dangling keymap link" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
 assert "rerun keeps Hunk config linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"
 if [ ! -e "$HOME_DIR/.claude.back.1" ] && [ ! -e "$HOME_DIR/.codex.back.1" ]; then
   ok "rerun keeps correct links without extra backups"
 else
   ng "rerun keeps correct links without extra backups"
 fi
+
+rm "$app_home/keys.json"
+mkdir "$app_home/keys.json"
+if run_setup; then ng "Herdr link failure stops setup"; else ok "Herdr link failure stops setup"; fi
+assert "Herdr link failure identifies the destination" grep -Fq "$app_home/keys.json" "$TMP/setup.log"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

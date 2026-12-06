@@ -5,7 +5,8 @@ model_reasoning_effort = "xhigh"
 # コンテキストウィンドウでは「いつ使うか」の条件が切れて skill を選べなくなるため、モデル一覧の max_context_window まで広げる。
 # [skills].max_context_tokens は 10000 で頭打ちになり、アカウントに導入された plugin の分を含む全文が収まらない。
 model_context_window = 872000
-model_auto_compact_token_limit = 750000
+# 自動要約はウィンドウとは別に、Claude Code の既定 (auto で 400k 付近) にそろえる。長いセッションの費用を抑えるため。
+model_auto_compact_token_limit = 400000
 project_doc_max_bytes = 65536
 default_permissions = ":workspace"
 approval_policy = "on-request"
@@ -67,7 +68,7 @@ MAX_MCP_OUTPUT_TOKENS = "50000"
 MCP_TOOL_TIMEOUT = "120000"
 
 [desktop]
-conversationDetailMode = "STEPS_COMMANDS"
+conversationDetailMode = "STEPS_PROSE"
 notifications-sound = "none"
 ambient-suggestions-enabled = true
 followUpQueueMode = "steer"

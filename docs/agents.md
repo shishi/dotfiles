@@ -110,6 +110,22 @@ CLI が入っていない端末では何もしません。手引きを取得で�
 - `codex/hooks.json` では、インストーラーが消す空のグループを元の位置に戻し、herdr の組を SessionStart の末尾に置いて `commandWindows` を付けます。下の監視の節にあるとおり、Codex は hook の信頼を登録の位置で覚えるため、位置がずれると既存の hook を信頼し直す必要が出ます。
 - インストーラーが hunk-review の SKILL.md を配布先への symlink に置き換えたら、Git の版に戻します。
 
+## MCP サーバー
+
+MCP サーバーは `claude/skills/private-mcp/` のローカル plugin で宣言します。`claude/skills/<plugin 名>/.claude-plugin/plugin.json` があるディレクトリは、Claude Code が `<plugin 名>@skills-dir` として自動で読み込むため、marketplace の登録も `claude/settings.json` への追加も要りません。`claude plugin marketplace add` は使いません。このコマンドは端末ごとの絶対パスを `claude/settings.json` に書き込み、公開 repo に残します。
+
+サーバーを足すときは、`claude/skills/private-mcp/.mcp.json` の `mcpServers` に 1 つ追加します。接続先を公開できない場合は、`plugin.json` の `userConfig` にキーを 1 つ足し、`sensitive: true` を付けます。この指定を外すと、Claude Code は値を `claude/settings.json` の `pluginConfigs` に書き込みます。このファイルは公開 repo の実ファイルです。
+
+接続先の値は端末ごとに 1 回入れます。
+
+```sh
+echo '{"slate_url":"<URL>"}' | claude plugin configure private-mcp@skills-dir --values-stdin
+```
+
+`sensitive` を付けたキーの値は `~/.claude/.credentials.json` に入るため、Git の管理外です。宣言と値の反映には、Claude Code の再起動か `/reload-plugins` が要ります。
+
+この plugin は skill ではなく外部から取り込んだものでもないため、`.skill-source` による出典の記録は要りません。Codex は別の仕組みで MCP サーバーを設定するので、この plugin を読み込むのは Claude Code だけです。
+
 ## 記憶
 
 個人の記憶は非公開リポジトリで管理し、各エージェントの `memory/` から参照します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。

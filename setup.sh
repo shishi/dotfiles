@@ -155,15 +155,43 @@ if [ -n "${HERDR_APP_HOME:-}" ]; then
 else
   herdr_app_home="$XDG_CONFIG_HOME/herdr-app"
 fi
-mkdir -p "$herdr_app_home"
+link_herdr_app_file() {
+  local src="$1" dst="$2"
+  if [ -f "$src" ] && [ ! -d "$dst" ] &&
+    ln -sfn "$src" "$dst" && [ -L "$dst" ] && [ "$src" -ef "$dst" ]; then
+    return 0
+  fi
+  echo "setup.sh: could not link $dst to $src" >&2
+  return 1
+}
+
+install_herdr_app_files() {
+  local dest="$1" mod
+  mkdir -p "$dest" || return 1
+  if [ "$herdr_config_os" = windows ]; then
+    for mod in launch-codex launch-claude; do
+      mkdir -p "$dest/mods/$mod" || return 1
+      link_herdr_app_file "$DOTDIR/herdr-app/mods/launch-agent.js" "$dest/mods/$mod/main.js" || return 1
+      link_herdr_app_file "$DOTDIR/herdr-app/mods/$mod/mod.json" "$dest/mods/$mod/mod.json" || return 1
+    done
+  fi
+  link_herdr_app_file "$herdr_app_keys" "$dest/keys.json"
+}
+
+install_herdr_app_files "$herdr_app_home" || exit 1
+# After an in-app update Scoop's current/data can be a separate directory.
+# Scoop reattaches persist/herdr-app/data on its next package update.
 if [ "$herdr_config_os" = windows ]; then
-  for mod in launch-codex launch-claude; do
-    mkdir -p "$herdr_app_home/mods/$mod"
-    ln -sfn "$DOTDIR/herdr-app/mods/launch-agent.js" "$herdr_app_home/mods/$mod/main.js"
-    ln -sfn "$DOTDIR/herdr-app/mods/$mod/mod.json" "$herdr_app_home/mods/$mod/mod.json"
-  done
+  herdr_app_home="${herdr_app_home%/}"
+  case "$herdr_app_home" in
+  */apps/herdr-app/current/data)
+    herdr_persist="${herdr_app_home%/apps/herdr-app/current/data}/persist/herdr-app/data"
+    if [ -d "$herdr_persist" ] && [ ! "$herdr_app_home" -ef "$herdr_persist" ]; then
+      install_herdr_app_files "$herdr_persist" || exit 1
+    fi
+    ;;
+  esac
 fi
-ln -sfn "$herdr_app_keys" "$herdr_app_home/keys.json"
 
 # Herdr's terminal takes Ctrl+J before macSKK sees it, so the skk-kana mod
 # selects the hiragana mode instead (docs/herdr-app.md). Herdr writes its own
