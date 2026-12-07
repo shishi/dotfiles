@@ -1,6 +1,6 @@
 {
   "agentMode": "auto",
-  "toolPermission": "request-review",
+  "toolPermission": "always-proceed",
   "enableTerminalSandbox": true,
   "permissions": {
     "allow": [

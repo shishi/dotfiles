@@ -206,7 +206,7 @@ assert "existing backup survives" grep -qx previous "$agy_config/hooks.json.back
 assert "setup links the CLI settings file" resolves_to "$agy_cli/settings.json" "$DOTFILES/antigravity/settings.json"
 assert "setup backs up the previous CLI settings" cmp "$TMP/previous-settings" "$agy_cli/settings.json.back"
 assert "live settings keep local rules, trust and model" jq -e '.model == "example" and .trustedWorkspaces == ["local"] and (.permissions.deny | index("command(local)") != null) and (.permissions.allow | index("command(inspect)") != null)' "$agy_cli/settings.json"
-assert "setup replaces previous modes with shared settings" jq -e '.agentMode == "auto" and .toolPermission == "request-review"' "$agy_cli/settings.json"
+assert "setup replaces previous modes with shared settings" jq -e '.agentMode == "auto" and .toolPermission == "always-proceed"' "$agy_cli/settings.json"
 assert "CLI history stays local" grep -qx history "$agy_cli/brain/state"
 assert "setup preserves local MCP servers" cmp "$TMP/mcp-original" "$agy_config/mcp_config.json"
 assert "the Antigravity filter is required" test "$(git -C "$DOTFILES" config --bool filter.antigravity-settings.required)" = true

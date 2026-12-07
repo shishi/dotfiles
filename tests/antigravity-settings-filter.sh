@@ -18,7 +18,7 @@ file=antigravity/settings.json
 cat > "$tmp/expected" <<'JSON'
 {
   "agentMode": "auto",
-  "toolPermission": "request-review",
+  "toolPermission": "always-proceed",
   "enableTerminalSandbox": true,
   "permissions": {
     "allow": ["command(git status)"],
@@ -155,4 +155,5 @@ patterns = [rule[len("command(regex:"):-1] for rule in rules if rule.startswith(
 for command in ["sudo --help", "SUDO.EXE --help"]:
     assert any(re.fullmatch(pattern, command) for pattern in patterns), command
 PY
+jq -e '.agentMode == "auto" and .toolPermission == "always-proceed" and .enableTerminalSandbox == true' "$repo/antigravity/settings.json" >/dev/null
 echo 'PASS: public Git blob, local round trip, isolated checkout, updated policy and invalid input'

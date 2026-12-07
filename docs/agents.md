@@ -25,7 +25,7 @@ bash setup.sh
 
 `setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks.json` と `plugins/pstack` を個別にリンクします。既存のファイルは同じ場所の `.back`、既存の pstack はプラグインの検索対象外にある `~/.gemini/config/pstack.back` に退避します。退避先があれば番号を付けます。他のプラグインはそのまま使えます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
 
-CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モード、ターミナルの sandbox、標準の権限プリセット `request-review` を使います。`git status` を許可し、Windows でも引数付きの `sudo` を拒否するため、コマンド全体に対する正規表現を併用します。[権限規則](https://antigravity.google/docs/cli-permissions)
+CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モード、ターミナルの sandbox、権限プリセット `always-proceed` を使います。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可し、`sudo` を拒否します。Windows でも引数付きの `sudo` を拒否できるよう、コマンド全体に一致する正規表現を併用します。[権限規則](https://antigravity.google/docs/cli-permissions)
 
 sandbox で記憶リポジトリへの書き込みを許可するには、`write_file` に絶対パスが必要です。`setup.sh` は origin の取得先とすべての push 先が承認済みの記憶リポジトリに一致した場合に、Claude Code・Codex・共有の記憶リンクを更新します。`~/.agent-shared/memory` がそのリポジトリを指すと、リンク先の実パスを端末の許可リストに加えます。再実行時に取り消すのは、以前のセットアップが追加した許可だけです。[Antigravity CLI の sandbox 仕様](https://antigravity.google/docs/sandbox/?tab=cli)
 
