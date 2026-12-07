@@ -6,7 +6,7 @@ if [ "$#" -lt 7 ] || [ "$#" -gt 9 ]; then
   exit 2
 fi
 provider=$1 model=$2 effort=$3 role=$4 started=$5 exit_code=$6 result=$7 status=${8:-}
-case "$provider" in codex|claude) ;; *) echo 'invalid provider' >&2; exit 2 ;; esac
+case "$provider" in codex|claude|agy) ;; *) echo 'invalid provider' >&2; exit 2 ;; esac
 case "$role" in explore|chore|implement|correctness|adversarial|spec-scope) ;; *) echo 'invalid role' >&2; exit 2 ;; esac
 case "$status" in ''|done|partial|blocked|unknown|error) ;; *) echo 'invalid task status' >&2; exit 2 ;; esac
 finished=${9:-$(date +%s)}
@@ -38,11 +38,13 @@ jq -cn --rawfile raw "$result" --arg provider "$provider" --arg model "$model" \
     else [$raw | fromjson] end) catch null) as $events |
   (if $events | type == "array" then $events | map(select(type == "object")) else [] end) as $objects |
   (if $provider == "codex" then [$objects[] | select(.type == "turn.completed")]
+    elif $provider == "agy" then [$objects[] | select(.status == "SUCCESS")]
     else [$objects[] | select(.type == "result" and .subtype == "success" and .is_error == false)] end) as $completed |
   ([$objects[] | select(.type == "turn.completed" or .type == "turn.failed")][-1]) as $terminal |
   (if $provider == "codex" then
     $terminal.type == "turn.failed" or
       ($terminal == null and ([$objects[] | select(.type == "error")] | length > 0))
+    elif $provider == "agy" then any($objects[]; .status != null and .status != "SUCCESS")
     else ([$objects[] | select(.type == "result" and
       (.is_error == true or .subtype != "success"))] | length > 0) end) as $failed |
   (if $provider == "claude" then
@@ -50,6 +52,7 @@ jq -cn --rawfile raw "$result" --arg provider "$provider" --arg model "$model" \
     else [$objects[] | select(.type == "thread.started" or .type == "turn.started") |
       .model? | select(type == "string")] end | unique | if length == 0 then null else . end) as $models |
   ([$objects[] | select(if $provider == "claude" then .type == "result"
+      elif $provider == "agy" then has("status")
       else .type == "turn.completed" or .type == "turn.failed" end) |
       .usage | token_usage | select(. != null)] |
     if length == 0 then null else reduce .[] as $usage ({};
@@ -57,7 +60,7 @@ jq -cn --rawfile raw "$result" --arg provider "$provider" --arg model "$model" \
   (if $exit_code != 0 or $failed then "error"
     elif $completed | length == 0 then "unknown"
     elif $status != "" then $status
-    elif $provider == "claude" then
+    elif $provider != "codex" then
       ($completed[-1].structured_output.status // "unknown") |
       if IN("done", "partial", "blocked") then . else "unknown" end
     else "unknown" end) as $task_status |

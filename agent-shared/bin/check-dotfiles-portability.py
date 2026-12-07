@@ -19,14 +19,20 @@ def absolute(path):
     return posixpath.isabs(path) or ntpath.isabs(path) or bool(ntpath.splitdrive(path)[0])
 
 
-def hook_commands(data):
+def hook_commands(data, path):
     result = Counter()
-    for entries in data.get('hooks', {}).values():
-        for entry in entries:
-            for hook in entry.get('hooks', []):
-                for field in ('command', 'commandWindows'):
-                    if isinstance(hook.get(field), str):
-                        result[field, hook[field]] += 1
+    antigravity = path == 'antigravity/hooks.json'
+    groups = data.values() if antigravity else [data.get('hooks', {})]
+    for events in groups:
+        for entries in events.values():
+            if antigravity and not isinstance(entries, list):
+                continue
+            for entry in entries:
+                handlers = entry.get('hooks', [entry] if antigravity else [])
+                for hook in handlers:
+                    for field in ('command', 'commandWindows'):
+                        if isinstance(hook.get(field), str):
+                            result[field, hook[field]] += 1
     return result
 
 
@@ -77,12 +83,12 @@ def main():
             error = check_link(path)
             if error:
                 errors.append(f'{path}: {error}')
-        elif path in ('claude/settings.json', 'codex/hooks.json'):
+        elif path in ('claude/settings.json', 'codex/hooks.json', 'antigravity/hooks.json'):
             try:
                 current = json.loads(git('cat-file', 'blob', index[path][1]))
                 previous = git('show', f'HEAD:{path}', check=False)
-                old_commands = hook_commands(json.loads(previous)) if previous else Counter()
-                for field, command in hook_commands(current) - old_commands:
+                old_commands = hook_commands(json.loads(previous), path) if previous else Counter()
+                for field, command in hook_commands(current, path) - old_commands:
                     if any(absolute_arguments(command, field == 'commandWindows')):
                         errors.append(f'{path}: {field} contains a literal absolute path; resolve it from the environment')
             except (ValueError, TypeError, AttributeError) as error:

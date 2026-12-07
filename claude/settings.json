@@ -135,7 +135,8 @@
       "Bash(git cherry-pick:*)",
       "Bash(codex exec -s read-only:*)",
       "Bash(codex exec -s workspace-write:*)",
-      "Bash(git -C ~/.claude/memory:*)"
+      "Bash(git -C ~/.claude/memory:*)",
+      "Bash(git -C ~/.agent-shared/memory:*)"
     ],
     "defaultMode": "auto"
   },

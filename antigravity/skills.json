@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "path": "../../.agent-shared/skills",
+      "exclude": ["assessing-skills", "claude-delegate", "cross-cli-review"]
+    }
+  ]
+}

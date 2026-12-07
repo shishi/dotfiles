@@ -19,17 +19,16 @@ extract() { # file out
 }
 extract "$refs/to-codex.md" "$tmp/to-codex.sh"
 extract "$refs/to-claude.md" "$tmp/to-claude.sh"
+extract "$refs/to-agy.md" "$tmp/to-agy.sh"
 
 home=$tmp/home
-mkdir -p "$home/.agent-shared/bin" "$home/.claude/skills/agent-delegation" "$home/.codex/skills/agent-delegation" "$tmp/bin"
+mkdir -p "$home/.agent-shared/bin" "$home/.agent-shared/skills/agent-delegation" "$tmp/bin"
 ln -s "$root/agent-shared/bin/agent-run-record.sh" "$home/.agent-shared/bin/agent-run-record.sh"
 printf '#!/bin/sh\necho stub-model\n' > "$home/.agent-shared/bin/codex-model"
 # 偽の秘密情報検査: prompt.md を --files-only で渡されなければ 2、STUB_LEAK=1 なら検出として 1。
 printf '#!/bin/sh\n[ "$1" = --files-only ] && [ "$2" = "$TEST_WORK/prompt.md" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' \
   > "$home/.agent-shared/bin/scan-agent-secrets.sh"
-for agent in claude codex; do
-  cp "$root/claude/skills/agent-delegation/schema.json" "$home/.$agent/skills/agent-delegation/schema.json"
-done
+cp "$root/codex/skills/agent-delegation/schema.json" "$home/.agent-shared/skills/agent-delegation/schema.json"
 # 必要なコマンドが無ければ起動しない (jq だけを PATH から外した入れ物で確かめる)
 mkdir -p "$tmp/nojq"
 for tool in bash sh cat mkdir rmdir cp date dirname head tail printf tr sed awk grep env mktemp rm; do
@@ -56,12 +55,43 @@ printf '%s\n' "$STUB_OUT"
 exit "${STUB_RC:-0}"
 STUB
 chmod +x "$home/.agent-shared/bin/codex-model" "$home/.agent-shared/bin/scan-agent-secrets.sh" "$tmp/bin/codex" "$tmp/bin/claude"
+cat > "$tmp/bin/agy" <<'STUB'
+#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ -n "${AGY_HELP_FILE:-}" ]; then
+    awk -v flag="$1" '$1 == flag {found=1} END {exit !found}' "$AGY_HELP_FILE" || exit 3
+  fi
+  case "$1" in
+    --input-format|--output-format) [ "$2" = stream-json ] || exit 4; shift ;;
+    --mode) [ "$2" = plan ] || exit 4; shift ;;
+    --json-schema) [ -f "$2" ] || exit 4; shift ;;
+    --sandbox) sandbox=1 ;;
+    --disable-slash-commands) ;;
+    *) exit 4 ;;
+  esac
+  shift
+done
+[ "${sandbox:-}" = 1 ] || exit 4
+jq -jes 'select(length == 1) | .[0] | select(.event == "user") | .message.content' > "$TEST_WORK/received" || exit 3
+: > "$TEST_WORK/started"
+echo '{"event":"init"}'
+jq -cn --argjson result "$STUB_OUT" '{event:"result",result:$result}'
+exit "${STUB_RC:-0}"
+STUB
+chmod +x "$tmp/bin/agy"
+if command -v agy >/dev/null 2>&1; then
+  export AGY_HELP_FILE="$tmp/agy-help"
+  agy --help >"$AGY_HELP_FILE" 2>&1 || exit 1
+fi
 
 run() { # snippet workname [prompt] → 終了コードを出し、標準出力を $tmp/stdout、作業ディレクトリを $tmp/last に残す
   local case; case=$(mktemp -d "$tmp/case.XXXXXX")
   local work=$case/$2
   mkdir -p "$work" "$case/state"
   [ "${3:-prompt}" = noprompt ] || printf 'task\n' > "$work/prompt.md"
+  if [ "${3:-}" = large ]; then
+    awk 'BEGIN {for (i=0; i<32768; i++) print "multi-line task"}' > "$work/prompt.md"
+  fi
   TEST_WORK=$work HOME=$home XDG_STATE_HOME=$case/state PATH=$tmp/bin:$PATH \
     bash "$tmp/$1" > "$tmp/stdout" 2> /dev/null
   echo $?
@@ -114,4 +144,13 @@ check "to-claude: done なのに blockers があれば 97" 97 "$(STUB_OUT='{"is_
 check "to-claude: 理由が空白だけなら 97" 97 "$(STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"partial","summary":"ok","blockers":[""]}}' run to-claude.sh claude-delegate-stu901)"
 check "to-claude: 未完了なのに blockers が空なら 97" 97 "$(STUB_OUT='{"is_error":false,"subtype":"success","structured_output":{"status":"partial","summary":"ok","blockers":[]}}' run to-claude.sh claude-delegate-pqr678)"
 
+export STUB_OUT='{"status":"SUCCESS","structured_output":{"status":"done","blockers":[]},"usage":{"input_tokens":12}}'
+check "to-agy: sandbox 内で長い依頼文を標準入力で渡す" 0 "$(run to-agy.sh agy-delegate-abc123 large)"
+check "to-agy: 改行を含む入力が最後まで一致する" same "$(received)"
+check "to-agy: 構造化結果を返す" done "$(jq -r .status "$tmp/stdout")"
+work=$(cat "$tmp/last")
+jq -e '.provider == "agy" and .task_status == "done" and .usage.input_tokens == 12' "$work/../state/agent-runs"/run-* >/dev/null || fail=1
+check "to-agy: 検出時は送らない" 98 "$(STUB_LEAK=1 run to-agy.sh agy-delegate-def456)"
+check "to-agy: 検出後は起動しない" absent "$(started)"
+check "to-agy: 失敗した応答を採用しない" 97 "$(STUB_OUT='{"status":"ERROR"}' run to-agy.sh agy-delegate-ghi789)"
 exit $fail

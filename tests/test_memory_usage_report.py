@@ -13,7 +13,7 @@ _AGENT_MARKERS = {}
 
 
 def setUpModule():
-    for name in ("CLAUDECODE", "CODEX_THREAD_ID"):
+    for name in ("CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"):
         if name in os.environ:
             _AGENT_MARKERS[name] = os.environ.pop(name)
 
@@ -267,18 +267,21 @@ class MemoryUsageReportTest(unittest.TestCase):
                 {"type": "tool_use", "id": "t3", "name": "Bash",
                  "input": {"command": f"git -C ~/.claude/memory show {self.commit}:rare.md"}},
                 {"type": "tool_use", "id": "t4", "name": "Read",
-                 "input": {"file_path": "C:\\Users\\u\\.claude\\memory\\projects\\p.md"}}]}},
+                 "input": {"file_path": "C:\\Users\\u\\.claude\\memory\\projects\\p.md"}},
+                {"type": "tool_use", "id": "shared", "name": "Read",
+                 "input": {"file_path": "~/.agent-shared/memory/a.md"}}]}},
             {"type": "user", "timestamp": "2026-10-30T00:00:02Z", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": "t1", "content": "alpha"},
                 {"type": "tool_result", "tool_use_id": "t2", "content": "ok"},
                 {"type": "tool_result", "tool_use_id": "t3", "is_error": True, "content": "fatal"},
-                {"type": "tool_result", "tool_use_id": "t4", "content": "project"}]}},
+                {"type": "tool_result", "tool_use_id": "t4", "content": "project"},
+                {"type": "tool_result", "tool_use_id": "shared", "content": "alpha"}]}},
         ])
 
         report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "2026-10-01")
 
         self.assertEqual({path: row["retrieved"] for path, row in report["files"].items() if row["retrieved"]},
-                         {"projects/p.md": 1})
+                         {"projects/p.md": 1, "a.md": 1})
 
     def test_quoted_lookup_paths_and_delivered_bodies_are_recognised(self):
         self.write_jsonl(self.claude / "session.jsonl", [
@@ -331,6 +334,8 @@ class MemoryUsageReportTest(unittest.TestCase):
         self.write_jsonl(self.codex / "rollout.jsonl", self.codex_hook() + [
             self.exec_call("c1", f'git -C ~/.codex/memory show "{self.commit}:a.md"'),
             self.exec_output("c1", 0, "alpha"),
+            self.exec_call("shared", f"git -C ~/.agent-shared/memory show {self.commit}:b.md"),
+            self.exec_output("shared", 0, "bravo"),
             self.exec_call("c2", f"git -C ~/.codex/memory show {self.commit}:rare.md"),
             self.exec_output("c2", 128, "fatal"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:03Z",
@@ -343,7 +348,7 @@ class MemoryUsageReportTest(unittest.TestCase):
         report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual({path: row["retrieved"] for path, row in report["files"].items() if row["retrieved"]},
-                         {"a.md": 1})
+                         {"a.md": 1, "b.md": 1})
 
     def test_codex_reads_without_a_clean_exit_status_are_not_retrievals(self):
         truncated = ("Warning: truncated output (original token count: 15447)\n\n"

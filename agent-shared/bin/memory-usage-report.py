@@ -30,9 +30,9 @@ except ImportError:
 HOOK_OUTPUT = re.compile(r"(?m)^\[記憶検索\] 確定済み記憶の語句検索")
 CANDIDATES = re.compile(r"語句検索の候補[^:：\n]*[:：]\s*([^\n]+)")
 # The memory link may also be named relative to the dotfiles checkout (codex/memory).
-MEMORY_REPO = re.compile(r"agent-memory|\.?(?:claude|codex)/memory")
+MEMORY_REPO = re.compile(r"agent-memory|\.?(?:claude|codex|agent-shared)/memory")
 REVISION_PATH = re.compile(r"[\w./^{}@-]+:([\w./-]+\.md)")
-MEMORY_PATH = re.compile(r"(?:agent-memory|\.?(?:claude|codex)/memory)/([\w./-]+\.md)")
+MEMORY_PATH = re.compile(rf"(?:{MEMORY_REPO.pattern})/([\w./-]+\.md)")
 WORKDIR = re.compile(r"""\bworkdir\b\s*(?::\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\$]|\\.)*)`)(?=\s*[,}]))?""")
 # The lookup prints JSON, which stays escaped when a shell warning precedes it in the tool output.
 DELIVERED = re.compile(r'<retrieved-memory path=\\*"([^"\\]+)')

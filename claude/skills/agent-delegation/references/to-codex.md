@@ -1,4 +1,4 @@
-# Claude Code から Codex へ作業を渡す
+# Claude Code・Antigravity から Codex へ作業を渡す
 
 ## 権限とモデルを選ぶ
 
@@ -12,7 +12,7 @@
 
 未コミットの内容が上書きされると事後の差分からは復元できません。書込範囲が重なる場合は事前に承認範囲内で commit するか、担当範囲を変えます。`writable_roots=[]` でも `$TMPDIR` と `/tmp` には書き込めます。他の委譲の作業ディレクトリも同じ一時領域にあります。
 
-定型作業は Luna / high、通常の実装・調査は Sol / medium から選びます。複雑なら Sol / high、影響の広い難題は Astra / high から選びます。特定モデルの挙動検証では指定を維持します。下の `codex-model` に選んだ系統を渡し、解決した最新モデルと推論量を `codex exec` に明示します。子のモデル設定はこの CLI のモデルを選びません。
+Antigravity から実作業を渡す場合は Astra / xhigh を使います。Claude Code からの定型作業は Luna / high、通常の実装・調査は Sol / medium から選びます。複雑なら Sol / high、影響の広い難題は Astra / high から選びます。特定モデルの挙動検証では指定を維持します。下の `codex-model` に選んだ系統を渡し、解決した最新モデルと推論量を `codex exec` に明示します。子のモデル設定はこの CLI のモデルを選びません。
 
 ## 入力を作る
 
@@ -20,17 +20,17 @@
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/codex-delegate-XXXXXX") && chmod 700 "$WORK" && echo "$WORK"
 ```
 
-[共通の入力手順](cli-task.md#入力を用意する)に従い、Write ツールで `prompt.md` を書きます。次の役割文をそのまま含めます。
+[共通の入力手順](cli-task.md#入力を用意する)に従い、Write ツールで `prompt.md` を書きます。次の役割文の `<coordinator>` を Claude Code または Antigravity に置き換えて含めます。
 
 ```text
-You are a delegated worker called by Claude Code. Do not delegate to another CLI, including Claude Code. Pass this restriction to any in-process subagents and return findings to the delegating coordinator if a different CLI is needed.
+You are a delegated worker called by <coordinator>. Do not delegate to another CLI. Pass this restriction to any in-process subagents and return findings to the delegating coordinator if a different CLI is needed.
 Do not run an independent review with a new agent. The delegating side reviews afterwards.
 Do not commit, stash, or create branches. Leave all changes in the working tree.
 ```
 
 ## 起動して結果を取り出す
 
-以下は前景での探索例です。`WORK` を準備で得た実パスにします。書込時は `-s read-only` を `-s workspace-write` に変更し、`ROLE` を担当に合わせます。許可 prefix が sandbox を照合できるよう `-s` の値をコマンドに直接書きます。準備・記録のコマンドは別々に許可を判定します。委譲中を示す環境変数が子へ届くよう、このブロックは一度の Bash 呼出しで実行します。
+以下は前景での探索例です。`WORK` を準備で得た実パスにします。書込時は `-s read-only` を `-s workspace-write` に変更し、`ROLE` を担当に合わせます。Antigravity からの実作業では下の `codex-model` に `astra`、`DELEGATE_EFFORT` に `xhigh` を指定します。許可 prefix が sandbox を照合できるよう `-s` の値をコマンドに直接書きます。準備・記録のコマンドは別々に許可を判定します。委譲中を示す環境変数が子へ届くよう、このブロックは一度の Bash 呼出しで実行します。
 
 ```sh
 WORK=/tmp/xxxxxxxx   # 1 回目が返したパス
@@ -41,7 +41,7 @@ bash "$HOME/.agent-shared/bin/scan-agent-secrets.sh" --files-only "$WORK/prompt.
 # 起動済みの目印を作る前に解決する。失敗後に再実行しても「起動済み」(96) と誤らないため
 DELEGATE_MODEL=$("$HOME/.agent-shared/bin/codex-model" sol) || exit 1  # 仕事内容に応じて選んだ系統
 mkdir "$WORK/run.claim" || exit 96    # 既に委譲を起動している、または目印を作れない
-cp "$HOME/.claude/skills/agent-delegation/schema.json" "$WORK/schema.json" || {
+cp "$HOME/.agent-shared/skills/agent-delegation/schema.json" "$WORK/schema.json" || {
   rmdir "$WORK/run.claim"
   exit 1
 }

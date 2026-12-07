@@ -15,10 +15,10 @@ description: SessionStart・毎入力の記憶が届かないとき（子エー�
 
 ## 索引・本文を取り直す
 
-`~/.claude/memory` と `~/.codex/memory` は記憶 repo の clone へのリンクです。`bash ~/.agent-shared/bin/resolve-memory-dir.sh` は `AGENT_MEMORY_DIR`・`GHQ_ROOT`・global の `ghq.root` の順で場所を決め、どれも無ければ `~/dev/src` の下を使います。
+以下の `~/.agent-shared/memory` は記憶 repo の場所です。更新後に `setup.sh` を実行していない端末や、そこが記憶 repo を指さない場合は、`~/.claude/memory`・`~/.codex/memory` または `bash ~/.agent-shared/bin/resolve-memory-dir.sh` の出力から記憶 repo を選びます。以降のコマンドにもそのパスを使います。`bash ~/.agent-shared/bin/resolve-memory-dir.sh` は `AGENT_MEMORY_DIR`・`GHQ_ROOT`・global の `ghq.root` の順で場所を決め、どれも無ければ `~/dev/src` の下を使います。
 
-1. SessionStart は同期を試み、索引・CORE・現在のプロジェクト本文を渡します。未同期の表示があれば最新版とみなしません。SessionStart の注入も警告もなければ `git -C <agent home>/memory show main:MEMORY.md` で索引を読みます。同じ方法で `main:CORE.md` も読みます。
-2. 会話に索引がなく、まだ読んでいなければ上記の `git show` で読みます。依頼の対象・操作・制約で選んだパスを、空白で区切って `bash ~/.agent-shared/hooks/inject-memory.sh <agent home>/memory lookup '<索引の相対パス>'` にまとめて渡します。helper が検査して本文を返します。件数上限で未取得と表示されたパスは次の呼び出しへ渡します。索引を読めなければ同じ helper に検索語を渡し、本文が取得上限を超えれば表示された commit を `git show` で読みます。
+1. SessionStart は同期を試み、索引・CORE・現在のプロジェクト本文を渡します。未同期の表示があれば最新版とみなしません。SessionStart の注入も警告もなければ `git -C ~/.agent-shared/memory show main:MEMORY.md` で索引を読みます。同じ方法で `main:CORE.md` も読みます。
+2. 会話に索引がなく、まだ読んでいなければ上記の `git show` で読みます。依頼の対象・操作・制約で選んだパスを、空白で区切って `bash ~/.agent-shared/hooks/inject-memory.sh ~/.agent-shared/memory lookup '<索引の相対パス>'` にまとめて渡します。helper が検査して本文を返します。件数上限で未取得と表示されたパスは次の呼び出しへ渡します。索引を読めなければ同じ helper に検索語を渡し、本文が取得上限を超えれば表示された commit を `git show` で読みます。
 3. シェルのない子エージェントには、委譲元が確定版の関連本文を依頼に含めます。子はその本文を使い、判断に足りない分を委譲元に返します。
 
 現在の方針は [決定の取得と保存](../capturing-memory/SKILL.md#決定の取得と保存)で範囲を指定します。類似の経験は [事例を探す](../memory-consolidate/SKILL.md#事例を探す)で選び、通常の取得で前後も読みます。未分類の文書も索引と本文から取得できます。保存は [capturing-memory](../capturing-memory/SKILL.md)、整理は [memory-consolidate](../memory-consolidate/SKILL.md) に従います。

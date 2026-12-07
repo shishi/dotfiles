@@ -1,0 +1,25 @@
+{
+  "personal-memory": {
+    "SessionStart": [
+      {"type": "command", "command": "bash ~/.agent-shared/hooks/antigravity-hook.sh memory-startup", "timeout": 20}
+    ],
+    "PreInvocation": [
+      {"type": "command", "command": "bash ~/.agent-shared/hooks/antigravity-hook.sh memory-lookup", "timeout": 20}
+    ]
+  },
+  "herdr-nudge": {
+    "SessionStart": [
+      {"type": "command", "command": "bash ~/.agent-shared/hooks/antigravity-hook.sh herdr-nudge", "timeout": 10}
+    ]
+  },
+  "outward-write-readback": {
+    "PostToolUse": [
+      {"matcher": "run_command", "hooks": [
+        {"type": "command", "command": "bash ~/.agent-shared/hooks/antigravity-hook.sh outward-readback-capture", "timeout": 30}
+      ]}
+    ],
+    "PostInvocation": [
+      {"type": "command", "command": "bash ~/.agent-shared/hooks/antigravity-hook.sh outward-readback-emit", "timeout": 10}
+    ]
+  }
+}

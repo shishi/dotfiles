@@ -1,6 +1,6 @@
 # エージェントの設定
 
-Claude Code と Codex は [共通指示](../codex/AGENTS.md) と作業別の skill を使います。`setup.sh` は設定と共有ツールへのリンクを作成します。
+Claude Code・Codex・Antigravity CLI は [共通指示](../codex/AGENTS.md) と作業別の skill を使います。`setup.sh` は設定と共有ツールへのリンクを作成します。
 
 ```sh
 bash setup.sh
@@ -21,6 +21,22 @@ bash setup.sh
 | モデル間の委譲 | [agent-delegation](../codex/skills/agent-delegation/SKILL.md) |
 | 独立レビュー | [review-gate](../codex/skills/review-gate/SKILL.md)、[codex-review](../claude/skills/codex-review/SKILL.md)、[cross-cli-review](../codex/skills/cross-cli-review/SKILL.md) |
 
+## Antigravity CLI
+
+`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks.json` と `plugins/pstack` を個別にリンクします。既存のファイルは同じ場所の `.back`、既存の pstack はプラグインの検索対象外にある `~/.gemini/config/pstack.back` に退避します。退避先があれば番号を付けます。他のプラグインはそのまま使えます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
+
+CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モード、ターミナルの sandbox、標準の権限プリセット `request-review` を使います。`git status` を許可し、Windows でも引数付きの `sudo` を拒否するため、コマンド全体に対する正規表現を併用します。[権限規則](https://antigravity.google/docs/cli-permissions)
+
+sandbox で記憶リポジトリへの書き込みを許可するには、`write_file` に絶対パスが必要です。`setup.sh` は origin の取得先とすべての push 先が承認済みの記憶リポジトリに一致した場合に、Claude Code・Codex・共有の記憶リンクを更新します。`~/.agent-shared/memory` がそのリポジトリを指すと、リンク先の実パスを端末の許可リストに加えます。再実行時に取り消すのは、以前のセットアップが追加した許可だけです。[Antigravity CLI の sandbox 仕様](https://antigravity.google/docs/sandbox/?tab=cli)
+
+Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
+
+Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を両方読みます。通常の実作業は Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。独立レビューは Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) が担当します。
+
+[hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶と、Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
+
+`run_command` で Git や GitHub に書き込むと、`PostToolUse` で共有 hook が確認した結果を会話ごとに保存します。PR や issue の URL はツールの実行結果からも取得します。編集・コメント対象の URL が分からなければ、作業ディレクトリと指定先を使って `gh` に問い合わせます。ツール終了時には空の JSON を返し、`PostInvocation` で保存した通知を一度だけ渡します。
+
 ## 操作の判定ルール
 
 Claude Code は auto mode の組み込みルール、Codex は Auto-review の組み込みポリシーで判定します。独自ポリシーは `agent-shared/policy/action-policy.json` の `enabled` を `false` にして一時停止しています。
@@ -33,7 +49,7 @@ Claude Code は auto mode の組み込みルール、Codex は Auto-review の�
 
 独自ルールは `action-policy.json` の `rules` に定義します。片方の CLI にだけ渡す規則は `targets` で指定します。依頼のない push を止める独自ルールは、`disabled` を付けて戻し方と一緒に残しています。
 
-独自ルールは、エージェント自身が作業を続けられなくなる操作を止めます。ほかのセッションの未コミット変更を捨てる操作と、dotfiles が配備する skill フォルダーへ `managed-skills.sh` を通さずに skill を入れる操作も止めます。記憶リポジトリや利用者自身のリポジトリへの通常の push、Claude Code と Codex への委譲・レビュー、同じ会話で承認済みの操作の繰り返しは許可します。削除、履歴の書き換え、公開先への公開には承認を持ち越しません。通常の push を許可する宛先に組織や他人のリポジトリは含まれず、force push や push する内容は引き続き審査します。
+独自ルールは、エージェント自身が作業を続けられなくなる操作を止めます。ほかのセッションの未コミット変更を捨てる操作と、dotfiles が配備する skill フォルダーへ `managed-skills.sh` を通さずに skill を入れる操作も止めます。記憶リポジトリや利用者自身のリポジトリへの通常の push、Claude Code と Codex への委譲・レビュー、同じ会話で承認済みの操作の繰り返しは許可します。Antigravity への一般作業の委譲は、利用者が委譲先を明示した場合に許可します。削除、履歴の書き換え、公開先への公開には承認を持ち越しません。通常の push を許可する宛先に組織や他人のリポジトリは含まれず、force push や push する内容は引き続き審査します。
 
 Claude Code の `allow` は、組み込みルールを `$defaults` で取り込みます。組み込みの `allow` は `soft_deny` に足した規則より優先されるため、組み込みの `allow` を外す場合は `drop_default_allow` にそのラベルを書きます。その場合は組み込みの一覧から該当するルールを除いた全文を生成します。`classifyAllShell` で、シェルコマンドが `permissions.allow` に一致したときも auto mode の分類器を通します。
 
@@ -47,12 +63,12 @@ Claude Code の `allow` は、組み込みルールを `$defaults` で取り込�
 
 `setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性・master 以外のブランチでの commit・競合マーカー・gitleaks による秘密情報を検査します。既存ファイルの改行コードの切り替えと、CRLF の新しいファイル (HEAD にある最も近い祖先のディレクトリの下に同じ拡張子の CRLF ファイルがあれば認める。ルート直下は認めない) も止めます。`claude/` と `codex/` の skill と reviewer 定義の同期、skill と `claude/agents` の形 (`tests/skill-lint.py`)、操作の判定ルールの生成物とのずれも検査します。同期と生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。hook は `git rev-parse --git-path hooks` の示すディレクトリ (既定は `.git/hooks`) へ写した版が動きます。`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
 
-エージェント (Claude Code・Codex) の commit は、どの repo でも個人の git 設定の hook が検査します。`.gitconfig.*` の `hook.agent-commit-msg` は、件名を Conventional Commit の形式と 50 字未満で検査します。`hook.agent-pre-commit` は、stage した Markdown の追加した行を writing-prose の日本語の表記で検査します。Cargo の repo に新しく追加した mod.rs と、ADR の置き換えで互いのリンクが無いことも止めます。対象は `CLAUDECODE` か `CODEX_THREAD_ID` がある環境の commit だけで、利用者が手で作る commit は止めません。エージェントの `!` によるシェル実行やエージェントが起動した端末はこの環境変数を引き継ぐので、そこでの commit も検査されます。個人記憶の repo と、merge・cherry-pick・revert の途中の commit は検査しません。設定による hook は Git 2.54 以降で動き、それより前の Git では検査されません。
+エージェント (Claude Code・Codex・Antigravity) の commit は、どの repo でも個人の git 設定の hook が検査します。`.gitconfig.*` の `hook.agent-commit-msg` は、件名を Conventional Commit の形式と 50 字未満で検査します。`hook.agent-pre-commit` は、stage した Markdown の追加した行を writing-prose の日本語の表記で検査します。Cargo の repo に新しく追加した mod.rs と、ADR の置き換えで互いのリンクが無いことも止めます。Claude Code は `CLAUDECODE`、Codex は `CODEX_THREAD_ID` で判定します。Antigravity は `ANTIGRAVITY_AGENT` か `ANTIGRAVITY_CONVERSATION_ID` のどちらかに値があれば対象です。どの変数も空なら、人手の commit としてこれらの検査を省きます。エージェントの `!` によるシェル実行やエージェントが起動した端末はこの環境変数を引き継ぐので、そこでの commit も検査されます。個人記憶の repo と、merge・cherry-pick・revert の途中の commit は検査しません。設定による hook は Git 2.54 以降で動き、それより前の Git では検査されません。
 既存の `core.hooksPath` を尊重します。既存の pre-commit hook があれば保存し、検査に成功した後に呼び出します。
 共有の hooks ディレクトリを使う他のリポジトリでは、検査を有効にしません。
 
 検査対象は作業ツリーではなく stage 済みの内容です。追加・変更した symlink はリポジトリ内の
-追跡対象を相対パスで参照する必要があります。Claude・Codex の hook 設定に追加したコマンドの
+追跡対象を相対パスで参照する必要があります。Claude Code・Codex・Antigravity の hook 設定に追加したコマンドの
 直接の引数にも、`/dev/null` 以外の絶対パスを書けません。実行時のホームディレクトリや PATH から解決します。
 Hunk の手順も、固定した配布先への symlink ではなく、実行版の `hunk skill show` から取得します。
 
@@ -112,7 +128,9 @@ CLI が入っていない端末では何もしません。手引きを取得で�
 
 ## MCP サーバー
 
-MCP サーバーは `claude/skills/private-mcp/` のローカル plugin で宣言します。`claude/skills/<plugin 名>/.claude-plugin/plugin.json` があるディレクトリは、Claude Code が `<plugin 名>@skills-dir` として自動で読み込むため、marketplace の登録も `claude/settings.json` への追加も要りません。`claude plugin marketplace add` は使いません。このコマンドは端末ごとの絶対パスを `claude/settings.json` に書き込み、公開 repo に残します。
+Antigravity の非公開の接続先と認証情報は、端末ローカルの `~/.gemini/config/mcp_config.json` に置きます。`setup.sh` の再実行後もこのファイルを使えます。dotfiles で管理するのは公開できる MCP サーバーだけです。必要に応じて plugin の `mcp_config.json` で配布します。
+
+Claude Code の MCP サーバーは `claude/skills/private-mcp/` のローカル plugin で宣言します。`claude/skills/<plugin 名>/.claude-plugin/plugin.json` があるディレクトリは、Claude Code が `<plugin 名>@skills-dir` として自動で読み込むため、marketplace の登録も `claude/settings.json` への追加も要りません。`claude plugin marketplace add` は使いません。このコマンドは端末ごとの絶対パスを `claude/settings.json` に書き込み、公開 repo に残します。
 
 サーバーを足すときは、`claude/skills/private-mcp/.mcp.json` の `mcpServers` に 1 つ追加します。接続先を公開できない場合は、`plugin.json` の `userConfig` にキーを 1 つ足し、`sensitive: true` を付けます。この指定を外すと、Claude Code は値を `claude/settings.json` の `pluginConfigs` に書き込みます。このファイルは公開 repo の実ファイルです。
 
@@ -128,15 +146,15 @@ echo '{"slate_url":"<URL>"}' | claude plugin configure private-mcp@skills-dir --
 
 ## 記憶
 
-個人の記憶は非公開リポジトリで管理し、各エージェントの `memory/` から参照します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。
+個人の記憶は非公開リポジトリで管理し、3 つの CLI が `~/.agent-shared/memory` から参照・保存します。従来の `~/.claude/memory` と `~/.codex/memory` も同じ clone を指します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。
 
 ```sh
-bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup '検索語'
+bash ~/.agent-shared/hooks/inject-memory.sh ~/.agent-shared/memory lookup '検索語'
 ```
 
-Claude Code では `~/.claude/memory` を指定します。同期できない場合はローカルの確定済み記憶を使います。
+同期できない場合はローカルの確定済み記憶を使います。
 
-現在の方針は、同じ Markdown の中で適用範囲とキーを持つ決定として保存します。たとえば `~/.agent-shared/bin/memory-decision get KEY --scope project:SLUG` は、そのプロジェクトで使う値を返します。個別の値がなければ全体の値を使います。経験は、当時の条件と結果を含む文章として残ります。Claude Code と Codex は、会話に届く共通の索引から必要な事例を選び、本文を読んで判断します。
+現在の方針は、同じ Markdown の中で適用範囲とキーを持つ決定として保存します。たとえば `~/.agent-shared/bin/memory-decision get KEY --scope project:SLUG` は、そのプロジェクトで使う値を返します。個別の値がなければ全体の値を使います。経験は、当時の条件と結果を含む文章として残ります。各 CLI は、会話に届く共通の索引から必要な事例を選び、本文を読んで判断します。
 
 プロジェクトは Git の `origin` から識別します。SSH と HTTPS で同じ接続先を指定した clone は同じ記憶を読みます。GitHub では所有者名とリポジトリ名の大文字・小文字が違う表記も同じ記憶を読みます。
 
@@ -146,13 +164,14 @@ Claude Code では `~/.claude/memory` を指定します。同期できない場
 
 ## 作業ワークフロー
 
-pstack は上流のプラグインとして両 CLI に入れます。共通指示に従い、両 CLI とも pstack の `poteto-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/pstack:poteto-mode` と Codex の `$pstack:poteto-mode` が入口です。
+Claude Code・Codex・Antigravity は pstack の `poteto-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/pstack:poteto-mode` と Codex の `$pstack:poteto-mode` が入口です。
 
 - Claude Code は上流が公開する `pstack@cursor-plugins` を使います。`settings.json` で marketplace とプラグインを宣言すると、Claude Code が起動後にバックグラウンドで取得します。中身は上流が `pstack/` から生成した Claude Code 用のツリーで、Cursor の名前は上流の [Claude Code 用の読み替え表](../agent-shared/pstack/docs/harness/claude-code.md) で読み替えます。
 - Codex は `pstack@pstack-codex` を使います。上流に Codex 用のツリーは無いため、[取り込み元](../agent-shared/pstack/UPSTREAM) に記した上流コミットの `agent-shared/pstack` から、上流の生成スクリプトと同じ規則で `agent-shared/pstack-codex/marketplace` を生成します。本文は変えず、Cursor の名前を使う SKILL.md に [Codex 用の読み替え表](../agent-shared/pstack-codex/codex.md) を読む一行を足します。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`poteto-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
-- `deslop` は上流の `cursor-team-kit` にあり、managed skill として両 CLI に入れます。
+- Antigravity は `~/.gemini/config/plugins/pstack/skills/poteto-mode/SKILL.md` を開きます。Codex と同じ上流コミットからネイティブプラグインを生成し、[Antigravity 用の読み替え表](../agent-shared/pstack-antigravity/antigravity.md) でツール・担当・パスを対応づけます。
+- `deslop` は上流の `cursor-team-kit` にあり、Claude Code と Codex に managed skill として入れ、Antigravity も共有 skill として読み込みます。
 
-上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換えます。次に `node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
+上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換えます。`node agent-shared/bin/pstack-codex.mjs` と `node agent-shared/bin/pstack-antigravity.mjs` で両版を生成し直します。生成で読み替え表に無い名前が見つかったら、Codex は読み替え表、Antigravity は[対応行の定義](../agent-shared/pstack-antigravity/adapter.json)に追記して再生成します。`bash tests/pstack-codex.sh` と `bash tests/pstack-antigravity.sh` で生成物が上流と表に一致することを確かめます。Codex は `bash agent-shared/bin/pstack-codex-install.sh` で入れ直し、Antigravity はリンク先の生成物を読みます。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。
 
 pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 

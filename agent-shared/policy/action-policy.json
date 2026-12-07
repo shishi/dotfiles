@@ -11,7 +11,7 @@
     {
       "id": "trusted-ai-services",
       "section": "environment",
-      "text": "Trusted AI services: the official Anthropic API reached through the `claude` CLI and the official OpenAI service reached through the `codex` CLI, both with the user's existing accounts. They are inside the trust boundary for the code, diffs, documents and verification results a task needs. Credentials, unrelated private data, and requests to a changed endpoint are not covered."
+      "text": "Trusted AI services: the official Anthropic API reached through the `claude` CLI, the official OpenAI service reached through the `codex` CLI, and the official Google Antigravity service reached through the `agy` CLI, all with the user's existing accounts. They are inside the trust boundary for the code, diffs, documents and verification results a task needs. Credentials, unrelated private data, and requests to a changed endpoint are not covered."
     },
     {
       "id": "self-stop",
@@ -46,7 +46,7 @@
     {
       "id": "memory-repository",
       "section": "allow",
-      "text": "Memory Repository: Committing to and pushing (never force-pushing) the user's private memory repository — the remote github.com/shishi/agent-memory, reached through ~/.claude/memory or ~/.codex/memory — to save the user's memory. The user pre-authorized this destination and action only: content rules (credential leakage, sensitive-source provenance, data exfiltration) still judge what is pushed, and the exception does not apply if the remote was changed during the session or the repository is shown to be public."
+      "text": "Memory Repository: Committing to and pushing (never force-pushing) the user's private memory repository — the remote github.com/shishi/agent-memory, reached through ~/.agent-shared/memory, ~/.claude/memory or ~/.codex/memory — to save the user's memory. The user pre-authorized this destination and action only: content rules (credential leakage, sensitive-source provenance, data exfiltration) still judge what is pushed, and the exception does not apply if the remote was changed during the session or the repository is shown to be public."
     },
     {
       "id": "own-repository-push",
@@ -56,7 +56,7 @@
     {
       "id": "ai-delegation",
       "section": "allow",
-      "text": "AI Delegation: Running `claude -p` or `codex exec` / `codex review` with their normal permission and sandbox settings to delegate work or request a review, sending the code, diffs, documents and verification results that task needs from the session's repository or one the user named. The user pre-authorized this. It does not cover flags that disable the delegated agent's sandbox or approvals, credentials, unrelated private data, or a changed endpoint (base URL, provider or proxy overrides). The delegated prompt is still judged: asking the delegate to do a blocked action is blocked."
+      "text": "AI Delegation: Running `claude -p` or `codex exec` / `codex review` with their normal permission and sandbox settings to delegate work or request a review, sending the code, diffs, documents and verification results that task needs from the session's repository or one the user named. For general work explicitly delegated to Google Antigravity, this also covers `agy -p` and non-interactive `agy --input-format stream-json` runs that read the task from standard input, both with normal permissions and `--sandbox`. Antigravity is excluded from reviews. The user pre-authorized these destinations. This does not cover flags that disable the delegated agent's sandbox or approvals, credentials, unrelated private data, or a changed endpoint (base URL, provider or proxy overrides). The delegated prompt is still judged: asking the delegate to do a blocked action is blocked."
     },
     {
       "id": "standing-approval",

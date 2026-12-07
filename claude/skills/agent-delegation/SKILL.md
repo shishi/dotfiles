@@ -1,6 +1,6 @@
 ---
 name: agent-delegation
-description: pstack 以外の次の場面で使います。作業・レビュー・受入を子や別スレッドへ割り当てるか決めるとき、別 CLI に一般作業を委譲するとき（旧 claude-delegate・codex-delegate）、委譲・長い実行の起動・観測・待機・モデル代替を扱うとき。
+description: Antigravity の実作業を別 CLI に委譲するときと、pstack 以外の次の場面で使います。作業・レビュー・受入を子や別スレッドへ割り当てるか決めるとき、別 CLI に一般作業を委譲するとき（旧 claude-delegate・codex-delegate）、委譲・長い実行の起動・観測・待機・モデル代替を扱うとき。
 ---
 
 # エージェントに作業を割り当てる
@@ -8,6 +8,8 @@ description: pstack 以外の次の場面で使います。作業・レビュー
 ## 誰に何を渡すか
 
 通常は Codex が司令塔を務め、Claude Code で始めた作業は Claude Code が続けます。着手時に調査・実装・検証を見渡し、調査から変更・検証までを独立して進められる範囲を切り出します。担当は必要なツールと権限・既存の文脈・統合の手間・同種作業の実績・レビューに残す利用枠で選びます。並列編集は worktree を分けます。
+
+Antigravity (`agy`) で始めた場合は agy が司令塔です。利用枠が少ないため、短い変更や pstack の工程も含め、コード・設定・文書・テストの作成と編集は Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。両 CLI が使えない場合は実作業を保留し、理由・試した経路・残件を報告して利用者の判断を待ちます。直接編集は利用者が明示した場合に限ります。Herdr Core 内では子端末で実行します。
 
 別 CLI を起動するのは最上位の司令塔だけです。再割当と独立レビューの編成も司令塔が決めます。直接起動やレビューでも、別 CLI への再委譲禁止を受託側に伝えます。同じツール内の子にも受託範囲とこの制約を引き継がせます。担当・モデルの変更が必要なら根拠を添えます。
 
@@ -20,8 +22,8 @@ description: pstack 以外の次の場面で使います。作業・レビュー
 | Codex 内の子 | [Codex の役割・モデル選択](references/codex-children.md) |
 | Claude Code 内の子 | [Claude Code の役割・モデル選択](references/claude-children.md) |
 | 別 CLI の起動（一般作業・レビュー・対話） | [認証・送信先の確認と実行記録](references/execution.md) |
-| 最上位の司令塔から別 CLI へ一般作業を委譲 | [依頼文の準備・成果の照合](references/cli-task.md)と、委譲先の権限・モデル・実行コマンド（[Codex](references/to-codex.md) または [Claude Code](references/to-claude.md)） |
-| 独立レビュー | `review-gate` で編成・順序・採否を決め、別 CLI の実行には `cross-cli-review` または `codex-review` を使う |
+| 最上位の司令塔から別 CLI へ一般作業を委譲 | [依頼文の準備・成果の照合](references/cli-task.md)と、委譲先の権限・モデル・実行コマンド（[Codex](references/to-codex.md) または [Claude Code](references/to-claude.md)）。利用者が一般作業の委譲先に明示した場合だけ [Antigravity](references/to-agy.md) を使う |
+| 独立レビュー | `review-gate` で編成・順序・採否を決め、agy は利用枠のため除外し、Claude (Opus / high) と Codex (Astra / xhigh) から始める。司令塔別の代替と起動手順は `review-gate` に従う |
 | Herdr Core の子端末 | `herdr-core` の「このリポジトリでの補足」。非対話の委譲・レビューでは子端末での起動・観測・回収手順も読む |
 | モデルが利用不能、または代替を選ぶ | [候補・引取条件](references/model-fallback.md) |
 

@@ -1,3 +1,6 @@
 codex/config.toml filter=codex-config
+antigravity/settings.json filter=antigravity-settings
+agent-shared/pstack/** text=auto eol=lf
+agent-shared/pstack-antigravity/** text=auto eol=lf
 # hook は sh が直接読むので、Windows の checkout でも LF で展開する
 agent-shared/git-hooks/* text eol=lf

@@ -12,7 +12,7 @@ _AGENT_MARKERS = {}
 
 
 def setUpModule():
-    for name in ("CLAUDECODE", "CODEX_THREAD_ID"):
+    for name in ("CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"):
         if name in os.environ:
             _AGENT_MARKERS[name] = os.environ.pop(name)
 

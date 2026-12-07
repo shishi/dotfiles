@@ -49,19 +49,22 @@ repo 内の設計・移行手順・計測・関連記憶、global・project の 
 
 ## エンジンを選ぶ
 
-仕様・スコープは元の依頼を照合し、正しさ・設計は同系統の新規 reviewer と別系統の reviewer が同じ実装・前提を検証します。事前に他レーンの結論や自己評価を渡しません。
+どの司令塔でも、利用枠の少ない Antigravity (`agy`) はレビューエンジンから除外します。Claude Code (Opus / high) と Codex (Astra / xhigh) の両系統が同じ実装・前提を検証します。事前に他レーンの結論や自己評価を渡しません。
 
-| 司令塔 | spec-scope | 同系統 correctness / adversarial | 他系統 correctness / adversarial |
+| 司令塔 | spec-scope | correctness / adversarial の担当 | 同じ対象を確認するもう一方の担当 |
 |---|---|---|---|
 | Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`codex-review`、Astra / xhigh) |
 | Codex | Codex の新規観点 agent | Astra の新規観点 agent / xhigh(司令塔が Sol でも同じ) | Claude CLI(`cross-cli-review`、Opus / high) |
+| Antigravity (agy) | Claude CLI と Codex CLI の両方 | Claude CLI (Opus / high) | Codex CLI (Astra / xhigh) |
+
+Antigravity が司令塔なら、spec-scope・correctness・adversarial の全観点を両 CLI で実行します。各依頼には、配備済みの `~/.claude/agents/<観点>-reviewer.md` の frontmatter を除いた本文と、固定した入力を渡します。起動には `~/.codex/skills/cross-cli-review/SKILL.md` の Claude 用と `~/.claude/skills/codex-review/SKILL.md` の Codex 用の読み取り専用コマンドを使い、依頼文の委譲元に Antigravity、`PERSPECTIVE` に実際の観点を指定します。
 
 曜日による制限はありません。両系統に同じ基準 commit・逐語要件・既存保証・総差分・新規本文・検証結果を渡します。観点の分担や自己点検だけでは同一対象の独立確認を満たしません。
 
-- 新規 agent は Claude Code の Agent tool または Codex の spawn agent で対応する spec-scope-reviewer / correctness-reviewer / adversarial-reviewer を起動し、組成済み入力と focus を渡して 1 パス実行します。
-- 外部 CLI は最上位の司令塔が対応する review skill で観点・入力・focus を渡して 1 パス実行します。Herdr Core では別々の子端末から回収します。受託者は再委譲・ゲートの再起動をしません。
-- 実行可否は認証・モデル・権限と結果の受領で確かめます。モデルだけの問題は agent-delegation の許容候補を使い、サービス全体の障害は「観点レーンの障害から復旧する」へ進みます。エンジンを替えても観点と逐語入力の要件を保ちます。
-- 両系統・特定モデル・独立性が必須なら、欠けた結果を他系統や自己点検で補いません。他の場合は所定の代替と自己代替を使い、モデルと失った独立性を示します。必要な結果がそろうまで通過・マージ可とせず、独立した作業は進めます。
+- Claude Code または Codex が司令塔なら、新規 agent は Claude Code の Agent tool または Codex の spawn agent で対応する spec-scope-reviewer / correctness-reviewer / adversarial-reviewer を起動し、組成済み入力と focus を渡して 1 パス実行します。
+- 外部 CLI は最上位の司令塔が上表の手順で観点・入力・focus を渡して 1 パス実行します。Herdr Core では別々の子端末から回収します。受託者は再委譲・ゲートの再起動をしません。
+- 実行可否は認証・モデル・権限と結果の受領で確かめます。モデルだけが使えない場合は Codex は Astra / xhigh → Sol / high、Claude は Opus / high → Fable / high の順で試します。復旧の順序は「観点レーンの障害から復旧する」に従います。エンジンを替えても観点と逐語入力の要件を保ちます。
+- Antigravity が司令塔なら全観点で両系統の結果が必要です。いずれかが欠ければ未通過とし、不足と理由を報告します。Claude Code・Codex が司令塔なら復旧手順に従い、許容する独立担当を尽くした場合に限り自己代替できます。依頼でモデル・系統・独立性が必須ならその条件を維持します。
 
 新規 agent・外部 CLI のどちらにも組成済み本文を渡し、実装した会話の履歴や判断過程は渡しません。reviewer が見るのは成果物と根拠であり、作成側の思考の流れではないためです。大きな入力は呼び出し側が組成したファイルで渡せますが、reviewer が利用できる読取手段を指定し、全本文の読了を確認します。対象の選別を reviewer に委ねず、切り詰めや読取失敗があれば回収します。Claude CLI には Bash を与えず、全対象と必要な周辺文脈を入力に含めます。
 
@@ -105,7 +108,7 @@ Git 管理外に、原因・版・条件・破る要件・証拠・採否の理�
 1. 対象が空なら「レビュー対象なし」で終了します。対象があればゲートとエンジンを決めます。
 2. 組成した対象本文・差分・前提・証拠を、各レーンへ渡す形のまま Git 管理外の入力ファイルへ固定し、結果の照合と後続の差分取得まで保持します。
 3. **dispatch の前に secrets-scan を直列で実行し、検出ゼロを確認します。** 作業ツリーの未コミット変更と、手順 2 で固定した入力ファイル (基準版からの commit 済み差分・PR の差分と本文・Git 外の成果物を含む) を検査します。渡し方は secrets-scan の「対象」に従います。検査した後に入力ファイルを変えたら、検査し直してから渡します。検出内容を外部 API へ送りません。
-   必要な観点を新規 reviewer と他方の CLI へ dispatch し、各 1 パスの結果を回収します。各レーンの結果を回収したら、実際に確認された入力と対象版を採否の一覧へ結び付けます。
+   必要な観点を上表の各担当へ dispatch し、各 1 パスの結果を回収します。各レーンの結果を回収したら、実際に確認された入力と対象版を採否の一覧へ結び付けます。
    全 reviewer の focus に、固定した確認基準と「受け入れてよいかを判定し、受け入れられない場合は
    到達条件・破る要件または既存保証・引用と反例を示す」を含めます。結果は受入可否と根拠・
    修正必須の候補・任意改善・不足する証拠を区別して返させます。指摘の発見数を成果にしません。仕様が触れていない挙動は、依頼と実物から根拠を示せる範囲で通常の利用者が期待する結果を基準に判定させ、仕様に書かれていないことだけを許容の根拠にさせません。新機能や未決定の業務ルールは要件に加えません。対象外として判定を見送った挙動は理由とともに 1 行ずつ列挙させ、司令塔が各項目の扱いを決めます。黙って落とした論点を作らないためです。reviewer は対象を変更せず、別の reviewer や子 agent も起動しません。対象が大きければ自分で分けて読み、その旨を返させます。spec-scope の focus には、対象ごとの必要な結果と実物・証拠の対応、および対象や結果の除外を原文が支えるかの照合を含めます。文書・issue は要件だけでなく事実・参照先・手順・記述間の整合性も確認させます。反復の管理はゲートが担います。

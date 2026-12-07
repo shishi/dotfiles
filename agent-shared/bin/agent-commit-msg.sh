@@ -1,9 +1,9 @@
 #!/bin/sh
-# どの repo でも、エージェント (Claude Code・Codex) が作る commit の件名を git-commit skill の形式に合わせる。
+# どの repo でも、エージェント (Claude Code・Codex・Antigravity) が作る commit の件名を git-commit skill の形式に合わせる。
 # 個人の git 設定の hook (hook.agent-commit-msg) から commit-msg として呼ばれる。利用者が手で作る commit は止めない。
 # エージェントのシェル実行やエージェントが開いた端末は環境変数を引き継ぐので検査する。
 set -eu
-[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ] || exit 0
+[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-}" ] || exit 0
 # 個人記憶の repo への保存は検査しない (利用者の指定)。場所は記憶の仕組みと同じ方法で求める。
 # 記憶 repo の別 worktree も外すため、Git の共通ディレクトリで比べる。
 memory=$(bash "$(dirname "$0")/resolve-memory-dir.sh" 2>/dev/null || :)

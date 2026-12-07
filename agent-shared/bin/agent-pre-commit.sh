@@ -1,9 +1,9 @@
 #!/bin/sh
-# どの repo でも、エージェント (Claude Code・Codex) が作る commit の、stage した Markdown の追加した行を
+# どの repo でも、エージェント (Claude Code・Codex・Antigravity) が作る commit の、stage した Markdown の追加した行を
 # writing-prose の日本語の表記の決まりで検査する。個人の git 設定の hook (hook.agent-pre-commit) から呼ばれる。
 # 利用者が手で作る commit は止めない。
 set -eu
-[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}" ] || exit 0
+[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-}" ] || exit 0
 # 個人記憶の repo への保存は検査しない (利用者の指定)。場所は記憶の仕組みと同じ方法で求める。
 # 記憶 repo の別 worktree も外すため、Git の共通ディレクトリで比べる。
 memory=$(bash "$(dirname "$0")/resolve-memory-dir.sh" 2>/dev/null || :)

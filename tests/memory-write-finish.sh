@@ -2,7 +2,7 @@
 # finish が指定 path だけを publish し、成功・失敗のどちらでも lock を解放する契約を検証する。
 set -u
 # 実行したエージェントの印を消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
-unset CLAUDECODE CODEX_THREAD_ID
+unset CLAUDECODE CODEX_THREAD_ID ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
 
 case "$(uname -s)" in
   MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;

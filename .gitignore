@@ -18,6 +18,9 @@
 !/claude/skills/
 !/claude/skills/**
 
+# Antigravity の設定を書き換える間の端末ローカルな一時ファイル
+/antigravity/.settings-*.tmp
+
 # Codex
 /.codex/worktrees
 /codex/*

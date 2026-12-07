@@ -23,7 +23,7 @@ class PortabilityTest(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
         # 実行中のエージェントの印は外し、エージェントの commit を試すテストだけで付ける
-        for name in ['CLAUDECODE', 'CODEX_THREAD_ID']:
+        for name in ['CLAUDECODE', 'CODEX_THREAD_ID', 'ANTIGRAVITY_AGENT', 'ANTIGRAVITY_CONVERSATION_ID']:
             self.env.pop(name, None)
         self.git('init', '-q', '-b', 'master')
         self.git('config', 'user.name', 'Test')
@@ -100,6 +100,33 @@ class PortabilityTest(unittest.TestCase):
         self.stage_hook(r'& "D:\profiles\example\agent.ps1"',
                         path='claude/settings.json', key='commandWindows')
         self.assertNotEqual(self.commit().returncode, 0)
+
+    def test_antigravity_flat_and_grouped_commands_are_checked(self):
+        self.install()
+        path = 'antigravity/hooks.json'
+        portable = 'bash ~/.agent-shared/hooks/example.sh'
+        config = {
+            'startup': {'enabled': False, 'SessionStart': [{'type': 'command', 'command': portable}]},
+            'tools': {
+                'PreToolUse': [{'matcher': '*', 'hooks': [{'type': 'command', 'command': portable}]}],
+                'PostToolUse': [{'matcher': 'run_command', 'hooks': [{'type': 'command', 'command': portable}]}],
+                'PostInvocation': [{'type': 'command', 'command': portable}],
+            },
+        }
+        for handler in [config['startup']['SessionStart'][0], config['tools']['PostInvocation'][0],
+                        config['tools']['PreToolUse'][0]['hooks'][0],
+                        config['tools']['PostToolUse'][0]['hooks'][0]]:
+            handler['command'] = 'bash /example/private/hook.sh'
+            self.write(path, json.dumps(config))
+            self.git('add', path)
+            result = self.commit()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(path, result.stderr)
+            handler['command'] = portable
+        self.write(path, json.dumps(config))
+        self.git('add', path)
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_absolute_hook_argument_with_equals_is_rejected(self):
         self.install()

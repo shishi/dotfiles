@@ -346,7 +346,13 @@ if ! IFS= read -r secret_pattern <"$(dirname "${BASH_SOURCE[0]}")/lib/memory-sec
   exit 2
 fi
 lookup_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/search-memory.py"
-py_bin=$(command -v python3 || command -v python) || py_bin=""
+py_bin=""
+for candidate in python3 python; do
+  if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c '' >/dev/null 2>&1; then
+    py_bin=$candidate
+    break
+  fi
+done
 if [ "$mode" = lookup ]; then
   [ -n "$py_bin" ] || { echo "python3 / python が見つからないため記憶を検索できません" >&2; exit 2; }
   snapshot=$(git -C "$MEMORY_DIR" rev-parse --verify 'main^{commit}') || {

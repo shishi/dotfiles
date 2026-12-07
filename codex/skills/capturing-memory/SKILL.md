@@ -37,6 +37,8 @@ description: 継続して使う個人方針・好み・訂正や、環境の知�
 
 ## 書き込み
 
+以下の `~/.agent-shared/memory` は記憶 repo の場所です。更新後に `setup.sh` を実行していない端末や、そこが記憶 repo を指さない場合は、`~/.claude/memory`・`~/.codex/memory` または `bash ~/.agent-shared/bin/resolve-memory-dir.sh` の出力から記憶 repo を選びます。以降のコマンドにもそのパスを使います。
+
 明示的な記憶依頼と小規模更新は親が実行します。日常の保存は元の作業と並行できて親の待ち時間が減る場合だけ委譲し、親のターン内に完了と lock 解放を確認します。対象がなければ空ファイルや no-op commit は作りません。
 
 1. 記憶 repo で `git rev-parse 'main^{commit}'` を実行し、完全な commit ID を控えます。その版の `CONVENTIONS.md` で保存基準・形式・ブランチ制約を確認します。同じ版を読んでいれば再読は不要です。記憶 repo は直接編集せず、Git 管理外の一時 clone の `main` を基準版にそろえます。
@@ -44,7 +46,7 @@ description: 継続して使う個人方針・好み・訂正や、環境の知�
 3. 次のコマンドを一度実行します。helper が preflight・同期・基準版の照合・patch 適用・指定パスの stage・commit・push・remote ancestry の検証・lock 解放を担います。単独の preflight や `git add -A`、`commit -a` は使いません。判断待ちに lock を保持しません。
 
    ```bash
-   bash ~/.agent-shared/bin/memory-write-finish.sh --patch ~/.codex/memory "$memory_base_commit" "$memory_patch_file" "memory: <WHY>" <変更する相対パス>...
+   bash ~/.agent-shared/bin/memory-write-finish.sh --patch ~/.agent-shared/memory "$memory_base_commit" "$memory_patch_file" "memory: <WHY>" <変更する相対パス>...
    ```
 
 **基準版が変わった場合**、helper は適用前に終了します。新しい確定版を取り、増減・変更した資料が編集先・参照先・同じ判断を扱う記述に及ぶか調べます。根拠が変わった判断と検証だけをやり直し、原文・適用条件・比較相手が同じ結果は再利用します。全体整理では [memory-consolidate](../memory-consolidate/SKILL.md) の監査も新しい版で行います。変更と検証結果を確かめて patch を作り直します。

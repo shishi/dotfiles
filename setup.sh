@@ -9,34 +9,32 @@ link_config_dir() {
   ln -sfn "$source_path" "$target_path"
 }
 
-# Agent homes contain credentials and history. Preserve an existing target in
-# .back before linking the tracked home.
-link_agent_home() {
-  local source_path="$1" target_path="$2" source_real target_real backup n
+# Preserve existing agent settings and history before installing a link.
+link_agent_path() {
+  local source_path="$1" target_path="$2" source_type="${3:--d}" backup_base="${4:-$2.back}" backup n
 
-  source_real="$(cd "$source_path" 2>/dev/null && pwd -P)" || {
+  if ! test "$source_type" "$source_path"; then
     echo "setup.sh: missing $source_path; skip"
-    return
-  }
-  if [ -L "$target_path" ]; then
-    target_real="$(cd "$target_path" 2>/dev/null && pwd -P)"
-    [ "$target_real" = "$source_real" ] && return
+    return 1
   fi
+  if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then return 0; fi
   if [ -e "$target_path" ] || [ -L "$target_path" ]; then
-    backup="${target_path}.back"
+    backup="$backup_base"
     n=1
     while [ -e "$backup" ] || [ -L "$backup" ]; do
-      backup="${target_path}.back.${n}"
+      backup="${backup_base}.${n}"
       n=$((n + 1))
     done
     mv "$target_path" "$backup" || {
       echo "setup.sh: could not move $target_path; skip"
-      return
+      return 1
     }
     echo "setup.sh: moved $target_path to $backup"
   fi
-  ln -sfn "$source_path" "$target_path" ||
+  ln -sfn "$source_path" "$target_path" || {
     echo "setup.sh: could not link $target_path"
+    return 1
+  }
 }
 
 configure_codex_config_filter() {
@@ -52,6 +50,32 @@ configure_codex_config_filter() {
       "[ -f agent-shared/bin/smudge-codex-config.sh ] && exec bash agent-shared/bin/smudge-codex-config.sh || exec cat" &&
     git -C "$DOTDIR" config --local filter.codex-config.required true ||
     echo "setup.sh: could not configure Codex config filter"
+}
+
+configure_antigravity_settings_filter() {
+  git -C "$DOTDIR" config --local filter.antigravity-settings.clean \
+    "bash agent-shared/bin/clean-antigravity-settings.sh" &&
+    git -C "$DOTDIR" config --local filter.antigravity-settings.smudge \
+      "bash agent-shared/bin/smudge-antigravity-settings.sh" &&
+    git -C "$DOTDIR" config --local filter.antigravity-settings.required true
+}
+
+approved_memory_url() {
+  local url=${1%/}
+  case "${url%.git}" in
+    https://github.com/shishi/agent-memory|ssh://git@github.com/shishi/agent-memory|git@github.com:shishi/agent-memory) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+approved_memory_repo() {
+  local origin push_urls url
+  [ -e "$1/.git" ] && git -C "$1" rev-parse --verify HEAD >/dev/null 2>&1 || return 1
+  origin=$(git -C "$1" remote get-url origin) && approved_memory_url "$origin" || return 1
+  push_urls=$(git -C "$1" remote get-url --push --all origin) || return 1
+  while IFS= read -r url; do
+    approved_memory_url "$url" || return 1
+  done <<< "$push_urls"
 }
 
 # Environment
@@ -169,7 +193,7 @@ install_herdr_app_files() {
   local dest="$1" mod
   mkdir -p "$dest" || return 1
   if [ "$herdr_config_os" = windows ]; then
-    for mod in launch-codex launch-claude; do
+    for mod in launch-codex launch-claude launch-agy; do
       mkdir -p "$dest/mods/$mod" || return 1
       link_herdr_app_file "$DOTDIR/herdr-app/mods/launch-agent.js" "$dest/mods/$mod/main.js" || return 1
       link_herdr_app_file "$DOTDIR/herdr-app/mods/$mod/mod.json" "$dest/mods/$mod/mod.json" || return 1
@@ -239,9 +263,11 @@ if [ ! -L "$HOME/.claude" ] &&
     grep -qE "[[:space:]]$HOME/\.claude[[:space:]]" /proc/mounts 2>/dev/null; }; then
   echo "setup.sh: ~/.claude is a mount point; skip"
 else
-  link_agent_home "$DOTDIR/claude" "$HOME/.claude"
+  link_agent_path "$DOTDIR/claude" "$HOME/.claude"
 fi
 
+mkdir -p "$HOME/.agent-shared"
+agy_memory=
 memory_dir="$(bash "$DOTDIR/agent-shared/bin/resolve-memory-dir.sh")" || memory_dir=
 if [ -n "$memory_dir" ]; then
   if [ ! -d "$memory_dir" ]; then
@@ -250,16 +276,19 @@ if [ -n "$memory_dir" ]; then
       gh repo clone shishi/agent-memory "$memory_dir" 2>/dev/null ||
       echo "setup.sh: could not clone agent-memory"
   fi
-  if git -C "$memory_dir" rev-parse --verify HEAD >/dev/null 2>&1; then
-    for target in "$DOTDIR/claude/memory" "$DOTDIR/codex/memory"; do
+  if approved_memory_repo "$memory_dir"; then
+    for target in "$DOTDIR/claude/memory" "$DOTDIR/codex/memory" "$HOME/.agent-shared/memory"; do
       if [ -e "$target" ] && [ ! -L "$target" ]; then
         echo "setup.sh: $target is a real path; skip"
-      else
+      elif [ ! "$target" -ef "$memory_dir" ]; then
         ln -sfn "$memory_dir" "$target"
       fi
     done
+    if [ "$HOME/.agent-shared/memory" -ef "$memory_dir" ]; then
+      agy_memory=$memory_dir
+    fi
   else
-    echo "setup.sh: agent-memory is unavailable; skip memory links"
+    echo "setup.sh: memory repository or its remotes could not be verified; skip memory links and write permission" >&2
   fi
 fi
 
@@ -270,11 +299,10 @@ if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
     exit 1
   }
 fi
-link_agent_home "$DOTDIR/codex" "$HOME/.codex"
-mkdir -p "$HOME/.agent-shared"
-link_agent_home "$DOTDIR/codex/skills" "$HOME/.agent-shared/skills"
-link_agent_home "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin"
-link_agent_home "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks"
+link_agent_path "$DOTDIR/codex" "$HOME/.codex"
+link_agent_path "$DOTDIR/codex/skills" "$HOME/.agent-shared/skills"
+link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin"
+link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks"
 
 # 旧名 ~/.agents(実ディレクトリ + 個別 link)は互換 symlink に置き換える。
 # pull 済みで setup 未実行のセッションが旧 path の hook 参照で壊れないようにする
@@ -296,5 +324,28 @@ if ! git -c hook.dotfiles-probe.command=true -c hook.dotfiles-probe.event=commit
   grep -Fxq dotfiles-probe; then
   echo "setup.sh: this Git does not run hooks defined in the config; agent commits are not checked (needs Git 2.54+)" >&2
 fi
+
+agy_config="$HOME/.gemini/config"
+mkdir -p "$agy_config/plugins" || exit 1
+for py_bin in python3 python; do
+  if command -v "$py_bin" >/dev/null 2>&1 && "$py_bin" -c '' >/dev/null 2>&1; then break; fi
+  py_bin=
+done
+if [ -n "$py_bin" ]; then
+  if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
+    configure_antigravity_settings_filter || exit 1
+  fi
+  mkdir -p "$HOME/.gemini/antigravity-cli" || exit 1
+  (cd "$DOTDIR" && "$py_bin" agent-shared/bin/antigravity-settings-filter.py install "$agy_memory") || exit 1
+  link_agent_path "$DOTDIR/antigravity/settings.json" "$HOME/.gemini/antigravity-cli/settings.json" -f || exit 1
+  link_agent_path "$DOTDIR/antigravity/hooks.json" "$agy_config/hooks.json" -f || exit 1
+else
+  echo "setup.sh: Python unavailable; skip Antigravity settings, hooks and Git filter installation" >&2
+fi
+link_agent_path "$DOTDIR/codex/AGENTS.md" "$agy_config/AGENTS.md" -f || exit 1
+for file in GEMINI.md skills.json; do
+  link_agent_path "$DOTDIR/antigravity/$file" "$agy_config/$file" -f || exit 1
+done
+link_agent_path "$DOTDIR/agent-shared/pstack-antigravity/plugin" "$agy_config/plugins/pstack" -d "$agy_config/pstack.back" || exit 1
 
 echo "please reload shell"

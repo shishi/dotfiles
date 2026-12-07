@@ -1,0 +1,14 @@
+{
+  "agentMode": "auto",
+  "toolPermission": "request-review",
+  "enableTerminalSandbox": true,
+  "permissions": {
+    "allow": [
+      "command(git status)"
+    ],
+    "deny": [
+      "command(sudo)",
+      "command(regex:(?i)^sudo(\\.exe)?(\\s+.*)?$)"
+    ]
+  }
+}

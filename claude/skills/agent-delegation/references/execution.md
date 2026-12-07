@@ -14,6 +14,11 @@
 2. 確認用 app-server に、本番の起動行と同じ `-c`・`--config` を渡します。app-server は `--profile` を受け付けません。profile を使う場合は `$CODEX_HOME/<名前>.config.toml` の `model_provider`、`model_providers`、`openai_base_url` を葉のキーごとに `-c` で渡します。例えば `model_providers.<id>.base_url` です。起動行が上書きするキーは重ねません。`CODEX_HOME` の既定は `~/.codex` です。
 3. app-server の `config/read` で `model_provider`、選択した provider の `base_url`、組み込み provider に対する `openai_base_url` の実効値を読みます。`openai_base_url` が空なら組み込みの接続先は公式ホストです。環境変数 `OPENAI_BASE_URL` の上書きも確認します。
 
+### Antigravity を起動する場合
+
+1. CLI の `settings.json` と起動時の `--settings` を照合します。`modelProvider` が `"gemini"` なら Gemini API を直接使うため、起動環境で `GEMINI_API_KEY` の有無だけを確認します。Google Cloud を使う場合は `AGY_ADC_AUTH` によるアプリケーションのデフォルト認証情報（ADC）の利用、`gcp` 設定、`GOOGLE_CLOUD_PROJECT` と `GOOGLE_CLOUD_LOCATION` を確かめます。ADC の課金先は認証情報の `quota_project_id`、環境変数 `GOOGLE_CLOUD_QUOTA_PROJECT`、サービスアカウントで利用できるメタデータサーバーのプロジェクト ID の順に確認します。最初に得られる値で判断します。Google アカウントでログイン済みの場合も、実際に選ばれる方式と課金条件を確認します。[Google の認証手順](https://antigravity.google/docs/cli/install/)・[Google Cloud の ADC 設定](https://antigravity.google/docs/enterprise/)
+2. 起動環境の `GOOGLE_GENAI_USE_VERTEXAI`・`GOOGLE_GENAI_USE_ENTERPRISE` と、選択した API の接続先を上書きする `GOOGLE_GEMINI_BASE_URL`・`GOOGLE_VERTEX_BASE_URL` を調べます。追加モデルの `customModelsConfig` とプロキシの指定も確かめます。企業ゲートウェイの接続先は `AGY_LLM_GATEWAY_URL` で指定できます。管理端末では管理者が配備した `admin_settings.json` の設定が環境変数より優先されるため、そこに指定されたゲートウェイも確認します。接続先のホストだけを取り出し、利用する公式サービスと承認済みの宛先に照合します。認証方式・接続先・課金条件を特定できない場合は委譲を保留します。[企業ゲートウェイの設定](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/connect-enterprise-gateway)・[CLI の設定一覧](https://antigravity.google/docs/cli/reference/)・[Google Gen AI SDK の接続先設定](https://github.com/googleapis/go-genai/blob/main/client.go)
+
 ## 実行記録への追記
 
 各 CLI の起動手順は `agent-run-record.sh` で `${XDG_STATE_HOME:-$HOME/.local/state}/agent-runs` にモデル、所要時間、終了状態などを保存します。プロンプトや応答本文は保存しません。司令塔の書込権限を使い、必要なら Claude は記録の呼出しだけ Bash の通常の承認を、Codex は当該コマンドの昇格を求めます。トークン数・API 換算額・他のセッションでも変化する契約残量は分けて扱います。

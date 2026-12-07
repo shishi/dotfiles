@@ -35,7 +35,8 @@ class AgentGitHooksTest(unittest.TestCase):
                            ("hook.agent-pre-commit.event", "pre-commit")]:
             subprocess.run(["git", "config", "--file", str(self.config), key, value], check=True)
         config = self.config
-        self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CODEX_THREAD_ID")}
+        markers = ("CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID")
+        self.env = {k: v for k, v in os.environ.items() if k not in markers}
         self.env.update({"GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"})
         self.git("init", "-q", "-b", "main")
         self.write("README.md", "# 例\n\n既存の文はS3バケットのまま。\n")
@@ -66,6 +67,17 @@ class AgentGitHooksTest(unittest.TestCase):
         self.assertNotEqual(self.commit("update files", agent="CODEX_THREAD_ID").returncode, 0)
         self.assertEqual(self.commit("fix(hooks): keep line endings").returncode, 0)
         self.assertEqual(self.commit("wez: tune the font size").returncode, 0)
+
+    def test_antigravity_markers_each_activate_both_hooks(self):
+        for marker in ("ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"):
+            with self.subTest(marker=marker):
+                result = self.commit("update files", agent=marker)
+                self.assertIn("Conventional Commit", result.stderr)
+                self.assertNotEqual(result.returncode, 0)
+                result = self.commit("docs: add a note", agent=marker, path="note.md", text="S3バケット。\n")
+                self.assertIn("note.md:1", result.stderr)
+                self.assertNotEqual(result.returncode, 0)
+                self.git("reset", "-q", "--hard")
 
     def test_agent_subject_must_be_under_50_characters(self):
         result = self.commit("fix(hooks): " + "a" * 38)
