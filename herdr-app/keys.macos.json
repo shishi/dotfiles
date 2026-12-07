@@ -59,6 +59,7 @@
     "ctrl-; a ]": "agent.next",
     "ctrl-; a x": { "command": "tab.new", "args": { "name": "Codex", "argv": ["fish", "-lic", "codex"] } },
     "ctrl-; a c": { "command": "tab.new", "args": { "name": "Claude Code", "argv": ["fish", "-lic", "claude"] } },
+    "ctrl-; a a": { "command": "tab.new", "args": { "name": "Antigravity", "argv": ["fish", "-lic", "agy"] } },
     "cmd-alt-[": "space.prev",
     "cmd-alt-]": "space.next",
     "cmd-shift-[": "agent.prev",

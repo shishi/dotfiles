@@ -1,0 +1,11 @@
+{
+  "place": "none",
+  "overlay": {
+    "kind": "popup",
+    "props": {
+      "name": "Antigravity",
+      "fish": ["fish", "-lic", "agy"],
+      "nushell": ["nu", "-e", "agy"]
+    }
+  }
+}

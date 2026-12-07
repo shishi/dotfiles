@@ -2,6 +2,18 @@
 
 `herdr-app/` には Herdr アプリのキー割当と mod を置いています。`setup.sh` が Herdr アプリのホーム (`~/.config/herdr-app`、または `HERDR_APP_HOME`) へ配備します。
 
+## エージェントを新しいタブで起動する
+
+`Ctrl+;` に続けて `a` を押し、最後に起動するエージェントのキーを押します。
+
+| 最後のキー | エージェント |
+|---|---|
+| `a` | Antigravity CLI (`agy`) |
+| `c` | Claude Code |
+| `x` | Codex |
+
+Linux と macOS では fish から起動します。Windows の起動用 mod は、接続先が Linux または macOS のときは fish、それ以外は Nushell を使います。
+
 ## macSKK の Ctrl+J (macOS)
 
 Herdr のターミナルで、macSKK の Ctrl+J (ひらがなモードへの切り替え) を使えるようにしています。
