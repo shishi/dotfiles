@@ -10,9 +10,11 @@
 | 定型修正・テスト追加・実装 | `-s workspace-write`。既定は `NET=false` |
 | 依存取得・build・調査などで通信が必須 | 追加の送信先が承認範囲に入ることを確認し、`-s workspace-write` と `NET=true` を組み合わせる。読み取りだけの調査でも、この設定には書込権限が伴う |
 
+読み取り専用の担当は `-s read-only` に `--config features.apps=false --config features.plugins=false --config 'mcp_servers={}'` を加えて起動します。`AGENTS.md` と共有 skill を保ち、コネクターと MCP サーバーを無効にします。プラグインが提供する MCP サーバーも対象です。書き込み作業でプラグイン同梱の skill や承認済みの MCP ツールを使う場合は、必要な機能に対応する `--config` を外し、有効にする接続先とツールを作業に必要なものに絞ります。
+
 未コミットの内容が上書きされると事後の差分からは復元できません。書込範囲が重なる場合は事前に承認範囲内で commit するか、担当範囲を変えます。`writable_roots=[]` でも `$TMPDIR` と `/tmp` には書き込めます。他の委譲の作業ディレクトリも同じ一時領域にあります。
 
-Antigravity から実作業を渡す場合は Astra / xhigh を使います。Claude Code からの定型作業は Luna / high、通常の実装・調査は Sol / medium から選びます。複雑なら Sol / high、影響の広い難題は Astra / high から選びます。特定モデルの挙動検証では指定を維持します。下の `codex-model` に選んだ系統を渡し、解決した最新モデルと推論量を `codex exec` に明示します。子のモデル設定はこの CLI のモデルを選びません。
+Antigravity から作成・編集・調査・確認・受入・検証を渡す場合は、読み取り専用でも Astra / xhigh を使います。Claude Code からの定型作業は Luna / high、通常の実装・調査は Sol / medium から選びます。複雑なら Sol / high、影響の広い難題は Astra / high から選びます。特定モデルの挙動検証では指定を維持します。下の `codex-model` に選んだ系統を渡し、解決した最新モデルと推論量を `codex exec` に明示します。子のモデル設定はこの CLI のモデルを選びません。
 
 ## 入力を作る
 
@@ -30,7 +32,11 @@ Do not commit, stash, or create branches. Leave all changes in the working tree.
 
 ## 起動して結果を取り出す
 
-以下は前景での探索例です。`WORK` を準備で得た実パスにします。書込時は `-s read-only` を `-s workspace-write` に変更し、`ROLE` を担当に合わせます。Antigravity からの実作業では下の `codex-model` に `astra`、`DELEGATE_EFFORT` に `xhigh` を指定します。許可 prefix が sandbox を照合できるよう `-s` の値をコマンドに直接書きます。準備・記録のコマンドは別々に許可を判定します。委譲中を示す環境変数が子へ届くよう、このブロックは一度の Bash 呼出しで実行します。
+以下は Antigravity から読み取り調査を渡す前景実行の例です。Claude Code から渡すときは `codex-model` の引数と `DELEGATE_EFFORT` を「権限とモデルを選ぶ」で選んだ値に替えます。`WORK` を準備で得た実パスにします。
+
+書き込み作業では `-s read-only` を `-s workspace-write` に替え、`ROLE` を担当に合わせます。次の例のうち、プラグイン同梱の skill が必要なら `--config features.plugins=false` を外します。承認済みのコネクターや MCP ツールが必要なら、該当する機能を無効にしている `--config` を外します。必要な接続先とツールだけが有効になる設定で起動します。
+
+許可 prefix が sandbox を照合できるよう `-s` の値をコマンドに直接書きます。準備・記録のコマンドは別々に許可を判定します。委譲中を示す環境変数が子へ届くよう、このブロックは一度の Bash 呼出しで実行します。
 
 ```sh
 WORK=/tmp/xxxxxxxx   # 1 回目が返したパス
@@ -39,14 +45,14 @@ case "${WORK##*/}" in (codex-delegate-??????) ;; (*) exit 96 ;; esac  # 1 回目
 command -v codex >/dev/null && command -v jq >/dev/null || { echo 'codex と jq が必要' >&2; exit 1; }
 bash "$HOME/.agent-shared/bin/scan-agent-secrets.sh" --files-only "$WORK/prompt.md" || exit 98   # 検出あり・検査不能とも委譲しない
 # 起動済みの目印を作る前に解決する。失敗後に再実行しても「起動済み」(96) と誤らないため
-DELEGATE_MODEL=$("$HOME/.agent-shared/bin/codex-model" sol) || exit 1  # 仕事内容に応じて選んだ系統
+DELEGATE_MODEL=$("$HOME/.agent-shared/bin/codex-model" astra) || exit 1
 mkdir "$WORK/run.claim" || exit 96    # 既に委譲を起動している、または目印を作れない
 cp "$HOME/.agent-shared/skills/agent-delegation/schema.json" "$WORK/schema.json" || {
   rmdir "$WORK/run.claim"
   exit 1
 }
 NET=false               # ネットワークが要るタスクだけ true(workspace-write でのみ読まれる)
-DELEGATE_EFFORT=medium    # 仕事内容に応じて選んだ推論量
+DELEGATE_EFFORT=xhigh
 ROLE=explore             # explore / chore / implement
 STARTED_AT=$(date +%s)
 # 保つため別の行で設定する。export が codex exec に届くよう、このブロックは 1 回の Bash 呼び出しで実行する
@@ -54,6 +60,9 @@ export AGENT_DELEGATED_SESSION=1
 codex exec -s read-only --model "$DELEGATE_MODEL" \
   --config "model_reasoning_effort=$DELEGATE_EFFORT" \
   --config approval_policy=never \
+  --config features.apps=false \
+  --config features.plugins=false \
+  --config 'mcp_servers={}' \
   --config features.memories=false \
   --config memories.generate_memories=false \
   --config memories.use_memories=false \
@@ -93,7 +102,7 @@ Core では同じ子端末を待ちます。Core を使わない場合は起動�
 PreToolUse hook は受託側でも Bash の実行前に働き、拒否理由を返します。`hooks.state` で `enabled` が省略されていても無効と判断できません。検査対象はコマンド文字列であり、heredoc の本文は含みますが `bash script.sh` のファイル内容は含みません。成果は親が差分と受入結果で判断します。
 
 - `invalid peer certificate: UnknownIssuer` は Bash sandbox 内での TLS 接続でも発生します。Core を使わない直接起動では、除外設定が照合できるよう `codex exec` を関数・エイリアス・`sh -c` で包みません。`echo "$TMPDIR"` が `/tmp/claude-*` なら sandbox 内、システムの一時領域なら外です。
-- `Operation not permitted` の場合は経路、実効 sandbox 設定、hook のログを調べます。拒否や sandbox を無断で弱めません。既存の許可経路・Claude 内の子・親による引取りを検討し、必要な場合だけ根拠と最小権限を示して承認を求めます。
+- `Operation not permitted` の場合は経路、実効 sandbox 設定、hook のログを調べます。拒否や sandbox を無断で弱めません。既存の許可経路を調べ、Claude Code が司令塔なら同じ CLI の子への割当や司令塔による引取りも検討します。必要な場合だけ根拠と最小権限を示して承認を求めます。
 - 認証・利用枠の失敗はログ末尾からモデル単位かサービス全体かを分け、[モデル代替](model-fallback.md)に従います。要件を満たす経路があれば元の CLI の復旧を待たずに完遂します。
 
 実行版の入出力は `codex exec --help` と [OpenAI の非対話実行](https://learn.chatgpt.com/docs/non-interactive-mode)で確認できます。

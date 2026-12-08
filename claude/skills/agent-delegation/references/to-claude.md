@@ -4,12 +4,17 @@
 
 `claude`、`jq`、`gitleaks` を確認します。書込時は `readlink ~/.claude` が dotfiles の `claude/` を指し、`CLAUDE.md` と skills が現在の規則を持つことも確認します。この条件を満たさない環境で委譲できるのは読み取りだけです。
 
-| 担当 | 渡すツールと許可 |
+| 担当 | 渡すツール |
 |---|---|
-| 探索・調査 | `Read,Grep,Glob`。シェルを使う検証は司令塔が実行する |
-| 定型修正・実装 | `Read,Grep,Glob,Edit,Write`、必要な場合だけ Bash。対象パスと検証コマンドを事前許可する |
+| 資料を読む調査・確認 | `Read,Grep,Glob` |
+| 対象を編集しない実操作・計測 | `Read,Grep,Glob,Bash` |
+| 定型修正・実装 | `Read,Grep,Glob,Edit,Write` |
 
-Antigravity から実作業を渡す場合は Opus / medium を使います。Codex からの通常の委譲は Sonnet / medium、複雑な調査・実装は Opus / medium〜high、影響の広い判断や矛盾の検討は Fable / high から選びます。
+Antigravity から通常の作業や pstack のパネル役を渡すときは、読み取り専用でも Opus / medium を使います。実操作や時間計測を伴う受入・検証を Claude に渡す場合は、下記の起動例で Bash の許可を絞ります。Codex が Claude に資料を読むだけの調査・確認を委譲した場合は、シェルを使う検証を司令塔の Codex が実行します。
+
+`--permission-mode dontAsk` で作業ディレクトリ外の資料を読む場合は、必要なディレクトリだけを `--add-dir` で渡します。たとえば pstack の役割定義や比較対象の worktree が該当します。必要な資料を担当が読める場所に用意しても構いません。
+
+Codex からの通常の委譲は Sonnet / medium、複雑な調査・実装は Opus / medium〜high、影響の広い判断や矛盾の検討は Fable / high から選びます。
 
 Codex の workspace-write sandbox は Claude の認証通信・セッション保存を制限します。保存が `EROFS` で失敗するため、起動に必要な `sandbox_permissions: require_escalated` を理由とともに要求します。受託側の Bash も外側の sandbox の外で動きます。既存の sandbox・hook・deny、下のツール制限を維持し、親が必要な許可を扱います。`--bare` や権限 bypass は使いません。
 
@@ -24,19 +29,20 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/claude-delegate-XXXXXX") && chmod 700 "$WORK" 
 [共通の入力手順](cli-task.md#入力を用意する)に従って `prompt.md` を作り、次の役割文の `<coordinator>` を Codex または Antigravity に置き換えて添えます。
 
 ```text
-You are a delegated worker called by <coordinator>. Work only on the supplied scope.
-Do not delegate to another CLI. Pass this restriction to any in-process subagents. Return evidence and any required reassignment to the delegating coordinator.
-Do not run an independent review, commit, stash, or create branches. The coordinator verifies and reviews your work. Leave changes in the working tree.
-Return the supplied JSON schema. Report partial or blocked when required work or verification is incomplete; do not claim done merely because a tool ran.
+<coordinator> が指定した範囲だけを担当してください。
+別の CLI への再委譲は禁止です。同じプロセス内の子にもこの制約を伝えてください。別の CLI が必要なら、確認した結果と再割当が必要な理由を司令塔に返してください。
+依頼された作業・レビュー・判定は自分で行ってください。別の担当による追加の独立レビューや review-gate は起動しないでください。
+commit・stash・ブランチ作成は禁止です。変更は作業ツリーに残してください。
+指定された形式で結果と根拠を返してください。構造化報告には指定の JSON スキーマを使ってください。必要な作業や検証が残っていれば partial または blocked とし、理由を添えてください。
 ```
 
 ## 起動して結果を取り出す
 
-以下は探索例です。`WORK` を準備で得た実パスにし、選んだモデルと推論量を指定します。Antigravity からの実作業では `DELEGATE_MODEL=opus` と `DELEGATE_EFFORT=medium` を使います。
+以下は Antigravity から読み取り調査を渡す例です。`WORK` を準備で得た実パスにします。Codex から渡すときは `DELEGATE_MODEL` と `DELEGATE_EFFORT` を「権限とモデルを選ぶ」で選んだ値に替えます。
 
 ```sh
 WORK=/tmp/claude-delegate-XXXXXX
-DELEGATE_MODEL=sonnet
+DELEGATE_MODEL=opus
 DELEGATE_EFFORT=medium
 ROLE=explore
 command -v claude >/dev/null && command -v jq >/dev/null || { echo 'claude と jq が必要' >&2; exit 1; }
@@ -57,6 +63,13 @@ printf 'Run record: %s\n' "$RUN_RECORD" >&2
 jq -e '.is_error == false and .subtype == "success" and (.structured_output | type == "object" and ((.status == "done" and (.blockers | length) == 0) or ((.status == "partial" or .status == "blocked") and (.blockers | length) > 0 and all(.blockers[]; test("\\S")))))' "$WORK/result.json" >/dev/null || exit 97
 jq '.structured_output' "$WORK/result.json"
 ```
+
+Antigravity が対象を編集しない受入・検証で実操作や計測を依頼する場合は、上の起動例を `--tools Read,Grep,Glob,Bash` に替えます。Claude Code では `--disallowedTools` が `--allowedTools` に優先します。司令塔は起動前に、承認済みの検証コマンドと引数を既存の許可規則に照らして確認します。
+
+- 広い許可規則と重ならない場合は、検証コマンドを引数まで指定して直接許可します。たとえば `--allowedTools 'Bash(python3 verify.py)'` を加えます。
+- 広い許可規則と重なる例には、`Bash(git:*)` に含まれる `git diff --check` や `Bash(nix develop:*)` に含まれる `nix develop -c python3 verify.py` があります。司令塔は既存の拒否規則と hook に従い、承認済みの操作と引数を一時スクリプトに固定します。内容を確認し、担当が差し替えられない場所に置きます。たとえばリポジトリ外の `/tmp/.../verify.sh` を用意し、`--allowedTools 'Bash(bash /tmp/.../verify.sh)'` のパスを実パスに替えてその起動を許可します。
+
+どちらの場合も、司令塔は起動前に有効な Bash の許可規則を完全一致の規則も含めて承認範囲と照合します。承認範囲外の変更・外部操作・再委譲を許す規則はすべて `--disallowedTools` で拒否します。たとえば `--disallowedTools 'Bash(git:*)' 'Bash(nix develop:*)' 'Bash(gh:*)' 'Bash(agy:*)' 'Bash(claude:*)' 'Bash(codex:*)'` を加えます。組み込みの読み取りコマンドは使える場合があります。sandbox 内の Bash が自動許可される構成では `--settings '{"sandbox":{"autoAllowBashIfSandboxed":false}}'` も加えます。
 
 書込時は `ROLE` を `chore` か `implement` に替え、上の Claude コマンドだけを変更します。次は `src/` の編集と `python3 verify.py` の実行が承認済みの場合です。`Edit` のパス指定は `Write` にも適用されます。Bash が不要なら使用ツールと事前許可から外します。
 

@@ -31,7 +31,11 @@ sandbox で記憶リポジトリへの書き込みを許可するには、`write
 
 Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
-Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を両方読みます。通常の実作業は Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。独立レビューは Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) が担当します。
+Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、要件整理・短い直接確認・委譲の組み立て・成果とテストの照合・利用者との対話を担当します。コード・設定・文書・テストの作成や編集と、別担当に渡す調査・確認・受入・検証は Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。pstack の読み取り調査やパネル役と `user-acceptance` の受入担当も同じモデルを使います。[委譲の手順](../codex/skills/agent-delegation/SKILL.md)
+
+並列作業では Herdr Core の複数の子端末か複数のコマンドで委譲先の CLI を起動します。組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を利用者に報告して判断を待ちます。Antigravity が直接編集するのは利用者が明示した場合だけです。
+
+`empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。`review-gate` の独立レビューは Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) の両方が全観点を担当します。Antigravity はレビュー担当とその代替先から外します。
 
 [hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶と、Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
 

@@ -1,7 +1,11 @@
 # Antigravity の担当
 
-Antigravity CLI (`agy`) は利用枠が少ない。司令塔として要件整理・調査・確認・委譲・成果とテストの照合・利用者との対話を担当する。コード・設定・文書・テストの作成や編集は、pstack の実装工程も含め、`agent-delegation` に従って Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲する。Herdr Core 内では子端末を使う。両 CLI が使えない場合は実作業を保留し、理由・試した経路・残件を報告して利用者の判断を待つ。直接編集は利用者が明示した場合に限る。
+Antigravity CLI (`agy`) は利用枠が少ないため、司令塔として要件整理・短い直接確認・担当の割り当て・成果とテストの照合・利用者との対話に専念します。コード・設定・文書・テストの作成や編集は `agent-delegation` に従って Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。別担当に渡す調査・確認・受入・検証でもこのいずれかを選びます。pstack の読み取り調査・検証・パネル役と `user-acceptance` の受入担当も対象です。
 
-`review-gate` は常に Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) の両方に全観点を依頼する。系統内の代替はそれぞれ Fable / high と Sol / high。両系統がそろわなければ未通過とする。利用枠の少ない agy は、どの司令塔でもレビューエンジンから除外する。
+組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。並列作業では Herdr Core の担当別の子端末で委譲先の CLI を起動します。Core の外では複数のコマンドで起動します。両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を報告して利用者の判断を待ちます。agy が直接編集するのは利用者が明示した場合に限ります。
 
-既定の pstack は `~/.gemini/config/plugins/pstack/skills/poteto-mode/SKILL.md` から始める。Cursor のツール名・パス・担当の指定は `~/.gemini/config/plugins/pstack/docs/harness/antigravity.md` で読み替える。
+`empirical-prompt-tuning` で挙動を測るときは、指定された CLI とモデルを使います。
+
+`review-gate` の独立レビューでは Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) の両方に全観点を依頼します。系統内の代替にはそれぞれ Fable / high と Sol / high を使います。両系統の結果がそろうまで未通過です。どの司令塔でも agy をレビュー担当とその代替先から除外します。
+
+既定の pstack は `~/.gemini/config/plugins/pstack/skills/poteto-mode/SKILL.md` から始めます。Cursor のツール名・パス・担当の指定は `~/.gemini/config/plugins/pstack/docs/harness/antigravity.md` で読み替えます。

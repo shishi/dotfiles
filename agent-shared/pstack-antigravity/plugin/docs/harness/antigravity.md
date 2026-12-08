@@ -1,35 +1,91 @@
 # Antigravity で pstack を使う
 
-この表は上流の [Claude Code 用の読み替え表](https://github.com/cursor/plugins/blob/ee0b0d82edfc0b352f78943a4703b7866d0f98e6/pstack/docs/harness/claude-code.md) と同じ Cursor 名を扱います。配備先を表す `<pstack>` は `~/.gemini/config/plugins/pstack` です。
+上流の [Claude Code 用の読み替え表](https://github.com/cursor/plugins/blob/ee0b0d82edfc0b352f78943a4703b7866d0f98e6/pstack/docs/harness/claude-code.md) にある Cursor の指定を、Antigravity では次のように読み替えます。`<pstack>` は配備先の `~/.gemini/config/plugins/pstack` を指します。
 
 ## 担当とモデル
 
-実装・設定・執筆・テストの作成や編集を含む `Task` は、最上位の Antigravity が `agent-delegation` に従って Codex (Astra / xhigh) または Claude Code (Opus / medium) に渡します。Herdr Core 内では子端末を使います。両 CLI が使えない場合は実作業を保留し、理由・試した経路・残件を報告して利用者の判断を待ちます。agy が直接編集するのは利用者が明示した場合だけです。受託者は別 CLI が必要な作業を司令塔に返します。
+最上位の Antigravity は `agent-delegation` に従い、各 `Task` を Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。作成・編集・読み取り調査・確認・受入・検証が対象です。`arena` の cross-judge と `interrogate` のレビュー役にもこのいずれかを割り当てます。担当者は依頼された判定を自分で行い、別 CLI が必要な作業は司令塔に返します。
 
-`review-gate` では利用枠の少ない agy を除外し、Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) が全観点を独立して確認します。モデルが使えない場合は Claude は Fable / high、Codex は Sol / high を使います。両系統の結果がそろうまで未通過です。以下のツールや上流のモデル指定を使う場合にも、この担当と推論量を優先します。
+両系統の独立レビューを必要とするのは `review-gate` だけです。Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) にそれぞれ全観点を依頼します。モデルが使えないときは同じ系統の Fable / high または Sol / high で代替します。両系統の結果がそろうまで未通過です。利用枠の少ない Antigravity はレビュー担当とその代替先から除外します。
 
-| Cursor の指定 | Antigravity での操作 |
+`poteto-agent` と `comment-sicko` には、該当する役割定義 `<pstack>/agents/<役割名>.md` と `<pstack>/skills/poteto-mode/SKILL.md` の実パスを渡します。
+
+`setup-pstack` は役割別の設定を `~/.gemini/config/pstack-models.md` に保存します。担当を選ぶときにこのファイルを読みます。上流のモデル名 (`claude-*`・`gpt-*`・`gemini-*`・`grok-*`) や `auto`・`inherit-parent` を含め、モデル指定にはこの表の委譲先と推論量を優先します。
+
+| Cursor の指定 | Antigravity での対応 |
 |---|---|
-| `Task`、`generalPurpose` | 読み取り調査・確認を別担当に渡すときは `invoke_subagent`。新しい役割が必要なら `define_subagent` で定義します。 |
-| `poteto-agent`、`comment-sicko` | 役割本文は `<pstack>/agents/<役割名>.md`。変更を伴う仕事ではこの本文と `<pstack>/skills/poteto-mode/SKILL.md` の実パスを委譲先 CLI に渡します。 |
-| `readonly: true` / `readonly: false` | 読み取り担当には読み取りツールだけを許可します。書き込みには上の委譲先と権限を使います。 |
-| `environment: "cloud"`、`cloud_base_branch` | 指定の基準ブランチまたは commit を起点に、担当専用の worktree で実行します。`environment: "local"` は現在の作業場所です。 |
-| `run_in_background: true`、`resume`、`file_attachments` | 実行中の担当への追記は `send_message`、別 CLI は同じ子端末で結果を受け取ります。資料は担当から読めるパスで渡します。 |
-| `claude-*`・`gpt-*`・`gemini-*`・`grok-*`・`auto`・`inherit-parent` | Cursor のモデル名はそのまま渡さず、実作業・独立レビューは上の組合せを使います。内部の調査担当には agy が受け付けるモデルを使い、親と同じ指定なら継承します。 |
-| `pstack-models.mdc`、`setup-pstack` | 役割別の設定は `~/.gemini/config/pstack-models.md` に保存し、担当選定時に読みます。実作業と独立レビューの指定は上記に従います。 |
+| `Task`、`generalPurpose` | Codex または Claude Code |
+| `poteto-agent`、`comment-sicko` | 役割定義と skill |
+| `model` | 担当別のモデル |
+| `pstack-models.mdc` | `pstack-models.md` |
+
+## 権限と作業場所
+
+`readonly: true` の Codex は `-s read-only` に `--config features.apps=false --config features.plugins=false --config 'mcp_servers={}'` を加えて起動します。`AGENTS.md` と共有 skill を保ち、コネクターと MCP サーバーを無効にします。プラグインが提供する MCP サーバーも対象です。
+
+Claude Code の読み取り調査には `--permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config` を使います。`<pstack>` の資料や比較対象の worktree が作業ディレクトリ外にある場合は、必要なディレクトリだけを `--add-dir` で渡すか、必要なファイルを担当が読める場所に用意します。対象を編集せずに実操作や計測をする場合は、`agent-delegation` の Claude 向け手順に従い、承認範囲に合わせて Bash の許可を絞ります。
+
+`readonly: false` でも委譲先は同じです。`agent-delegation` に従って担当に必要な書き込み権限を渡します。MCP が必要な作業では接続先とツールを必要最小限に絞ります。
+
+| Cursor の指定 | Antigravity での対応 |
+|---|---|
+| `readonly: true` | 読み取り専用 |
+| `readonly: false` | 担当範囲への書き込み |
+| `environment: "cloud"` | 担当専用の worktree |
+| `cloud_base_branch` | worktree の起点となるブランチか commit |
+| `environment: "local"` | 現在の作業場所 |
+
+## 依頼の継続と結果の回収
+
+並列の `Task` と pstack の `swarm` 工程では、Herdr Core の担当別の子端末で委譲先の CLI を起動します。必要に応じて worktree を分けます。Core の外では複数のコマンドを使います。
+
+起動したプロセスを保ったまま指示を追記する場合は、最初から Herdr Core の子端末で委譲先の CLI を対話モードで起動します。同じ子端末に `hc send` で追記します。非対話の `codex exec` や `claude -p` で開始した担当へ訂正する場合は、結果を回収するか停止を確認します。その後、新しい依頼に訂正内容とそれまでの成果を含めて引き継ぎます。
+
+Antigravity の組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。`send_message` は利用者が明示した組み込みサブエージェントへの追記に限ります。両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を報告して利用者の判断を待ちます。Antigravity が直接編集するのは利用者が明示した場合だけです。
+
+`/how` など完成した本文を返す読み取り工程では、司令塔は依頼文で本文全体を求めます。`agent-delegation` の要約用 `schema.json` と JSON 形式の報告指示を外します。
+
+非対話で完成した本文を返す場合に限り、司令塔は起動例の構造化報告用の終了判定と出力処理を次の手順に置き換えます。
+
+Codex では `--output-schema` と構造化報告用の `jq` 判定を外します。CLI の終了コードが 0 で、`-o` で保存した最終応答ファイルが空でなければ、その内容を本文として受け取ります。
+
+Claude Code では `--json-schema` と `.structured_output` 用の `jq` 判定を外します。CLI の終了コードが 0 なら、`--output-format json` の応答を `jq -er 'select(.is_error == false and .subtype == "success") | .result | select(type == "string" and length > 0)'` に渡します。`jq` が成功した場合だけ、取り出した文字列を本文ファイルに保存します。
+
+途中訂正のため Herdr Core の子端末で対話モードを使う場合は、`-o` や `--output-format json` を指定しません。司令塔は子端末で起動した担当のセッション ID を控えます。訂正後のターンが完了したら、その ID と訂正内容が一致する会話記録から、そのターンの最終応答を全文取り出します。記録の場所は Codex が `~/.codex/sessions/`、Claude Code が `~/.claude/projects/` です。本文は司令塔が保存するため、担当には読み取り権限だけを渡します。
+
+| Cursor の指定 | Antigravity での対応 |
+|---|---|
+| `run_in_background: true` | 子端末または非対話実行の出力 |
+| `resume` | 対話の継続または新しい依頼 |
+| `file_attachments` | 担当が読めるファイルのパス |
 
 ## ツールとパス
 
+`/name` が別の pstack skill を指すときは `<pstack>/skills/<name>/SKILL.md` を開いて手順に従います。上流の skill・ガイド・README を参照するときは `<pstack>` 配下のファイルを読みます。ファイルの作成・編集は委譲先が担当します。
+
+プロジェクトの skill は `.agents/skills/`、個人の共有 skill は `~/.agent-shared/skills/` にあります。Antigravity は `~/.gemini/config/plugins/` にある各プラグインの `plugin.json` を読みます。常時適用する指示は `~/.gemini/config/AGENTS.md` と `~/.gemini/config/GEMINI.md` です。
+
+`agent-transcripts` を参照するときは `agy conversations list` で司令塔の会話を特定します。外部担当の操作はその担当の実行記録を読みます。Codex は `--json` のイベント記録または `~/.codex/sessions/` の該当セッションを使います。Claude Code は担当のセッション ID に対応する記録を `~/.claude/projects/` から読みます。非対話では起動結果の `session_id` で特定できます。
+
 | Cursor | Antigravity |
 |---|---|
-| `AskQuestion`、todolist | 利用者への質問は `ask_question`、工程の更新は `update_steps`。 |
-| `Bash`・`Read`・`Edit`・`Write`・`WebSearch` | `run_command`・`read_file`・`edit_file`・`write_file`・`search_web`。ファイル変更の担当は上記に従います。 |
-| `Grep`、`Glob` | `run_command` で `rg`、`rg --files` を使います。 |
-| Run another pstack skill (`/name`) | `<pstack>/skills/<name>/SKILL.md` を開いて手順に従います。 |
-| `.cursor/skills/`、`~/.cursor/plugins/`、`.cursor-plugin/plugin.json` | プロジェクトの skill は `.agents/skills/`、個人の共有 skill は `~/.agent-shared/skills/`。プラグインは `~/.gemini/config/plugins/` にあり、直下の `plugin.json` を読みます。 |
-| `.cursor/rules/`、常時適用する指示 | 共有の `~/.gemini/config/AGENTS.md` と固有の `~/.gemini/config/GEMINI.md` を読みます。 |
-| 上流の pstack へのリンク | 同梱の skill・ガイド・README は `<pstack>` 配下のファイルから読みます。 |
-| `agent-transcripts` | `agy conversations list` で対象の会話を識別します。本文が必要なら、その会話で利用できる記録を確認します。 |
+| `AskQuestion` | `ask_question` |
+| todolist | `update_steps` |
+| `Bash` | `run_command` |
+| `Read` | `read_file` |
+| `Edit` | `edit_file` |
+| `Write` | `write_file` |
+| `WebSearch` | `search_web` |
+| `Grep` | `rg` |
+| `Glob` | `rg --files` |
+| Run another pstack skill (`/name`) | 同梱の `SKILL.md` |
+| `.cursor/skills/` | プロジェクトの skill |
+| `~/.cursor/skills/` | 個人の共有 skill |
+| `~/.cursor/plugins/` | プラグインの配備先 |
+| `.cursor-plugin/plugin.json` | 各プラグインの `plugin.json` |
+| `.cursor/rules/` | 常時適用する指示 |
+| 上流の pstack へのリンク | `<pstack>` 内のファイル |
+| `agent-transcripts` | 司令塔と外部担当の会話記録 |
 
 ## Cursor-only features
 

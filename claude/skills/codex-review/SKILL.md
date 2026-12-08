@@ -55,7 +55,9 @@ Git 外の対象は全観点で投稿・更新予定の全文を含め、更新�
    STARTED_AT=$(date +%s)
    # 保つため別の行で設定する。export が codex exec に届くよう、このブロックは 1 回の Bash 呼び出しで実行する
    export AGENT_DELEGATED_SESSION=1
-   codex exec -s read-only --model "$REVIEW_MODEL" --config "model_reasoning_effort=$REVIEW_EFFORT" --config approval_policy=never --json -o "$REVIEW_OUTPUT" - < "$REVIEW_INPUT" 2> "$REVIEW_LOG" |
+   codex exec -s read-only --model "$REVIEW_MODEL" --config "model_reasoning_effort=$REVIEW_EFFORT" --config approval_policy=never \
+     --config features.apps=false --config features.plugins=false --config 'mcp_servers={}' \
+     --json -o "$REVIEW_OUTPUT" - < "$REVIEW_INPUT" 2> "$REVIEW_LOG" |
      tee "$REVIEW_EVENTS" | jq -Rrc --unbuffered 'fromjson? | select(.type == "item.completed") | .item | "\(.type) \(.command // .text // "" | tostring | .[0:80])"'
    # 各段の終了コードは bash では PIPESTATUS、zsh では pipestatus に入り、添字の始まりも違う。
    # 定義されている側だけを位置引数で受けると、どちらのシェルでも $1 が codex、$2 が tee になる。取れなければ失敗として扱う
