@@ -154,7 +154,7 @@ pstack は上流のプラグインとして両 CLI に入れます。共通指�
 
 上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換えます。次に `node agent-shared/bin/pstack-codex.mjs` で Codex 用を生成し直し、`bash agent-shared/bin/pstack-codex-install.sh` で入れ直します。生成で読み替え表に無い名前が見つかったら、表に行を足します。Claude Code は `claude plugin marketplace update cursor-plugins` と `claude plugin update pstack@cursor-plugins` で同じ版へ上げます。`bash tests/pstack-codex.sh` で生成物が上流と表に一致することを確かめます。
 
-pstack の手順には上流の本文を使います。独自の独立レビューを指定するときは `review-gate` を呼びます。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
+pstack の手順には上流の本文を使います。「レビューして」と頼むと、どちらの CLI も `review-gate` を使います。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 
