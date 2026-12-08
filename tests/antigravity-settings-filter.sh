@@ -19,10 +19,9 @@ cat > "$tmp/expected" <<'JSON'
 {
   "agentMode": "auto",
   "toolPermission": "always-proceed",
-  "enableTerminalSandbox": true,
+  "enableTerminalSandbox": false,
   "permissions": {
-    "allow": ["command(git status)"],
-    "deny": ["command(sudo)", "command(regex:(?i)^sudo(\\.exe)?(\\s+.*)?$)"]
+    "allow": ["command(git status)"]
   }
 }
 JSON
@@ -148,12 +147,12 @@ for mode in clean smudge; do
 done
 printf '{}' | PATH="$tmp/bin:$PATH" bash "$repo/agent-shared/hooks/antigravity-hook.sh" outward-readback-emit |
   jq -es '. == [{}]' >/dev/null
-python3 - "$repo/antigravity/settings.json" <<'PY'
-import json, re, sys
-rules = json.load(open(sys.argv[1], encoding="utf-8"))["permissions"]["deny"]
-patterns = [rule[len("command(regex:"):-1] for rule in rules if rule.startswith("command(regex:")]
-for command in ["sudo --help", "SUDO.EXE --help"]:
-    assert any(re.fullmatch(pattern, command) for pattern in patterns), command
-PY
-jq -e '.agentMode == "auto" and .toolPermission == "always-proceed" and .enableTerminalSandbox == true' "$repo/antigravity/settings.json" >/dev/null
+# 共通設定から外した sudo の拒否を旧端末の稼働設定から取り除き、端末固有の拒否は残す。
+rm -f "$live"
+jq '.permissions.deny = ["command(sudo)", "command(local)", "command(regex:(?i)^sudo(\\.exe)?(\\s+.*)?$)"]' "$tmp/expected" > "$live"
+cp "$tmp/expected" "$file"
+python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install ""
+jq -e '.permissions.deny == ["command(local)"]' "$file" >/dev/null
+jq -e '.agentMode == "auto" and .toolPermission == "always-proceed" and .enableTerminalSandbox == false and
+    ([.permissions.deny[]? | select(test("sudo"; "i"))] | length == 0)' "$repo/antigravity/settings.json" >/dev/null
 echo 'PASS: public Git blob, local round trip, isolated checkout, updated policy and invalid input'

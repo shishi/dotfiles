@@ -1,14 +1,10 @@
 {
   "agentMode": "auto",
   "toolPermission": "always-proceed",
-  "enableTerminalSandbox": true,
+  "enableTerminalSandbox": false,
   "permissions": {
     "allow": [
       "command(git status)"
-    ],
-    "deny": [
-      "command(sudo)",
-      "command(regex:(?i)^sudo(\\.exe)?(\\s+.*)?$)"
     ]
   }
 }

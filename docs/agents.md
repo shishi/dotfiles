@@ -25,7 +25,7 @@ bash setup.sh
 
 `setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks.json` と `plugins/pstack` を個別にリンクします。既存のファイルは同じ場所の `.back`、既存の pstack はプラグインの検索対象外にある `~/.gemini/config/pstack.back` に退避します。退避先があれば番号を付けます。他のプラグインはそのまま使えます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
 
-CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モード、ターミナルの sandbox、権限プリセット `always-proceed` を使います。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可し、`sudo` を拒否します。Windows でも引数付きの `sudo` を拒否できるよう、コマンド全体に一致する正規表現を併用します。[権限規則](https://antigravity.google/docs/cli-permissions)
+CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
 
 sandbox で記憶リポジトリへの書き込みを許可するには、`write_file` に絶対パスが必要です。`setup.sh` は origin の取得先とすべての push 先が承認済みの記憶リポジトリに一致した場合に、Claude Code・Codex・共有の記憶リンクを更新します。`~/.agent-shared/memory` がそのリポジトリを指すと、リンク先の実パスを端末の許可リストに加えます。再実行時に取り消すのは、以前のセットアップが追加した許可だけです。[Antigravity CLI の sandbox 仕様](https://antigravity.google/docs/sandbox/?tab=cli)
 
@@ -40,6 +40,8 @@ Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を�
 [hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶と、Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
 
 `run_command` で Git や GitHub に書き込むと、`PostToolUse` で共有 hook が確認した結果を会話ごとに保存します。PR や issue の URL はツールの実行結果からも取得します。編集・コメント対象の URL が分からなければ、作業ディレクトリと指定先を使って `gh` に問い合わせます。ツール終了時には空の JSON を返し、`PostInvocation` で保存した通知を一度だけ渡します。
+
+`run_command`・`write_file`・`edit_file` の前には、`PreToolUse` で `agy-safety-hook` が操作を判定します。普段の操作は許可し、高リスクな操作は判定役のモデルに回します。判定役を待つ上限は 75 秒なので、hook の `timeout` は 90 秒にしています。コマンドが PATH に無い端末では許可を返し、操作を止めません。コマンドと設定は nix-config の Home Manager が配ります。
 
 ## 操作の判定ルール
 

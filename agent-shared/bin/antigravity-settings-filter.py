@@ -11,6 +11,7 @@ HOME = Path(os.environ["HOME"])
 LIVE = HOME / ".gemini/antigravity-cli/settings.json"
 WORKTREE = Path("antigravity/settings.json")
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "antigravity-settings/local.json"
+# 共通設定から外した sudo の拒否も載せておき、旧端末の稼働設定から restore() で取り除く。
 PUBLIC_RULES = {"allow": ("command(git status)",),
                 "deny": ("command(sudo)", r"command(regex:(?i)^sudo(\.exe)?(\s+.*)?$)")}
 
@@ -45,7 +46,10 @@ def public_settings(settings):
                     continue
                 if not isinstance(entries, list) or not all(isinstance(x, str) for x in entries):
                     raise ValueError("invalid permission list")
-                rules[key] = [entry for entry in entries if entry in shared]
+                public_entries = [entry for entry in entries if entry in shared]
+                # 端末固有のルールしかない一覧は、空の一覧として Git に載せない。
+                if public_entries or not entries:
+                    rules[key] = public_entries
         if rules or not permissions:
             public["permissions"] = rules
     return public

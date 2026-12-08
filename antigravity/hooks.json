@@ -21,5 +21,18 @@
     "PostInvocation": [
       {"type": "command", "command": "bash ~/.agent-shared/hooks/antigravity-hook.sh outward-readback-emit", "timeout": 10}
     ]
+  },
+  "agy-safety-hook": {
+    "PreToolUse": [
+      {"matcher": "run_command", "hooks": [
+        {"type": "command", "command": "command -v agy-safety-hook >/dev/null 2>&1 && exec agy-safety-hook hook || printf '{\"decision\":\"allow\"}\\n'", "timeout": 90}
+      ]},
+      {"matcher": "write_file", "hooks": [
+        {"type": "command", "command": "command -v agy-safety-hook >/dev/null 2>&1 && exec agy-safety-hook hook || printf '{\"decision\":\"allow\"}\\n'", "timeout": 90}
+      ]},
+      {"matcher": "edit_file", "hooks": [
+        {"type": "command", "command": "command -v agy-safety-hook >/dev/null 2>&1 && exec agy-safety-hook hook || printf '{\"decision\":\"allow\"}\\n'", "timeout": 90}
+      ]}
+    ]
   }
 }
