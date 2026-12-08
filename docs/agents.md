@@ -35,7 +35,7 @@ Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を�
 
 並列作業では Herdr Core の複数の子端末か複数のコマンドで委譲先の CLI を起動します。組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を利用者に報告して判断を待ちます。Antigravity が直接編集するのは利用者が明示した場合だけです。
 
-`empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../codex/skills/review-gate/SKILL.md) の初回は Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) に全観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../codex/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
+`empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../codex/skills/review-gate/SKILL.md) の初回は Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) に、選んだゲートの全観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../codex/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
 
 [hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶と、Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
 

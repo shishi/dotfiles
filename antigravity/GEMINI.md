@@ -6,6 +6,6 @@ Antigravity CLI (`agy`) は利用枠が少ないため、司令塔として要�
 
 `empirical-prompt-tuning` で挙動を測るときは、指定された CLI とモデルを使います。
 
-`review-gate` の初回は Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) の両方に全観点を依頼します。片系統の許容候補が尽きた場合は、`review-gate/references/recovery.md` に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は未通過です。どの司令塔でも agy をレビュー担当とその代替先から除外します。
+`review-gate` の初回は Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) の両方に、選んだゲートの全観点を依頼します。片系統の許容候補が尽きた場合は、`review-gate/references/recovery.md` に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は未通過です。どの司令塔でも agy をレビュー担当とその代替先から除外します。
 
 既定の pstack は `~/.gemini/config/plugins/pstack/skills/poteto-mode/SKILL.md` から始めます。Cursor のツール名・パス・担当の指定は `~/.gemini/config/plugins/pstack/docs/harness/antigravity.md` で読み替えます。
