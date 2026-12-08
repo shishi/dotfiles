@@ -1,6 +1,6 @@
 ---
 name: cross-cli-review
-description: Codex・Antigravity の最上位司令塔から Claude CLI へ correctness・adversarial・spec-scope の独立レビューを渡す。review-gate の外部エンジンまたは明示された Claude レビューに使い、実装や受託側からの再委譲には使わない。
+description: Codex・Antigravity の最上位司令塔から Claude CLI へ correctness・spec-scope の独立レビューを渡す。review-gate の外部エンジンまたは明示された Claude レビューに使い、実装や受託側からの再委譲には使わない。
 ---
 
 # Claude CLI に独立レビューを依頼する
@@ -9,7 +9,7 @@ description: Codex・Antigravity の最上位司令塔から Claude CLI へ corr
 
 ## 観点と入力を用意する
 
-1. `correctness`・`adversarial`・`spec-scope` から観点を選びます。単独指定で観点を省略したら correctness、設計・計画なら adversarial を使います。`~/.claude/agents/<観点>-reviewer.md` の frontmatter を除いた本文を読みます。読めない場合は同期済みの `~/.codex/agents/<観点>-reviewer.toml` の `developer_instructions` を使います。
+1. `correctness`・`spec-scope` から観点を選びます。単独指定で観点を省略したら、設計・計画も含めて correctness を使います。`~/.claude/agents/<観点>-reviewer.md` の frontmatter を除いた本文を読みます。読めない場合は同期済みの `~/.codex/agents/<観点>-reviewer.toml` の `developer_instructions` を使います。
 2. 司令塔が全差分と untracked の本文を集めます。Git 外の成果物と必要な周辺文脈も集めます。元の依頼を含めます。目的の根拠（PR 本文・紐づく issue）も含めます。検証結果と、文書に適用する規約・設計も含めます。spec-scope には [review-gate の入力手順](../review-gate/SKILL.md#対象と入力を組成する)に従い、逐語のタスク記述を渡します。Claude に Bash は与えないので、差分は起動前に用意します。分割時は `Focus` に担当ファイル・論点を指定し、未指定なら全対象を渡します。
 3. Write や apply_patch などの編集ツールで、repo 外の一時ファイルへ書きます。書く順は、次の前置き（`<coordinator>` は実際の司令塔名）→ 観点本文 → 対象です。本文をシェル文字列に埋め込みません。
 

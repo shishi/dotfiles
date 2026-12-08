@@ -1,6 +1,6 @@
 ---
 name: codex-review
-description: 最上位の Claude Code・Antigravity から Codex CLI へ correctness・adversarial・spec-scope の独立レビューを渡す。review-gate の外部エンジンまたは明示された Codex レビューに使い、実装や受託側からの再委譲には使わない。
+description: 最上位の Claude Code・Antigravity から Codex CLI へ correctness・spec-scope の独立レビューを渡す。review-gate の外部エンジンまたは明示された Codex レビューに使い、実装や受託側からの再委譲には使わない。
 ---
 
 # Codex CLI に独立レビューを依頼する
@@ -15,7 +15,7 @@ description: 最上位の Claude Code・Antigravity から Codex CLI へ correct
 
 ## 観点と入力を用意する
 
-1. Claude と共用の `~/.claude/agents/<観点>-reviewer.md` を Read で読み、2 つ目の `---` までの frontmatter を除きます。実装欠陥は `correctness`（単独指定時の既定）、設計・計画の前提は `adversarial`、依頼と範囲の照合は `spec-scope` です。Claude Code が司令塔のとき、spec-scope の既定は Claude の新規観点 agent で、Codex はその代替です。
+1. Claude と共用の `~/.claude/agents/<観点>-reviewer.md` を Read で読み、2 つ目の `---` までの frontmatter を除きます。実装欠陥と設計・計画の方式・前提は `correctness`（単独指定時の既定）、依頼と範囲の照合は `spec-scope` です。Claude Code が司令塔のとき、spec-scope の既定は Claude の新規観点 agent で、Codex はその代替です。
 2. 下の前置きに実際の司令塔名と対象を記入し、観点本文を続けて repo 外の一時ファイルに Write で書きます。バッククォートや `$` を含む本文はシェル文字列に埋め込まず、ファイルを stdin で渡します。プロンプトを repo 内の untracked ファイルに含めません。
 
 ```text

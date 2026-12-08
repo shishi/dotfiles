@@ -6,7 +6,7 @@
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 FAIL=0
-for name in spec-scope-reviewer correctness-reviewer adversarial-reviewer; do
+for name in spec-scope-reviewer correctness-reviewer; do
   md="$REPO/claude/agents/$name.md"
   toml="$REPO/codex/agents/$name.toml"
   [ -f "$toml" ] || { echo "NG: $name (toml missing)"; FAIL=$((FAIL + 1)); continue; }

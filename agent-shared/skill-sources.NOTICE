@@ -68,8 +68,8 @@ Used in: the revision procedure in writing-prose, adapted from the
 explain-before-shorten skill published by Kazuki Ota in this article.
 
 Source: https://github.com/openai/codex-plugin-cc
-Used in: the adversarial review prompt adapted in ccb482b. The review
-adapters now read the agent definition that contains that prompt.
+Used in: the adversarial review prompt adapted in ccb482b. It was
+removed when review-gate dropped the adversarial lane.
 Upstream file: plugins/codex/prompts/adversarial-review.md
 Upstream NOTICE follows. For the license text, see agent-shared/policy/codex-policy.LICENSE.
 
