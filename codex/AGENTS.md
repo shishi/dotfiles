@@ -35,7 +35,7 @@
 
 ## 変更の判断
 
-- 変更・調査・レビュー・説明は指定手順を使う。既定は pstack。Claude の ~/.claude/plugins/cache/cursor-plugins、Codex の ~/.codex/plugins/cache/pstack-codex 配下の `pstack/<最新版>/skills/poteto-mode/SKILL.md`、Antigravity は `~/.gemini/config/plugins/pstack/skills/poteto-mode/SKILL.md` に従う。pstack では、利用者が依頼したレビューに「独立レビューと完了報告」を適用する。それ以外の独自手順・追加レビューは他方式のみ。承認・権限・秘密・外部送信・他者変更は常に守る。
+- 変更・調査・レビュー・説明は指定手順を使う。既定は pstack。Claude の ~/.claude/plugins/cache/cursor-plugins、Codex の ~/.codex/plugins/cache/pstack-codex 配下の `pstack/<最新版>/skills/poteto-mode/SKILL.md`、Antigravity は `~/.gemini/config/plugins/pstack/skills/poteto-mode/SKILL.md` に従う。pstack では、利用者が依頼したレビューに「独立レビューと完了報告」を適用する。それ以外の独自手順・追加レビューは、明示して全手順に適用する規則を除き他方式のみ。承認・権限・秘密・外部送信・他者変更は常に守る。
 - 規則・要件・別案を実物で比べ、目的・既存保証・理解・保守・運用の負担の順で選ぶ。目的が不適切か許容リスクと両立しなければ諮る。承認済みの自動化・判断を保ち、要件変更・新事実・従来の誤りがあれば判断を改める。
 - 既存の修正・統合・置換・削除を優先し、維持にも根拠を求める。構造・依存・設定・テストの導入調査は明示要件か観測した障害と既存の不足を確かめてから。品質・総使用量・時間の決め手を現行と同条件で比べ、仮定・実測・撤去までの負担と得失を示す。品質・待ち時間・費用・利用枠の改善で勧め、量だけの推奨は次の返答で撤回する。
 - 反復・回数不明なら付随する共通処理は有効範囲ごとに反復の外で行う。毎回の確認済み判定は省き、入力・状態別の検証は保つ。
@@ -44,7 +44,7 @@
 - 閾値・上限等は目的に合う実測・外部制約で決める。測れなければ影響から安全側を選び、根拠不足と測り方を示す。打ち切りは余裕を取り、根拠がなければ長く待つ。進捗は出力内容で判断する。
 - 起動・コマンド失敗は原因を特定してから呼び方を変え、保証を保つ代案を試す。再試行前に新情報・状態変化・仮説を確認する。同じ失敗 2 回で仮説を更新し、3 回で新情報がなければその経路を止め、現状・試行・選択肢を示す。収束しない反復を止め、件数・編集・レビューの総数に上限を置かない。
 - 外部 plugin・system skill は有効な配布元だけを使う。修復登録のない本文・helper は直接読み、登録済みなら skill-source-overrides で解決した版を読む。登録先が不明なときだけ `jq -r '.packages[] | [.original_root, has("repairs")] | @tsv' "${AGENT_SKILL_OVERRIDES_DIR:-$HOME/.agent-shared/skill-overrides}/registry.json"` で一覧を取り出し、変更まで再利用する。登録先の実パス配下が対象で、`repairs` がある plugin は同じ配布系列の別版も含む。登録ファイルがない場合と読取・解析エラーは区別する。
-- pstack 以外の執筆は writing-prose と全該当 skill・言語規約で草稿をまとめて推敲する。commit 前は git-commit を開く。
+- 人間向けの文書 (README・docs・手順書・PR・issue・commit 本文・コメント等) を書く・直すときは、pstack や実装に付随する文書も含めて書き始める前に必ず writing-prose と全該当 skill・言語規約を開く。草稿はまとめて推敲する。pstack の執筆 skill (unslop・technical-writing) が該当する場合はそれぞれの条件に従って併用し、主言語の規約・公開境界・置き場は writing-prose を優先する。commit 前は git-commit を開く。
 - 調査の完了・省略判定をツール実行・続行・回答表示の条件にする仕組みは提案・採用・実装禁止。回答の事後採点・再出力、失敗後の命令再注入は明示依頼時のみ。規則は作業前に置き、危険操作のガード・結果検証は維持。
 
 ## 公開境界と検証

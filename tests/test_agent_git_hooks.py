@@ -139,6 +139,26 @@ class AgentGitHooksTest(unittest.TestCase):
                 self.assertIn(rule, result.stderr)
                 self.git("reset", "-q", "--hard")
 
+    def test_katakana_words_without_the_long_vowel_are_rejected(self):
+        for word in ("ドライバ", "フィルタ"):
+            with self.subTest(word=word):
+                result = self.commit("docs: add a note", path="note.md", text=f"# メモ\n\n{word}を使う。\n")
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertIn("末尾に長音", result.stderr)
+                self.git("reset", "-q", "--hard")
+        text = "# メモ\n\nドライバーとフィルターを使う。\n\nフィルタリングもする。\n"
+        result = self.commit("docs: add a clean note", path="note.md", text=text)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Markdown の引用行は原文のまま残すので、送り仮名と長音を検査しない
+        # インラインコードの後の > は引用ではないので検査する
+        result = self.commit("docs: add a note", path="code.md", text="# メモ\n\n`count` > 0 ならサーバを起動する。\n")
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("末尾に長音", result.stderr)
+        self.git("reset", "-q", "--hard")
+        text = "# 引用\n\n> 共通経路と補完フィルタを調べる\n  > 設定を行なう\n\n- > フィルタを使う。\n"
+        result = self.commit("docs: add a quote", path="quote.md", text=text)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_merge_and_rename_are_handled(self):
         # 名前を変えて行を足したファイルも検査する
         self.git("mv", "README.md", "GUIDE.md")

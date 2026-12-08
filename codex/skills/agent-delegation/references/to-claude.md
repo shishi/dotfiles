@@ -6,13 +6,13 @@
 
 | 担当 | 渡すツール |
 |---|---|
-| 資料を読む調査・確認 | `Read,Grep,Glob` |
-| 対象を編集しない実操作・計測 | `Read,Grep,Glob,Bash` |
-| 定型修正・実装 | `Read,Grep,Glob,Edit,Write` |
+| 資料を読む調査・確認 | `Read,Grep,Glob,Skill` |
+| 対象を編集しない実操作・計測 | `Read,Grep,Glob,Bash,Skill` |
+| 定型修正・実装 | `Read,Grep,Glob,Edit,Write,Skill` |
 
 Antigravity から通常の作業や pstack のパネル役を渡すときは、読み取り専用でも Opus / medium を使います。実操作や時間計測を伴う受入・検証を Claude に渡す場合は、下記の起動例で Bash の許可を絞ります。Codex が Claude に資料を読むだけの調査・確認を委譲した場合は、シェルを使う検証を司令塔の Codex が実行します。
 
-`--permission-mode dontAsk` で作業ディレクトリ外の資料を読む場合は、必要なディレクトリだけを `--add-dir` で渡します。たとえば pstack の役割定義や比較対象の worktree が該当します。必要な資料を担当が読める場所に用意しても構いません。
+`--permission-mode dontAsk` で作業ディレクトリ外の資料を読む場合は、必要なディレクトリだけを `--add-dir` で渡します。たとえば pstack の役割定義や比較対象の worktree が該当します。必要な資料を担当が読める場所に用意しても構いません。通常の skill 本文を開かせるには `--tools` に `Skill` を含めます（skill が不要な委譲では外せます）。skill 配下の `references/` や pstack の `disable-model-invocation: true` の skill 本文を `Read` で読ませる場合は、必要な skill やプラグインのディレクトリだけを `--add-dir` で渡すか、必要な資料を担当が読める場所に用意します。
 
 Codex からの通常の委譲は Sonnet / medium、複雑な調査・実装は Opus / medium〜high、影響の広い判断や矛盾の検討は Fable / high から選びます。
 
@@ -53,7 +53,7 @@ SCHEMA=$(jq -c . "$HOME/.agent-shared/skills/agent-delegation/schema.json") || {
   exit 1
 }
 STARTED_AT=$(date +%s)
-AGENT_DELEGATED_SESSION=1 claude -p --model "$DELEGATE_MODEL" --effort "$DELEGATE_EFFORT" --permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config --json-schema "$SCHEMA" --output-format json < "$WORK/prompt.md" > "$WORK/result.json" 2> "$WORK/run.log"
+AGENT_DELEGATED_SESSION=1 claude -p --model "$DELEGATE_MODEL" --effort "$DELEGATE_EFFORT" --permission-mode dontAsk --tools Read,Grep,Glob,Skill --strict-mcp-config --json-schema "$SCHEMA" --output-format json < "$WORK/prompt.md" > "$WORK/result.json" 2> "$WORK/run.log"
 rc=$?
 FINISHED_AT=$(date +%s)
 RUN_RECORD=$(bash "$HOME/.agent-shared/bin/agent-run-record.sh" claude "$DELEGATE_MODEL" "$DELEGATE_EFFORT" "$ROLE" "$STARTED_AT" "$rc" "$WORK/result.json" "" "$FINISHED_AT") || exit 95
@@ -64,7 +64,7 @@ jq -e '.is_error == false and .subtype == "success" and (.structured_output | ty
 jq '.structured_output' "$WORK/result.json"
 ```
 
-Antigravity が対象を編集しない受入・検証で実操作や計測を依頼する場合は、上の起動例を `--tools Read,Grep,Glob,Bash` に替えます。Claude Code では `--disallowedTools` が `--allowedTools` に優先します。司令塔は起動前に、承認済みの検証コマンドと引数を既存の許可規則に照らして確認します。
+Antigravity が対象を編集しない受入・検証で実操作や計測を依頼する場合は、上の起動例を `--tools Read,Grep,Glob,Bash,Skill` に替えます。Claude Code では `--disallowedTools` が `--allowedTools` に優先します。司令塔は起動前に、承認済みの検証コマンドと引数を既存の許可規則に照らして確認します。
 
 - 広い許可規則と重ならない場合は、検証コマンドを引数まで指定して直接許可します。たとえば `--allowedTools 'Bash(python3 verify.py)'` を加えます。
 - 広い許可規則と重なる例には、`Bash(git:*)` に含まれる `git diff --check` や `Bash(nix develop:*)` に含まれる `nix develop -c python3 verify.py` があります。司令塔は既存の拒否規則と hook に従い、承認済みの操作と引数を一時スクリプトに固定します。内容を確認し、担当が差し替えられない場所に置きます。たとえばリポジトリ外の `/tmp/.../verify.sh` を用意し、`--allowedTools 'Bash(bash /tmp/.../verify.sh)'` のパスを実パスに替えてその起動を許可します。
@@ -74,7 +74,7 @@ Antigravity が対象を編集しない受入・検証で実操作や計測を�
 書込時は `ROLE` を `chore` か `implement` に替え、上の Claude コマンドだけを変更します。次は `src/` の編集と `python3 verify.py` の実行が承認済みの場合です。`Edit` のパス指定は `Write` にも適用されます。Bash が不要なら使用ツールと事前許可から外します。
 
 ```sh
-AGENT_DELEGATED_SESSION=1 claude -p --model "$DELEGATE_MODEL" --effort "$DELEGATE_EFFORT" --permission-mode dontAsk --tools Read,Grep,Glob,Edit,Write,Bash --allowedTools 'Edit(./src/**)' 'Bash(python3 verify.py)' --disallowedTools 'Bash(agy:*)' 'Bash(codex:*)' 'Bash(git commit:*)' 'Bash(git push:*)' 'Bash(git stash:*)' 'Bash(git checkout:*)' 'Bash(git switch:*)' 'Bash(git merge:*)' 'Bash(git rebase:*)' 'Bash(git pull:*)' 'Bash(git cherry-pick:*)' 'Bash(git branch:*)' --strict-mcp-config --json-schema "$SCHEMA" --output-format json < "$WORK/prompt.md" > "$WORK/result.json" 2> "$WORK/run.log"
+AGENT_DELEGATED_SESSION=1 claude -p --model "$DELEGATE_MODEL" --effort "$DELEGATE_EFFORT" --permission-mode dontAsk --tools Read,Grep,Glob,Edit,Write,Bash,Skill --allowedTools 'Edit(./src/**)' 'Bash(python3 verify.py)' --disallowedTools 'Bash(agy:*)' 'Bash(codex:*)' 'Bash(git commit:*)' 'Bash(git push:*)' 'Bash(git stash:*)' 'Bash(git checkout:*)' 'Bash(git switch:*)' 'Bash(git merge:*)' 'Bash(git rebase:*)' 'Bash(git pull:*)' 'Bash(git cherry-pick:*)' 'Bash(git branch:*)' --strict-mcp-config --json-schema "$SCHEMA" --output-format json < "$WORK/prompt.md" > "$WORK/result.json" 2> "$WORK/run.log"
 ```
 
 `modelUsage` で実モデルを確認し、指定モデルと照合します。`permission_denials` で必要な操作が拒否された場合は、代替操作の証拠か未完了理由を確かめます。実行期限で停止した場合は、最終 JSON がなくても途中の編集が残ります。[終了コードと成果の照合](cli-task.md#起動から結果を受け取るまで)に従います。

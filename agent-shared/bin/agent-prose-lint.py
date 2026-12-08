@@ -9,7 +9,7 @@
 - カタカナ語の末尾の長音を付ける (サーバー、ユーザーなど)
 - 数字・英字は半角で書く
 - 一文に読点が 3 つ以上付いたら文を分ける
-コードブロック・インラインコード・URL・リンク先・HTML タグは検査しない。「」で引用した語は、送り仮名と長音の検査から外す。
+コードブロック・インラインコード・URL・リンク先・HTML タグは検査しない。「」で引用した語と > で始まる引用行は、送り仮名と長音の検査から外す。
 """
 import re
 import subprocess
@@ -19,7 +19,7 @@ JA = "ぁ-ゖァ-ヺー一-鿿々〆"
 RULES = [
     ("和文と半角英数の間に半角スペースを入れる", re.compile(rf"[{JA}][A-Za-z0-9]|[A-Za-z0-9][{JA}]"), False),
     ("「行なう」ではなく「行う」と書く", re.compile(r"行な[わいうえおっ]"), True),
-    ("カタカナ語の末尾に長音を付ける", re.compile(r"(ユーザ|サーバ|フォルダ|パラメータ|コンピュータ|ブラウザ|エディタ|プリンタ|マネージャ|コンテナ|スキャナ)(?![ーァ-ヺ])"), True),
+    ("カタカナ語の末尾に長音を付ける", re.compile(r"(ユーザ|サーバ|フォルダ|パラメータ|コンピュータ|ブラウザ|エディタ|プリンタ|マネージャ|コンテナ|スキャナ|ドライバ|フィルタ)(?![ーァ-ヺ])"), True),
     ("数字と英字は半角で書く", re.compile(r"[Ａ-Ｚａ-ｚ０-９]"), False),
 ]
 FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")  # リストの字下げや引用 (>) の中のフェンスも数える
@@ -37,7 +37,7 @@ BLOCK_START = re.compile(r"^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|\|)")
 
 
 def prose_lines(text):
-    """コード (フェンス・字下げのコードブロック) を除いた (行番号, 本文) を返す。"""
+    """コード (フェンス・字下げのコードブロック) を除いた (行番号, 本文, 引用行か) を返す。"""
     opened, previous_blank, in_indented = None, True, False
     in_list = False
     # Git と同じく改行 (\n) だけで行を分ける
@@ -60,9 +60,11 @@ def prose_lines(text):
         in_indented = indented
         previous_blank = not line.strip()
         if indented or not line.strip():
-            yield number, None
+            yield number, None, False
             continue
-        yield number, prose(line)
+        # 引用かどうかはインラインコードを除く前の行で判定する (リストの中の引用も含む)
+        is_quote = bool(re.match(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)*>", line))
+        yield number, prose(line), is_quote
 
 
 def check_text(path, text, wanted=None):
@@ -87,7 +89,7 @@ def check_text(path, text, wanted=None):
             start = m.end()
         paragraph.clear()
 
-    for number, body in prose_lines(text):
+    for number, body, is_quote in prose_lines(text):
         if body is None:
             flush()
             continue
@@ -98,7 +100,8 @@ def check_text(path, text, wanted=None):
             flush()
         if wanted is not None and number not in wanted:
             continue
-        unquoted = re.sub(r"「[^」]*」", "「」", body)
+        # > の引用行は原文を保つので、「」の引用と同じく送り仮名と長音を当てない
+        unquoted = "" if is_quote else re.sub(r"「[^」]*」", "「」", body)
         for name, rx, skip_quotes in RULES:
             hit = rx.search(unquoted if skip_quotes else body)
             if hit:

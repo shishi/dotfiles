@@ -1,13 +1,13 @@
 ---
 name: writing-prose
-description: Use when writing or revising prose for human readers in any language — README, design docs, PR descriptions, commit message bodies, error messages, Slack/Notion posts — or when asked to 添削, 推敲, 校正, リライト, わかりやすくして, proofread, or when a diagram is requested or an explanation is unclear, abstract, or too short to understand. Also use when deciding what may be written in public or shared documents and where content belongs (README, docs, private memory, untracked notes). Not for code identifiers.
+description: 人間向けの文章 (README・設計文書・運用手順書・PR・issue・commit 本文・エラー文・Slack/Notion 投稿) を新規作成・更新・推敲するときに使います。実装変更に付随する README や docs の作成・更新と、pstack での執筆も対象です。公開・共有文書に書いてよい情報や置き場の判断、添削・校正・リライト・図解の依頼や、説明が分かりにくい・抽象的・短すぎるときにも使います。英語の依頼 (design docs・runbooks・proofread・rewrite・diagram) も対象です。コードの識別子は対象外です。
 ---
 
 # 人間向け文章の執筆規約
 
 ## 併用する skill
 
-読者と依頼から主言語を決め、書き始める前に該当する skill をすべて開きます。README・skill・コメント・commit 本文を含め、草稿ができたらレビュー・commit・投稿前に「推敲」を適用します。
+この skill は pstack を含むどの手順でも適用し、実装変更に付随して README・docs 等を作成・更新するときも書き始める前に開きます。pstack の執筆 skill (unslop・technical-writing) が該当する場合はそれぞれの条件に従って併用し、主言語の規約・公開境界・置き場は writing-prose を優先します。読者と依頼から主言語を決め、書き始める前に該当する skill をすべて開きます。README・skill・コメント・commit 本文を含め、草稿ができたらレビュー・commit・投稿前に「推敲」を適用します。
 
 | 書くもの | 併用する skill |
 |---|---|
