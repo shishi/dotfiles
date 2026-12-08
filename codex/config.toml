@@ -39,7 +39,7 @@ memories = false
 [tui]
 status_line = ["model-with-reasoning", "current-dir", "git-branch", "context-remaining"]
 screen_reader_detection_done = true
-sidebar_width_percent = 27
+sidebar_width_percent = 38
 
 [windows]
 sandbox = "elevated"
@@ -68,7 +68,7 @@ MAX_MCP_OUTPUT_TOKENS = "50000"
 MCP_TOOL_TIMEOUT = "120000"
 
 [desktop]
-conversationDetailMode = "STEPS_PROSE"
+conversationDetailMode = "STEPS_COMMANDS"
 notifications-sound = "none"
 ambient-suggestions-enabled = true
 followUpQueueMode = "steer"
@@ -128,7 +128,7 @@ global = "fileManager"
 [desktop.daybreak-enabled]
 accountId = "a089aa53-f72e-4142-b886-83cf8db07a54"
 userId = "user-pnVDZ6td7S1YJzGZOHdfQb2U"
-enabled = true
+enabled = false
 
 [plugins."documents@openai-primary-runtime"]
 enabled = true
