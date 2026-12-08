@@ -41,7 +41,7 @@ Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を�
 
 `run_command` で Git や GitHub に書き込むと、`PostToolUse` で共有 hook が確認した結果を会話ごとに保存します。PR や issue の URL はツールの実行結果からも取得します。編集・コメント対象の URL が分からなければ、作業ディレクトリと指定先を使って `gh` に問い合わせます。ツール終了時には空の JSON を返し、`PostInvocation` で保存した通知を一度だけ渡します。
 
-`run_command`・`write_file`・`edit_file` の前には、`PreToolUse` で `agy-safety-hook` が操作を判定します。普段の操作は許可し、高リスクな操作は判定役のモデルに回します。判定役を待つ上限は 75 秒なので、hook の `timeout` は 90 秒にしています。コマンドが PATH に無い端末では許可を返し、操作を止めません。コマンドと設定は nix-config の Home Manager が配ります。
+`run_command`・`write_file`・`edit_file` の前には、`PreToolUse` で `agy-safety-hook` が操作を判定します。普段の操作は許可し、高リスクな操作は判定役のモデルに回します。判定役を待つ上限は 75 秒なので、hook の `timeout` は 90 秒にしています。コマンドが PATH に無い端末では許可を返し、操作を止めません。コマンドと設定は Home Manager などの環境管理側から配ります。
 
 ## 操作の判定ルール
 
