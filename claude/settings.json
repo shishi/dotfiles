@@ -212,6 +212,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.agent-shared/hooks/skill-check-note.sh",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [
