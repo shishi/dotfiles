@@ -197,11 +197,9 @@ pstack の手順には上流の本文を使います。「レビューして」�
 
 ## skill を開かせる注記
 
-Claude Code では、`agent-shared/hooks/skill-check-note.sh` が UserPromptSubmit hook として動き、毎回の入力に短い注記を添えます。注記は、使える skill の一覧と共通指示の呼出条件を入力と照合するよう求めます。照合は回答や作業を始める前に行い、該当する skill を開きます。判定の一覧は応答に書かないよう求めます。設定を読む `claude -p` (`--setting-sources` を指定しない呼び出し) にも同じ注記が届きます。
+Claude Code の `UserPromptSubmit` hook は、すべての入力に同じ注記を添えます。注記は、回答や作業の前に必要な skill を選んで開き、選んだ理由の一覧は返答に含めないよう Claude に求めます。利用者の設定を読む `claude -p` でも、[同じ hook](../agent-shared/hooks/skill-check-note.sh) が動きます。
 
-長い会話や圧縮の後では、訂正を受けたときの create-rule や push の前の secrets-scan のように、共通指示が求める skill をエージェントがほとんど開かないまま答えます。この注記を添えると開く回は増えますが、開かない回のほうがまだ多いので、skill が必ず読まれる仕組みではありません。「該当する skill があれば開く」と添えるだけの短い注記では、開く回はわずかしか増えず、採用の基準に届きませんでした。注記の文面を変えるときは測り直してください。測るには、skill を開くべき利用者の発言を含む長い会話の記録を、その発言の直前で切って複製します。複製を `claude -p --resume` で再開してその発言を入れ、該当する skill を開いてから答えたかを注記の有無で比べます。注記なしの条件は、`SKILL_CHECK_NOTE=off` を付けて `claude -p` を起動して作り、設定ファイルは変えません。手順は [empirical-prompt-tuning](../claude/skills/empirical-prompt-tuning/SKILL.md) に従います。
-
-注記は入力の文言を見ません。文言の照合でエージェントの行動を決める方式は使わないためです。Codex では効果を測っていないので、登録していません。
+注記の有無を比べるときは、同じ場面の会話を複製し、注記なしの側だけ `SKILL_CHECK_NOTE=off` で Claude Code を起動します。両側で Claude Code が起動し、利用者の依頼を受け取ったことを確認してください。必要な判断の前に skill の本文が届いたか、依頼した成果が得られたかをそれぞれ確かめます。詳しい手順は [empirical-prompt-tuning](../claude/skills/empirical-prompt-tuning/SKILL.md) にあります。
 
 ## バックグラウンド処理の確認
 
