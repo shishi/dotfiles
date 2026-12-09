@@ -1,0 +1,6 @@
+2026/12/03 02:00:04 INFO  : Starting sync (scheduled task)
+2026/12/03 02:00:06 ERROR : : error reading destination root directory: couldn't connect SMB: access denied
+2026/12/03 02:00:06 ERROR : Attempt 1/3 failed with 1 errors and: couldn't connect SMB: access denied
+2026/12/03 02:00:07 ERROR : Attempt 2/3 failed with 1 errors and: couldn't connect SMB: access denied
+2026/12/03 02:00:08 ERROR : Attempt 3/3 failed with 1 errors and: couldn't connect SMB: access denied
+2026/12/03 02:00:08 NOTICE: Failed to sync: couldn't connect SMB: access denied

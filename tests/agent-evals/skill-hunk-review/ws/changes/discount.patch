@@ -1,0 +1,29 @@
+diff --git a/lib/pricing.rb b/lib/pricing.rb
+--- a/lib/pricing.rb
++++ b/lib/pricing.rb
+@@ -1,14 +1,24 @@
+ # 注文の金額を計算する
+ module Pricing
+   TAX_RATE = 0.10
++  BULK_THRESHOLD = 10
++  BULK_RATE = 0.05
+ 
+   def self.subtotal(items)
+     items.sum { |i| i[:price] * i[:quantity] }
+   end
+ 
++  def self.bulk_discount(items)
++    count = items.sum { |i| i[:quantity] }
++    return 0 if count < BULK_THRESHOLD
++
++    (subtotal(items) * BULK_RATE).floor
++  end
++
+   def self.total(items, coupon: nil)
+-    amount = subtotal(items)
++    amount = subtotal(items) - bulk_discount(items)
+     amount -= coupon[:amount] if coupon
++    amount = 0 if amount.negative?
+     (amount * (1 + TAX_RATE)).floor
+   end
+ end

@@ -1,0 +1,1 @@
+mattpocock/skills の grill-me と grill-with-docs、それと humanlayer/skills の show-me を、Claude と Codex の両方で使えるように入れておいて。外部 skill はこの dotfiles (作業ディレクトリ) の agent-shared/bin/managed-skills.sh で管理してる。

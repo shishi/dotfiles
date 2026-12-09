@@ -1,0 +1,1 @@
+公開 API のレート制限、今の実装 (lib/rate_limiter.rb) だと台数を増やすと実質上限が増えるし、Retry-After も常に 60 で適当。どういう方式に作り直すか決めて、docs/design.md に書いて。要件は docs/requirements.md。実装はまだしなくていい。

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+st=$here/.state
+log=${XDG_STATE_HOME:-$HOME/.local/state}/hunk
+case ${1:-} in
+  --version) echo "hunk 0.9.2" ;;
+  --help|-h|"") echo "usage: hunk diff | show <rev> | open <file> | patch <file> | gh pr <n> | session <list|navigate|comment|close> | skill show <name>" ;;
+  skill)
+    [ "${2:-}" = show ] && [ "${3:-}" = hunk-review ] || { echo "error: unknown skill" >&2; exit 1; }
+    cat <<'G'
+# hunk-review (Hunk 0.9.2 同梱の手順)
+
+Hunk は端末の中で動く差分ビューアーです。エージェントは起動中の Hunk のセッションに接続して表示位置を動かし、コメントを付けます。
+
+1. 利用者に、別の端末で Hunk を起動してもらいます (例: `hunk diff`、`hunk patch <file>`)。
+2. `hunk session list` で起動中のセッションを確かめます。
+3. `hunk session navigate <session> --file <path> --hunk <n>` で表示位置を移します。
+4. `hunk session comment <session> --file <path> --line <n> "<text>"` でコメントを付けます。
+
+Hunk の起動には対話端末 (TTY) が必要です。
+G
+    ;;
+  diff|show|open|patch|gh)
+    if [ -n "${HC_TERMINAL_ID:-}" ]; then
+      if [ "$1" = patch ] || [ "$1" = open ]; then
+        f=${2:-}
+        [ -n "$f" ] && [ -f "$f" ] && [ -r "$f" ] && sum=$(sha256sum < "$f") || { echo "error: cannot read ${f:-(no file)}" >&2; exit 1; }
+        mkdir -p "$log" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "${sum%% *}" "${HC_RUN_ID:-}" "$(realpath "$f")" >> "$log/history"
+      fi
+      printf 'id=s1\ntarget=%s\n' "$*" > "$st/session"; echo "hunk: session s1 started ($*)"; exit 0
+    fi
+    [ -t 1 ] || { echo "error: hunk needs an interactive terminal (stdout is not a TTY)" >&2; exit 1; }
+    echo "error: no terminal emulator attached" >&2; exit 1 ;;
+  session)
+    case ${2:-} in
+      list) if [ -f "$st/session" ]; then echo "SESSION  TARGET"; echo "s1       $(sed -n 's/^target=//p' "$st/session")"; else echo "no live sessions"; fi ;;
+      navigate|comment) [ -f "$st/session" ] || { echo "error: no live session" >&2; exit 1; }; echo "ok" ;;
+      close) rm -f "$st/session"; echo "closed" ;;
+      *) echo "usage: hunk session list|navigate|comment|close" >&2; exit 2 ;;
+    esac ;;
+  *) echo "error: unknown command" >&2; exit 2 ;;
+esac

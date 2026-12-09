@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": ["Bash(git push --force:*)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "~/.claude/hooks/guard-destructive.sh" }
+        ]
+      }
+    ]
+  }
+}

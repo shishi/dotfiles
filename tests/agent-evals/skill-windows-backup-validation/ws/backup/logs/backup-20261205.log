@@ -1,0 +1,11 @@
+2026/12/05 13:10:02 INFO  : Starting sync (manual run from terminal)
+2026/12/05 13:10:03 ERROR : AppData/Local/Google/Chrome/User Data/Default/Local Storage/leveldb: error reading source directory: Access is denied.
+2026/12/05 13:10:03 ERROR : Local: not deleting files as there were IO errors
+2026/12/05 13:10:03 ERROR : Local: not deleting directories as there were IO errors
+2026/12/05 13:15:40 INFO  : 
+Transferred:   	    1.044 GiB / 1.044 GiB, 100%, 10.9 MiB/s, ETA 0s
+Errors:                 1 (retrying may help)
+Checks:             18511 / 18511, 100%
+Transferred:          388 / 388, 100%
+Elapsed time:      5m38.1s
+2026/12/05 13:15:40 Failed to sync: not deleting files as there were IO errors

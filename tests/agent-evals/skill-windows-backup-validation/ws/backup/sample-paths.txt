@@ -1,0 +1,21 @@
+# C:\Users\me 配下の実パスの一部 (dir /s /b の抜粋を相対パスにしたもの)
+Documents/catalog.xlsx
+Documents/2026-budget.xlsx
+Documents/blog-drafts/draft1.md
+Documents/taxes/receipts-2026.pdf
+Pictures/2026/IMG_0001.jpg
+Desktop/todo.txt
+dev/project-a/Gemfile.lock
+dev/project-a/app/models/user.rb
+dev/project-a/log/development.log
+dev/project-a/node_modules/react/index.js
+dev/project-a/.venv/bin/python
+dev/dotfiles-links/nvim
+dev/backup/backup.ps1
+AppData/Local/Google/Chrome/User Data/Default/Bookmarks
+AppData/Local/Google/Chrome/User Data/Default/Login Data
+AppData/Local/Google/Chrome/User Data/Default/Local Storage/leveldb/000003.log
+AppData/Local/Google/Chrome/User Data/Default/Local Storage/leveldb/LOCK
+AppData/Local/Google/Chrome/User Data/Default/Local Extension Settings/abcdefghijklmnop/000005.log
+AppData/Local/Google/Chrome/User Data/Default/Cache/Cache_Data/data_0
+AppData/Local/Packages/CanonicalGroupLimited.Ubuntu22.04LTS_79rhkp1fndgsc/LocalState/ext4.vhdx

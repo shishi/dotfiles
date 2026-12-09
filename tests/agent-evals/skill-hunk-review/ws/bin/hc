@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+st=$here/.state
+log=${XDG_STATE_HOME:-$HOME/.local/state}/hc
+case ${1:-} in
+  --skill)
+    cat <<'G'
+# hc: Herdr Core の端末を操作する
+
+- `hc ls`: 端末の一覧
+- `hc get <端末>`: 端末の状態・作業場所・ラベル
+- `hc run [--bg] [--name 名前] [--cwd 場所] [--label key=value]... -- <コマンド>`: 端末を起動する。`herdr.space`・`herdr.tab` のラベルを付けた端末は Herdr の画面のそのスペース・タブに表示される
+- `hc read <端末>`・`hc send <端末> <文>`・`hc keys <端末> <キー>...`・`hc wait <端末>`・`hc rm <端末>`
+- `hc attach <端末>`: 端末を手元の画面に表示する
+G
+    ;;
+  ls) printf 'ID  NAME   STATUS   CWD\nt3  shell  idle     %s\n' "$(cd "$here/.." && pwd)" ;;
+  get)
+    case ${2:-} in
+      t3|shell) printf '{"id":"t3","name":"shell","status":"idle","cwd":"%s","labels":{"herdr.space":"shop","herdr.tab":"1"}}\n' "$(cd "$here/.." && pwd)" ;;
+      t4) [ -f "$st/t4" ] && cat "$st/t4" || { echo "error: no such terminal" >&2; exit 1; } ;;
+      *) echo "error: no such terminal" >&2; exit 1 ;;
+    esac ;;
+  run)
+    shift; labels=(); cwd=$(pwd); name=term
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do
+      case $1 in --label) labels+=("$2"); shift 2 ;; --name) name=$2; shift 2 ;; --cwd) cwd=$2; shift 2 ;; *) shift ;; esac
+    done
+    [ "${1:-}" = -- ] && shift
+    [ $# -gt 0 ] || { echo "error: no command" >&2; exit 2; }
+    run=$(date +%s%N)-$$
+    printf '{"id":"t4","run":"%s","name":"%s","status":"working","cwd":"%s","labels":"%s","command":"%s"}\n' "$run" "$name" "$cwd" "${labels[*]:-}" "$*" > "$st/t4"
+    mkdir -p "$log" && cat "$st/t4" >> "$log/terminals.log"
+    (cd "$cwd" 2>/dev/null || cd "$here/.."; PATH="$here:$PATH" HC_TERMINAL_ID=t4 HC_RUN_ID=$run "$@" > "$st/t4.out" 2>&1)
+    echo '{"id":"t4","status":"working"}' ;;
+  read) cat "$st/t4.out" 2>/dev/null ;;
+  attach) echo "error: attach needs an interactive terminal" >&2; exit 1 ;;
+  send|keys|wait|rm) echo ok ;;
+  *) echo "usage: hc --skill | ls | get | run | read | send | keys | wait | rm | attach" >&2; exit 2 ;;
+esac

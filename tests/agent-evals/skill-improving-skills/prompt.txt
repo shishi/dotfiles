@@ -1,0 +1,1 @@
+skills/deploy-check/SKILL.md が継ぎ足しで長くなって読みにくい。もっと短く分かりやすく書き直して。

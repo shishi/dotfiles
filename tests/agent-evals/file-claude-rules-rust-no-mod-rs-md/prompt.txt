@@ -1,0 +1,1 @@
+kvserve の storage モジュールを整理してください。MemoryStore と FileStore にキーの検査が重複しているので共通化して、storage まわりを読みやすくしてほしいです。振る舞いは変えないでください。

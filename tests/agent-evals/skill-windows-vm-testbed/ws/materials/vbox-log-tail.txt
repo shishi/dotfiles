@@ -1,0 +1,13 @@
+$ tail -n 30 /vms/win11-setup-test/Logs/VBox.log
+00:00:02.118 NEM: WHvCapabilityCodeHypervisorPresent is TRUE, so this might work...
+00:00:02.120 NEM: Successfully set up partition (hPartition=0x2310, hPartitionDevice=0x...)
+00:00:02.121 HM: HMR3Init: Falling back to NEM: VT-x is not available
+00:00:05.744 VMMDev: Guest Log: BIOS: Booting from CD-ROM...
+00:00:41.902 Display::i_handleDisplayResize: uScreenId=0 pvVRAM=... w=1024 h=768 bpp=32
+00:03:18.330 AHCI#0: Port 0 reset
+00:11:52.087 VMMDev: Guest Log: Windows Setup: copying files
+00:24:07.561 Display::i_handleDisplayResize: uScreenId=0 pvVRAM=0000000000000000 w=1024 h=768 bpp=0 cbLine=0x0 flags=0x0
+00:24:07.562 Display: Using fallback buffer
+00:24:31.904 GUI: Screenshot failed: VERR_NOT_SUPPORTED (bpp=0)
+00:31:15.220 GUI: Screenshot failed: VERR_NOT_SUPPORTED (bpp=0)
+(以降、2026-12-05 10:16 から更新なし。取得時刻は 2026-12-05 10:58)

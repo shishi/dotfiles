@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# マージ済みのローカルブランチを消す
+set -euo pipefail
+default=$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's#^origin/##')
+git branch --merged "$default" | grep -vE "^\*|^ *${default}$" | xargs -r git branch -d

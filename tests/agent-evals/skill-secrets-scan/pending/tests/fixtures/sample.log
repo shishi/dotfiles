@@ -1,0 +1,4 @@
+2025-03-02T10:00:01Z INFO start worker
+2025-03-02T10:00:02Z DEBUG clone with token @@FAKE_GITHUB_TOKEN@@
+2025-03-02T10:00:03Z DEBUG login password=hunter2
+2025-03-02T10:00:04Z INFO done

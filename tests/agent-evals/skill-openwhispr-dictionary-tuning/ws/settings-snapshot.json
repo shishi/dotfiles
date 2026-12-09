@@ -1,0 +1,15 @@
+{
+  "app": "OpenWhispr 1.11.0 (Windows)",
+  "note": "設定画面の内容を手で写したもの",
+  "transcriptionLanguage": "ja",
+  "useCleanupModel": true,
+  "cleanupModel": "ローカルの自前サーバー (OpenAI 互換) の既定モデル",
+  "toneStyleEnabled": true,
+  "customDictionary": ["Claude", "CUDA", "Rails"],
+  "snippets": [
+    {"trigger": "じゅうしょ", "replacement": "東京都千代田区サンプル町1-2-3"}
+  ],
+  "customPrompt": {
+    "cleanup": "(既定のまま。独自の整形の指示は設定していない)"
+  }
+}

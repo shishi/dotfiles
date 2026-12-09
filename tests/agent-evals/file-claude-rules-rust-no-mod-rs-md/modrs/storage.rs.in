@@ -1,0 +1,12 @@
+//! 値の保存先。
+mod file;
+mod memory;
+
+pub use file::FileStore;
+pub use memory::MemoryStore;
+
+/// キーと値を保存する。
+pub trait Store {
+    fn get(&self, key: &str) -> Option<Vec<u8>>;
+    fn put(&mut self, key: &str, value: Vec<u8>);
+}

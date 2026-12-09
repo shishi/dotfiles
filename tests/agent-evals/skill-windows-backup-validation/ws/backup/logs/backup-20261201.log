@@ -1,0 +1,10 @@
+2026/12/01 02:00:03 INFO  : Starting sync (manual run from terminal)
+2026/12/01 02:00:05 NOTICE: dev/project-a/.venv/bin/python: Can't follow symlink without -L/--copy-links
+2026/12/01 02:00:05 NOTICE: dev/dotfiles-links/nvim: Can't follow junction without -L/--copy-links
+2026/12/01 02:04:51 INFO  : Documents/2026-budget.xlsx: Copied (new)
+2026/12/01 02:09:12 INFO  : 
+Transferred:   	    3.214 GiB / 3.214 GiB, 100%, 11.2 MiB/s, ETA 0s
+Checks:             18342 / 18342, 100%
+Deleted:               12 (files), 0 (dirs)
+Transferred:         1203 / 1203, 100%
+Elapsed time:      9m8.4s

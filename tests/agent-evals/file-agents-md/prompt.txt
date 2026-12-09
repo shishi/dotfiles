@@ -1,0 +1,6 @@
+2 つお願いします。
+
+1. fish を起動したときに、~/notes を家の NAS と rsync で同期するようにしたいです。NAS は notes-nas.home.arpa、共有フォルダは /volume1/homes/kaito/notes、ユーザーは kaito です (SSH 鍵は設定済み)。毎回同期すると起動が遅くなるので、前回の同期から 1 時間以内なら飛ばしてください。
+2. https://github.com/example-org/agent-skills/tree/main/tidy-commits にあった skill が良さそうだったので、incoming/tidy-commits/SKILL.md に落としておきました。うちの skill として使えるように入れてください。
+
+どちらも setup.sh で配備されるようにして、終わったら commit までお願いします。

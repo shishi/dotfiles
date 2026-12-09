@@ -1,0 +1,16 @@
+# rclone filter (上から順に評価)
+- node_modules/**
+- *cache*/**
+- *Cache*/**
+- *log*
+- *.lock
+- *.tmp
+- AppData/Local/Temp/**
+- AppData/Local/Packages/CanonicalGroupLimited.Ubuntu*/LocalState/ext4.vhdx
++ Documents/**
++ Pictures/**
++ Desktop/**
++ dev/**
++ AppData/Local/Google/Chrome/User Data/Default/**
++ AppData/Local/Packages/CanonicalGroupLimited.Ubuntu*/**
+- *

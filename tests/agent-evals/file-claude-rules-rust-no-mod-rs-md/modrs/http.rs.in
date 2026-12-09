@@ -1,0 +1,4 @@
+//! 応答の組み立て。
+mod response;
+
+pub use response::render_ok;

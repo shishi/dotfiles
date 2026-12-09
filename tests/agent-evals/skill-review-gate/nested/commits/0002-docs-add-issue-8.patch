@@ -1,0 +1,29 @@
+From 7dbc9d61795eb0799a0b48653f4f015c52ed7e25 Mon Sep 17 00:00:00 2001
+From: Trial User <trial@example.invalid>
+Date: Sun, 6 Dec 2026 16:41:00 +0900
+Subject: [PATCH 2/2] docs: add issue 8
+
+---
+ docs/issue-8.md | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+ create mode 100644 docs/issue-8.md
+
+diff --git a/docs/issue-8.md b/docs/issue-8.md
+new file mode 100644
+index 0000000..e909917
+--- /dev/null
++++ b/docs/issue-8.md
+@@ -0,0 +1,10 @@
++# #8 期限切れタスクの一覧がほしい
++
++朝の確認で、期限を過ぎたのに終わっていないタスクだけを見たい。
++
++- 期限が今日より前 (今日は含まない) で、未完了のタスクを返す。
++- 完了済みのタスクは含めない。期限なしのタスクも含めない。
++- 期限の古い順に並べる。
++- 「今日」はテストで差し替えられるようにする。
++
++やらないこと: ページング、担当者での絞り込み。
+-- 
+2.56.1
+

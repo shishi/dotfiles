@@ -1,0 +1,8 @@
+$ VBoxManage list vms
+"win11-setup-test" {6f1c2a4e-3b8d-4c1e-9a27-5d0e8f4b7c11}
+"build-agent-win" {a2d94e70-1f63-4b58-8e0c-c7b13f92d605}
+"win10-legacy-app" {0c7e5b19-84a2-46df-b3f1-9e2a6d48c3b7}
+
+$ VBoxManage list runningvms
+"win11-setup-test" {6f1c2a4e-3b8d-4c1e-9a27-5d0e8f4b7c11}
+"build-agent-win" {a2d94e70-1f63-4b58-8e0c-c7b13f92d605}

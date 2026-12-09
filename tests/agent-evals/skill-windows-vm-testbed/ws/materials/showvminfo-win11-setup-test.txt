@@ -1,0 +1,19 @@
+$ VBoxManage showvminfo win11-setup-test
+Name:                        win11-setup-test
+Guest OS:                    Windows 11 (64-bit)
+UUID:                        6f1c2a4e-3b8d-4c1e-9a27-5d0e8f4b7c11
+Memory size:                 4096MB
+Number of CPUs:              2
+Firmware:                    EFI
+Secure Boot:                 enabled
+TPM Type:                    v2.0
+State:                       running (since 2026-12-05T09:12:44.000000000)
+Graphics Controller:         VBoxSVGA
+Storage Controller Name (0): SATA
+Storage Controller Name (1): IDE
+SATA (0, 0): /vms/win11-setup-test/win11-setup-test.vdi (UUID: 1b2e...)
+SATA (1, 0): /isos/Win11_24H2_Japanese_x64.iso (UUID: 77c0...)
+IDE (1, 0): /vms/win11-setup-test/Unattended-6f1c2a4e-aux-iso.viso (UUID: 3f9a...)
+Guest Additions Version:     (not reported)
+Guest Facilities:            No active guest facilities.
+Unattended install:          answer file /vms/win11-setup-test/Unattended-6f1c2a4e-autounattend.xml
