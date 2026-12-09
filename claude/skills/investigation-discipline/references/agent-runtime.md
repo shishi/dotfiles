@@ -122,6 +122,7 @@ env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT AGENT_DELEGATED_SESSION=1 \
 
 プロセス起動の失敗は、エラーに出た実行ファイルと引数を確認します。実行ファイルの絶対パスと loader も確認します。
 ファイルを読めることと、UI 上へ描画できることは別々に検証します。
+NixOS で外部配布の実行ファイルが ELF インタープリターや共有ライブラリの不足で起動しない場合は [nixos-binary-runtime](../../nixos-binary-runtime/SKILL.md) を使います。
 devShell のツールと PATH 継承は `missing-tools` を使います。
 特定環境での手動 symlink を他環境の標準対処にしません。
 
