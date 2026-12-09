@@ -1,6 +1,6 @@
 ---
 name: writing-prose
-description: 人間向けの文章 (README・設計文書・運用手順書・PR・issue・commit 本文・エラー文・Slack/Notion 投稿) を新規作成・更新・推敲するときに使います。実装変更に付随する README や docs の作成・更新と、pstack での執筆も対象です。公開・共有文書に書いてよい情報や置き場の判断、添削・校正・リライト・図解の依頼や、説明が分かりにくい・抽象的・短すぎるときにも使います。英語の依頼 (design docs・runbooks・proofread・rewrite・diagram) も対象です。コードの識別子は対象外です。
+description: 人が読む文面を作る・直すときは、短い一文やチャットに返す草案でも執筆前に開きます。README・設計文書・運用手順書・skill・コードコメント・PR・issue・commit 本文・エラー文・Slack/Notion 投稿、実装に伴う docs 更新や pstack での執筆を含みます。文書の公開範囲・置き場の相談、校正・添削・リライト、分かりにくい・抽象的・短すぎる説明のし直しや図解にも使います。英語の design docs・runbooks・proofread・rewrite・diagram も対象です。識別子の変換・原文の転記だけなら対象外です。
 ---
 
 # 人間向け文章の執筆規約
