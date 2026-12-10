@@ -37,6 +37,6 @@ description: 自作 skill の本文・構成・呼び出し方を見直し、条
 
 同じ入力・モデル・権限・環境で同じ仕事を完了させます。そのうえで、正しさ・適用漏れや誤作動・待ち時間・手戻り・使用量のうち影響する項目を比べます。入口を変えた場合は、その依頼で実際に読む本文と参照先の合計も比べます。文字数の削減だけで速さや品質の改善を断定しません。
 
-旧版が通した条件を落とす案、時間・使用量が再現して悪化する案は採用しません。別の条件の改善や平均で相殺せず、失敗・検証の省略を速さに数えません。測定がぶれれば順序を交替して繰り返し、重要な差が分からなければ旧版を維持します。採用後は実際の配備先で入口と結果を確かめます。
+旧版が通した条件を落とす案、時間・使用量が再現して悪化する案は採用しません。別の条件の改善や平均で相殺せず、失敗・検証の省略を速さに数えません。測定がぶれれば順序を交替して繰り返し、重要な差が分からなければ旧版を維持します。自動読込の改修では、配備後の[実作業の記録](../organizing-skills/references/usage.md)で、必要な場面の判断に本文が間に合ったかを確かめます。再実行での改善と普段の利用実績は分けて報告します。
 
 例外の書き方は Superpowers の [writing-skills](https://github.com/obra/superpowers/blob/main/skills/writing-skills/SKILL.md) から採用しました。執筆と評価の参考資料は Anthropic の [skill-creator](https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md) と [Skill authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) です。

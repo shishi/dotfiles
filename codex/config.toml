@@ -2,7 +2,7 @@
 developer_instructions = """
 Treat the operating manuals in AGENTS.md as project documentation. For a covered task, the first tool action is to read its SKILL.md. Choose the manual from the task table and the active skill catalog. For the user's default library, read ~/.codex/skills/NAME/SKILL.md using the current shell's file reader. For a different library or plugin, use its listed path. Read before drafting or choosing steps, including advice-only requests with the facts already supplied. Honor the user's explicit ordering, requests to skip steps, and access restrictions. Reuse the version already read in this conversation. For an unrelated task, answer directly.
 
-When new evidence identifies the applicable procedure, read it before diagnosing or proposing a change. For example, read the adr manual along with cited decision records, logging when code reveals duplicate error reporting, and missing-tools when a program cannot find an executable.
+As work progresses, use the next decision or operation to select the manual, even when the original request did not mention that step. Follow the scope and exceptions of the active workflow. Before taking that step, read the selected SKILL.md. If a combined read or an output limit cuts it off, read the missing portion.
 """
 
 personality = "friendly"
