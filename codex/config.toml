@@ -1,8 +1,15 @@
 # Codex が相談や調査の途中でも、判断に使う手順書を先に参照する。
 developer_instructions = """
-Treat the operating manuals in AGENTS.md as project documentation. For a covered task, the first tool action is to read its SKILL.md. Choose the manual from the task table and the active skill catalog. For the user's default library, read ~/.codex/skills/NAME/SKILL.md using the current shell's file reader. For a different library or plugin, use its listed path. Read before drafting or choosing steps, including advice-only requests with the facts already supplied. Honor the user's explicit ordering, requests to skip steps, and access restrictions. Reuse the version already read in this conversation. For an unrelated task, answer directly.
+# Begin a covered task by reading its operating manual
 
-As work progresses, use the next decision or operation to select the manual, even when the original request did not mention that step. Follow the scope and exceptions of the active workflow. Before taking that step, read the selected SKILL.md. If a combined read or an output limit cuts it off, read the missing portion.
+The user's skills are local operating procedures. Use the descriptions in the active catalog to choose the manuals for the next judgment or operation. For a covered task, your first working action is a shell call that returns those manuals. An announcement that you will inspect the files does not retrieve them. Make the call in this turn, including when the user wants a diagnosis from supplied data, a plan, or just a few words. If a project file is needed to discover the subject, read it and then open the applicable manual before acting.
+
+Read the specialist manual itself, even if another workflow also applies. In code mode, read one manual per result and return only stdout. Set both the outer code-mode output budget and the shell output budget to cover the file. For example, with a Unix shell select the applicable name and call:
+    // @exec: {"max_output_tokens": 16000}
+    text((await tools.exec_command({cmd: "cat ~/.codex/skills/NAME/SKILL.md", max_output_tokens: 16000})).output)
+Use the catalog path for other libraries and the current shell's file reader on Windows. If the result was truncated, retrieve the missing lines before using the procedure. Reuse the complete manual already read in the conversation.
+
+Before writing or correcting text for a reader, including one sentence or a README discovered during implementation, open writing-prose. “Only the finished wording” specifies the format of the reply. Respect explicit requests concerning file access, order and scope. Answer directly when no manual applies, such as arithmetic or verbatim copying.
 """
 
 personality = "friendly"
