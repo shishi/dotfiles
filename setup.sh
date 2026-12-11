@@ -108,7 +108,7 @@ for dir in nvim helix; do
   link_config_dir "$DOTDIR/$dir" "$XDG_CONFIG_HOME/$dir"
 done
 
-for file in .ideavimrc .vimrc .gvimrc; do
+for file in .vimrc .gvimrc; do
   ln -sfn "$DOTDIR/$file" "$HOME/$file"
 done
 
