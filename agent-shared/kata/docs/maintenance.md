@@ -1,6 +1,6 @@
 # kata の利用と保守
 
-kata は、上流の総合的なソフトウェア開発ワークフローを Claude Code と Codex で使えるようにした派生版です。共通の変換を決定的な処理として適用し、両ハーネス向けの生成物を同じ入力から再現します。Cursor への対応、独自のエージェントハーネス、外部テレメトリーサービスは対象外です。
+kata は、上流の開発ワークフローを Claude Code・Codex・OpenCode・Antigravity で使えるようにした派生版です。共通の変換を適用し、4 版の生成物を同じ入力から再現します。Cursor への対応、独自のエージェントハーネス、外部テレメトリーサービスは対象外です。
 
 ## 上流と採用コミット
 
@@ -17,17 +17,19 @@ agent-shared/kata/
 ├── upstream.json        採用した上流コミットと版
 ├── inventory.json       全構成要素の採用方針 (機械可読)
 ├── profiles.json        モデル・コンテキスト・Principles・計測の設定
-├── adapters/            Claude Code / Codex 用の読み替え表の原典
+├── adapters/            CLI ごとの読み替え表と共通ワークフロー
 ├── scripts/
 │   ├── kata-transform.mjs  共通変換 (名前空間・置換・制限)
-│   ├── build.mjs           dist/claude と dist/codex を生成する
+│   ├── build.mjs           4 版を生成する
 │   ├── validate.mjs        棚卸し・生成物・設定を検証する
 │   ├── sync.mjs            上流の変更を検出して方針で分類する
 │   ├── kata-record.py      計測イベントを JSONL へ追記する
 │   └── kata-usage.py       計測イベントと agent-runs を集計する
 └── dist/
     ├── claude/          Claude Code 用プラグイン (生成物)
-    └── codex/           Codex 用マーケットプレイス (生成物)
+    ├── codex/           Codex 用マーケットプレイス (生成物)
+    ├── opencode/        OpenCode 用の skill と agent (生成物)
+    └── antigravity/     Antigravity 用プラグイン (生成物)
 ```
 
 生成物は手作業で編集しません。変換を変えるときは `kata-transform.mjs` か設定を直して再生成します。`dist/` は既存の pstack 生成物と同じ方針で Git 管理し、`build --check` で原典と設定からのずれを検出します。
@@ -46,17 +48,19 @@ agent-shared/kata/
 ## 生成と検証
 
 ```sh
-node agent-shared/kata/scripts/build.mjs          # dist/claude と dist/codex を生成する
+node agent-shared/kata/scripts/build.mjs          # 4 版を生成する
 node agent-shared/kata/scripts/build.mjs --check  # 生成物が原典と設定から再現できるか確かめる
 node agent-shared/kata/scripts/validate.mjs       # 棚卸し・参照・残存名・設定を検証する
 bash tests/kata.sh                                # 決定的生成・計測・実 CLI 検証を含む一式
+bash tests/kata-opencode.sh                        # OpenCode の配備と agent の読み込みを確かめる
+bash tests/kata-antigravity.sh                     # Antigravity のプラグインと skill の読み込みを確かめる
 ```
 
 通常の生成・検証・更新検出に LLM は不要です。同じ入力からは同じ生成物が得られ、生成処理は冪等です。
 
 ## 配置方法
 
-dotfiles の `setup.sh` が Claude Code と Codex に kata を登録します。既に dotfiles を配備した環境で導入や更新だけを行う手順は[導入ガイド](../dist/claude/docs/guide/01-setup.md#install-the-plugin)にあります。
+dotfiles の `setup.sh` が 4 版を配備します。Claude Code と Codex に導入や更新だけを行う手順は[導入ガイド](../dist/claude/docs/guide/01-setup.md#install-the-plugin)にあります。OpenCode と Antigravity は `setup.sh` が作るリンクから生成物を読みます。
 
 ## review-gate との連携
 
@@ -105,7 +109,7 @@ Arena は設計案の比較に限定します。大規模な設計や複数の�
 
 ## 計測
 
-kata は実行・委譲・レビュー結果を `tools/kata-record.py` で JSONL に記録します。プラグインの hook は取得できる CLI の実行情報を追記し、`tools/kata-usage.py` がタスクに結び付けて集計します。既定の保存先は `~/.local/state/kata/events.jsonl` です。`profiles.json` の `measurement` で保存先と有効・無効を設定できます。プロンプト全文やソースコードは保存しません。
+kata は実行・委譲・レビュー結果を `tools/kata-record.py` で JSONL に記録します。Claude Code と Codex のプラグインは hook でも取得できる実行情報を追記します。OpenCode と Antigravity は司令塔が共通ワークフローに従って記録します。`tools/kata-usage.py` が記録をタスクに結び付けて集計します。既定の保存先は `~/.local/state/kata/events.jsonl` です。`profiles.json` の `measurement` で保存先と有効・無効を設定できます。プロンプト全文やソースコードは保存しません。
 
 Codex で使用量も集計するには、導入後のセッションで `/hooks` を開き、kata の計測 hook の内容を確認して信頼します。スクリプトが更新された場合は Codex が再確認を求めます。
 
@@ -142,7 +146,7 @@ node agent-shared/kata/scripts/sync.mjs --update-pin  # 変換と検証を通っ
 - 新しい Skill や Principle は未分類として失敗します。内容と依存関係を確認し、`inventory.json` へ方針を記録してから取り込みます。一度決めた方針は規則として残り、以後は決定的に処理します。
 - モデル設定の変更は kata の設定と変換規則を優先します。
 
-`--update-pin` は一時領域で候補を両 CLI 向けに変換・生成し、検証を通った場合に上流の写しと採用記録を更新します。ローカルの写しに変更がある場合や候補の検証が失敗した場合は採用を止めます。採用後は `build` で配布用の生成物を更新し、既存の pstack 生成物も該当する生成器で更新してからテストします。
+`--update-pin` は一時領域で候補から 4 版を生成し、検証を通った場合に上流の写しと採用記録を更新します。ローカルの写しに変更がある場合や候補の検証が失敗した場合は採用を止めます。読み替え表の追加が必要なら、`adapters/` にある対象 CLI の原典を更新します。Antigravity の原典は `adapters/antigravity.json` です。候補採用後は `build.mjs` で配布用の 4 版を更新し、「生成と検証」のテストを実行します。
 
 ## 実 CLI での検証
 

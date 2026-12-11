@@ -13,9 +13,10 @@ import time
 
 
 IDENTIFIER = re.compile(r'[A-Za-z0-9_.:@+-]{1,128}\Z')
+MODEL_IDENTIFIER = re.compile(r'[A-Za-z0-9_.:@+-]+(?:/[A-Za-z0-9_.:@+/-]+)?\Z')
 IDENTIFIERS = {
     'task_id', 'run_id', 'parent_run_id', 'session_id', 'parent_session_id', 'event_id',
-    'agent_run_id', 'model', 'reasoning', 'kata_version', 'upstream_commit',
+    'agent_run_id', 'reasoning', 'kata_version', 'upstream_commit',
     'context_mode', 'config', 'playbook',
 }
 IDENTIFIER_LISTS = {'skills', 'steps', 'child_run_ids', 'actual_models', 'review_target_ids'}
@@ -35,6 +36,10 @@ SESSION_ENV = {'claude': 'CLAUDE_CODE_SESSION_ID', 'codex': 'CODEX_THREAD_ID'}
 
 def identifier(value):
     return value if isinstance(value, str) and IDENTIFIER.fullmatch(value) else None
+
+
+def model_identifier(value):
+    return value if isinstance(value, str) and len(value) <= 128 and MODEL_IDENTIFIER.fullmatch(value) else None
 
 
 def choice(value, choices):
@@ -58,13 +63,15 @@ def fields(obj, keys, parse):
 
 
 def scrub(event):
-    out = {**fields(event, IDENTIFIERS, identifier), **fields(event, COUNTS, count),
+    out = {**fields(event, IDENTIFIERS, identifier), **fields(event, {'model'}, model_identifier),
+           **fields(event, COUNTS, count),
            **fields(event, TIMES, number)}
     for key in IDENTIFIER_LISTS:
         if isinstance(event.get(key), list):
-            out[key] = list(dict.fromkeys(value for value in event[key] if identifier(value)))[:128]
+            parse = model_identifier if key == 'actual_models' else identifier
+            out[key] = list(dict.fromkeys(value for value in event[key] if parse(value)))[:128]
     for key, choices in (
-        ('harness', {'claude', 'codex', 'agy'}), ('status', STATES), ('acceptance', VERDICTS),
+        ('harness', {'claude', 'codex', 'agy', 'opencode'}), ('status', STATES), ('acceptance', VERDICTS),
         ('observation', {'hook'}),
     ):
         out.update(fields(event, {key}, lambda value: choice(value, choices)))
@@ -134,7 +141,8 @@ def codex_usage(rows, start, end, session):
         if moment is None or (end is not None and moment > end):
             continue
         if row.get('type') == 'turn_context':
-            metadata.update(fields(payload, {'model', 'effort'}, identifier))
+            metadata.update(fields(payload, {'model'}, model_identifier))
+            metadata.update(fields(payload, {'effort'}, identifier))
         if payload.get('type') != 'token_count':
             continue
         info = payload.get('info')
@@ -180,7 +188,7 @@ def claude_usage(rows, start, end, agent):
         if not isinstance(message_id, str) or not usage:
             continue
         first = messages.get(message_id, (moment, {}, {}))[0]
-        metadata = fields(message, {'model'}, identifier)
+        metadata = fields(message, {'model'}, model_identifier)
         if effort := identifier(row.get('effort')):
             metadata['effort'] = effort
         messages[message_id] = min(first, moment), usage, metadata

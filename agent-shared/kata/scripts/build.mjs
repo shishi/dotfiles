@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// kata の Claude Code 版と Codex 版を生成する。
-// 上流 pstack の生成規則 (agent-shared/bin/pstack-plugin.mjs) で両プラグインの骨格を作り、
-// kata-transform.mjs の共通変換を適用してから policies/ と tools/ を添える。
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,13 +26,18 @@ const DIST = distArg >= 0 ? resolve(process.argv[distArg + 1]) : join(KATA, "dis
 
 const ctx = createKataContext();
 const { fixtures, executable } = ctx;
-const renderOptions = ctx.renderOptions;
 const workflow = readFileSync(join(KATA, "adapters", "workflow.md"));
+
+function renderKata(harness, configure, adapter) {
+  return applyCommonTransform(renderPlugin(harness, (files, manifest, classes) => {
+    files.set("docs/harness/workflow.md", workflow);
+    configure(files, manifest, classes);
+  }, adapter, ctx.renderOptions));
+}
 
 // Claude Code 版
 const claudeAdapter = readFileSync(join(KATA, "adapters", "claude.md"), "utf8");
-const claudePlugin = applyCommonTransform(renderPlugin("Claude Code", (files, manifest) => {
-  files.set("docs/harness/workflow.md", workflow);
+const claudePlugin = renderKata("Claude Code", (files, manifest) => {
   const m = kataManifest(manifest, ctx);
   files.set("plugin.json", text(`${JSON.stringify(m, null, 2)}\n`));
   files.set(".claude-plugin/plugin.json", text(`${JSON.stringify(m, null, 2)}\n`));
@@ -45,14 +47,12 @@ const claudePlugin = applyCommonTransform(renderPlugin("Claude Code", (files, ma
     owner: { name: "kata" },
     plugins: [{ name: "kata", source: "./", description: m.description }],
   }, null, 2)}\n`));
-}, claudeAdapter, renderOptions));
+}, claudeAdapter);
 addKataFiles(claudePlugin, "claude", ctx);
-// 書き込みは両プラグインのレンダーと変換が済んでからまとめて行う (片方だけ新しくなる混在を避ける)。
 
 // Codex 版
 const codexAdapter = readFileSync(join(KATA, "adapters", "codex.md"), "utf8");
-const codexPlugin = applyCommonTransform(renderPlugin("Codex", (files, manifest, classes) => {
-  files.set("docs/harness/workflow.md", workflow);
+const codexPlugin = renderKata("Codex", (files, manifest, classes) => {
   for (const [skill, { manualOnly }] of classes) {
     if (manualOnly) {
       files.set(`skills/${skill}/agents/openai.yaml`, text(`policy:\n  allow_implicit_invocation: false\n`));
@@ -69,7 +69,7 @@ const codexPlugin = applyCommonTransform(renderPlugin("Codex", (files, manifest,
       category: "Coding",
     },
   }, null, 2)}\n`));
-}, codexAdapter, renderOptions));
+}, codexAdapter);
 addKataFiles(codexPlugin, "codex", ctx);
 
 // Antigravity 版
@@ -88,11 +88,10 @@ function buildAntigravityAdapter() {
   return blocks.join("\n\n") + "\n";
 }
 const antigravityAdapter = buildAntigravityAdapter();
-const antigravityPlugin = applyCommonTransform(renderPlugin("Antigravity", (files, manifest) => {
-  files.set("docs/harness/workflow.md", workflow);
+const antigravityPlugin = renderKata("Antigravity", (files, manifest) => {
   const m = kataManifest(manifest, ctx);
   files.set("plugin.json", text(`${JSON.stringify({ name: m.name, version: m.version, description: m.description }, null, 2)}\n`));
-}, antigravityAdapter, renderOptions));
+}, antigravityAdapter);
 // agy は Cursor のモデル名を含む agent 定義を読み飛ばすため、変換後の定義を Antigravity 形式へ寄せる。
 for (const [path, bytes] of antigravityPlugin) {
   if (!path.startsWith("agents/") || !path.endsWith(".md")) continue;
@@ -108,14 +107,18 @@ addKataFiles(antigravityPlugin, "antigravity", ctx);
 
 // OpenCode 版
 const opencodeAdapter = readFileSync(join(KATA, "adapters", "opencode.md"), "utf8");
-const opencodePlugin = applyCommonTransform(renderPlugin("OpenCode", (files, manifest) => {
-  files.set("docs/harness/workflow.md", workflow);
+const opencodePlugin = renderKata("OpenCode", (files, manifest) => {
   const m = kataManifest(manifest, ctx);
   files.set("plugin.json", text(`${JSON.stringify({ name: m.name, version: m.version, description: m.description }, null, 2)}\n`));
-}, opencodeAdapter, renderOptions));
+}, opencodeAdapter);
 for (const [path, bytes] of [...opencodePlugin]) {
-  if (!path.startsWith("agents/") || !path.endsWith(".md")) continue;
-  const { fields, body } = frontmatter(bytes.toString("utf8"));
+  if (!path.endsWith(".md")) continue;
+  const markdown = bytes.toString("utf8").replace(/(\]\((?:\.\.\/)+)agents\//g, "$1agent/");
+  if (!path.startsWith("agents/")) {
+    opencodePlugin.set(path, text(markdown));
+    continue;
+  }
+  const { fields, body } = frontmatter(markdown);
   opencodePlugin.delete(path);
   const desc = fields.description ?? "";
   const yamlDesc = /[:#]\s|^[>|*'"]/.test(desc) ? JSON.stringify(desc) : desc;

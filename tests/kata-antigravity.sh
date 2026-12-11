@@ -19,7 +19,7 @@ echo "PASS: kata antigravity manifest, adapter, and skills"
 test_home="$(mktemp -d)"
 trap 'rm -rf "$test_home"' EXIT
 shared="$test_home/fixture/agent-shared"
-mkdir -p "$shared/bin"
+mkdir -p "$shared/bin" "$test_home/fixture/claude"
 cp -R "$repo/agent-shared/pstack" "$shared/"
 cp -R "$repo/agent-shared/kata" "$shared/"
 cp -R "$repo/claude/agents" "$test_home/fixture/claude/agents"

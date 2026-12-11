@@ -52,16 +52,16 @@ repo 内の設計・移行手順・計測・関連記憶、global・project の 
 |---|---|---|---|
 | Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`cross-cli-review` の Claude から Codex への節、Sol / high) |
 | Codex | Codex の新規観点 agent | Sol の新規観点 agent / high | Claude CLI(`cross-cli-review` の Codex から Claude への節、Opus / high) |
-| Antigravity (agy) | Claude CLI と Codex CLI の両方 | Claude CLI (Opus / high) | Codex CLI (Sol / high) |
+| Antigravity (agy)・OpenCode | Claude CLI と Codex CLI の両方 | Claude CLI (Opus / high) | Codex CLI (Sol / high) |
 
-Antigravity が司令塔なら、初回は spec-scope・correctness の両観点を両 CLI に依頼します。各依頼には、配備済みの `~/.claude/agents/<観点>-reviewer.md` の frontmatter を除いた本文と、固定した入力を渡します。起動には `~/.claude/skills/cross-cli-review/SKILL.md` の「Codex から Claude へ」と「Claude から Codex へ」の読み取り専用コマンドを使い、依頼文の委譲元に Antigravity、`PERSPECTIVE` に実際の観点を指定します。
+Antigravity または OpenCode が司令塔なら、初回は spec-scope・correctness の両観点を両 CLI に依頼します。各依頼には、配備済みの `~/.claude/agents/<観点>-reviewer.md` の frontmatter を除いた本文と、固定した入力を渡します。起動には `cross-cli-review` の「Codex から Claude へ」と「Claude から Codex へ」の読み取り専用コマンドを使い、依頼文の委譲元に実際の司令塔、`PERSPECTIVE` に実際の観点を指定します。
 
 曜日による制限はありません。両系統に同じ基準 commit・逐語要件・既存保証・総差分・新規本文・検証結果を渡します。観点の分担や自己点検だけでは同一対象の独立確認を満たしません。
 
 - Claude Code または Codex が司令塔なら、新規 agent は Claude Code の Agent tool または Codex の spawn agent で対応する spec-scope-reviewer / correctness-reviewer を起動し、組成済み入力と focus を渡して 1 パス実行します。
 - 外部 CLI は最上位の司令塔が上表の手順で観点・入力・focus を渡して 1 パス実行します。Herdr Core では別々の子端末から回収します。受託者は再委譲・ゲートの再起動をしません。
 - 実行可否は認証・モデル・権限と結果の受領で確かめます。モデルだけが使えない場合は Codex は Sol / high → Astra / xhigh、Claude は Opus / high → Fable / high の順で試します。復旧の順序は「観点レーンの障害から復旧する」に従います。エンジンを替えても観点と逐語入力の要件を保ちます。
-- Antigravity が司令塔で片系統の許容候補が尽きた場合は、[復旧手順](references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。
+- Antigravity または OpenCode が司令塔で片系統の許容候補が尽きた場合は、[復旧手順](references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。
 - Claude Code・Codex が司令塔なら復旧手順に従い、許容する独立担当を尽くした場合に限り自己代替できます。依頼でモデル・系統・独立性が必須ならその条件を維持します。
 
 新規 agent・外部 CLI のどちらにも組成済み本文を渡し、実装した会話の履歴や判断過程は渡しません。reviewer が見るのは成果物と根拠であり、作成側の思考の流れではないためです。大きな入力は呼び出し側が組成したファイルで渡せますが、reviewer が利用できる読取手段を指定し、全本文の読了を確認します。対象の選別を reviewer に委ねず、切り詰めや読取失敗があれば回収します。Claude CLI には Bash を与えず、全対象と必要な周辺文脈を入力に含めます。

@@ -35,6 +35,29 @@ class MeasurementTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_opencode_review_and_reported_usage_remain_attributed(self):
+        model = 'opencode/muse-ember-1.1-free'
+        self.record(task_id='t', run_id='r', harness='opencode', status='running',
+                    model=model, actual_models=[model], review_target_ids=['change'])
+        self.record(run_id='r', status='done', acceptance='pass',
+                    usage={'total_tokens': 42, 'source': 'measured', 'kind': 'cumulative'},
+                    review_gate={'target_id': 'change', 'attempt': 1, 'spec': 'pass', 'correctness': 'pass'})
+        data = self.report()
+        self.assertEqual(data['by_harness']['opencode']['total_tokens'], 42)
+        self.assertEqual(data['by_model'][model]['total_tokens'], 42)
+        self.assertEqual(json.loads(self.events.read_text().splitlines()[0])['actual_models'], [model])
+        self.assertEqual(data['tasks']['t']['review_gate']['first_pass_rate'], 1.0)
+
+    def test_opencode_preserves_model_names_with_multiple_segments(self):
+        models = ['openrouter/anthropic/claude-sonnet-5.5', 'vllm//models/example']
+        for index, model in enumerate(models):
+            self.record(task_id='t', run_id=f'r{index}', harness='opencode', model=model,
+                        actual_models=[model], usage={'total_tokens': 42, 'source': 'measured'})
+        report = self.report()
+        self.assertEqual([report['by_model'][model]['total_tokens'] for model in models], [42, 42])
+        self.assertEqual([json.loads(line)['actual_models'] for line in self.events.read_text().splitlines()],
+                         [[model] for model in models])
+
     def test_cumulative_usage_preserves_separate_review_and_status(self):
         self.record(task_id='t1', run_id='r1', harness='codex', started_at=100,
                     context_mode='scoped', skills=['kata-mode'], playbook='feature', status='running')

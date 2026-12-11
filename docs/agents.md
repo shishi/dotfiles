@@ -24,7 +24,7 @@ bash setup.sh
 
 ## Antigravity CLI
 
-`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks.json` と `plugins/pstack` を個別にリンクします。既存のファイルは同じ場所の `.back`、既存の pstack はプラグインの検索対象外にある `~/.gemini/config/pstack.back` に退避します。退避先があれば番号を付けます。他のプラグインはそのまま使えます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
+`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks.json` と `plugins/kata` を個別にリンクします。旧 `plugins/pstack` がシンボリックリンクなら取り除きます。既存のファイルは `.back` に、既存の `plugins/kata` ディレクトリはプラグインの検索対象外にある `~/.gemini/config/kata.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
 
 CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
 
@@ -173,11 +173,11 @@ Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開い�
 - OpenCode は kata の `kata-mode` を開きます。設定は `opencode/` の `opencode.json` と `AGENTS.md`、`skills/`、`agent/`、`commands/`、`kata` を `~/.config/opencode/` へ個別リンクして管理し、kata の Skill と agent は `agent-shared/kata/dist/opencode` からリンクされます。`/kata-mode` コマンドから kata を起動できます。
 - `deslop` は上流の `cursor-team-kit` にあり、Claude Code と Codex に managed skill として入れ、Antigravity も共有 skill として読み込みます。
 
-上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換えます。kata は `node agent-shared/kata/scripts/sync.mjs --update-pin`（分類を通った変更だけ）で取り込み、`node agent-shared/kata/scripts/build.mjs` で両版を生成し直します。Antigravity 用も同じ `build.mjs` で生成し直します。生成で読み替え表に無い名前が見つかったら、kata は読み替え表、Antigravity は[対応行の定義](../agent-shared/kata/adapters/antigravity.json)に追記して再生成します。`bash tests/kata.sh` と `bash tests/kata-antigravity.sh` で生成物が上流と表に一致することを確かめます。Codex は `bash agent-shared/bin/kata-codex-install.sh` で、Claude Code は `bash agent-shared/bin/kata-claude-install.sh` で入れ直し、Antigravity はリンク先の生成物を読みます。
+上流を更新するときは、`node agent-shared/kata/scripts/sync.mjs --update-pin` で検証を通った候補を採用し、`node agent-shared/kata/scripts/build.mjs` で 4 版を生成し直します。[上流の更新手順](../agent-shared/kata/docs/maintenance.md#上流の更新)に従って検証します。Codex は `bash agent-shared/bin/kata-codex-install.sh` で、Claude Code は `bash agent-shared/bin/kata-claude-install.sh` で入れ直します。OpenCode と Antigravity はリンク先の生成物を読みます。
 
 pstack の手順には上流の本文を使います。「レビューして」と頼むと、どちらの CLI も `review-gate` を使います。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
-派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。上流の写しから共通変換 (名前空間、敵対的レビューの廃止と `review-gate` への委譲、Arena の設計限定、子の scoped/full) を決定的に適用し、`dist/claude` と `dist/codex`、Antigravity 向けの `agent-shared/kata/dist/antigravity` を生成します。生成は `node agent-shared/kata/scripts/build.mjs`、検証は同 `validate.mjs`、上流の変更検出は同 `sync.mjs` です。`bash tests/kata.sh` で生成の決定性・計測・実 CLI の導入まで確かめます。Claude Code と Codex と Antigravity の配置は kata へ切り替え済みです。共有資産の向きは統一し、Claude 側の実体（生成物は kata の `dist`）を源として、Codex 側はリンクにします（形式変換が要る agent 定義だけは生成コピーのままです）。
+派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。4 版とも上流の写しに共通変換を適用します。既存の `review-gate` と設計比較に限定した Arena を使い、子には `scoped`・`full` のいずれかで文脈を渡します。dotfiles の共有 skill の実体は `claude/skills/` にあり、Codex や OpenCode の共有 skill から参照します。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 

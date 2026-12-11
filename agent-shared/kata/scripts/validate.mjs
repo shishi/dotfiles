@@ -18,9 +18,11 @@ const DIST = arg("--dist-root", join(KATA, "dist"));
 const INVENTORY_PATH = arg("--inventory", join(KATA, "inventory.json"));
 const UPSTREAM_DIR = arg("--upstream", join(REPO, "agent-shared", "pstack"));
 const PROFILES_PATH = join(KATA, "profiles.json");
+const workflow = readFileSync(join(KATA, "adapters", "workflow.md"), "utf8");
 
 const problems = [];
 const fail = (msg) => problems.push(msg);
+if (!workflow.trim()) fail("adapters/workflow.md is empty");
 
 function walk(dir) {
   if (!existsSync(dir)) return [];
@@ -184,9 +186,10 @@ function frontmatterName(text) {
   return fm.match(/^name:\s*(.*)$/m)?.[1]?.trim().replace(/^(["'])(.*)\1$/, "$2");
 }
 
-function checkPlugin(label, pluginDir) {
-  if (!existsSync(pluginDir)) {
-    fail(`${label}: dist missing at ${pluginDir}`);
+function checkPlugin(label, pluginDir, { agentDirectory = "agents", hookRoot } = {}) {
+  const skillsPath = join(pluginDir, "skills");
+  if (!existsSync(skillsPath)) {
+    fail(`${label}: skills missing at ${skillsPath}`);
     return;
   }
   const files = walk(pluginDir).map((p) => `${relative(pluginDir, p).split("\\").join("/")}`);
@@ -198,7 +201,7 @@ function checkPlugin(label, pluginDir) {
     if (!["skill", "principle"].includes(c.kind) || ["exclude", "replace"].includes(c.strategy)) continue;
     if (c.kataPath && !has(c.kataPath)) fail(`${label}: inventory skill missing in dist: ${c.id}`);
   }
-  const skillDirs = readdirSync(join(pluginDir, "skills"), { withFileTypes: true })
+  const skillDirs = readdirSync(skillsPath, { withFileTypes: true })
     .filter((d) => d.isDirectory()).map((d) => d.name);
   for (const dir of skillDirs) {
     const skillPath = join(pluginDir, "skills", dir, "SKILL.md");
@@ -213,13 +216,14 @@ function checkPlugin(label, pluginDir) {
     if (["exclude", "replace"].includes(component?.strategy)) fail(`${label}: excluded inventory path in dist: ${file}`);
   }
 
-  // 棚卸し上の成果物 (skill/guide/agent/license 等) が両プラグインに存在すること。
+  // 棚卸し上の成果物 (skill/guide/agent/license 等) が存在すること。
   for (const c of components) {
     if (!c.kataPath || c.strategy === "exclude" || c.strategy === "replace") continue;
     if (c.kind === "external-skill") continue;
     if (c.harness === "claude" && label !== "claude") continue;
     if (c.harness === "codex" && label !== "codex") continue;
-    if (!has(c.kataPath)) fail(`${label}: inventory kataPath missing: ${c.id} -> ${c.kataPath}`);
+    const path = c.kind === "agent" ? c.kataPath.replace(/^agents\//, `${agentDirectory}/`) : c.kataPath;
+    if (!has(path)) fail(`${label}: inventory kataPath missing: ${c.id} -> ${path}`);
   }
   if (files.some((f) => f.includes("__pycache__") || f.endsWith(".pyc"))) fail(`${label}: cache files must not ship in dist`);
 
@@ -238,7 +242,7 @@ function checkPlugin(label, pluginDir) {
       if (/poteto/i.test(text)) fail(`${label}: ${rel}: poteto remains`);
       if (/(?:^|[^A-Za-z])pstack|pstack(?=[A-Z])/i.test(text)) fail(`${label}: ${rel}: pstack remains`);
     }
-    if ((rel.startsWith("skills/") || rel.startsWith("agents/") || rel.startsWith("docs/guide/")) && SLUG_RE.test(text)) {
+    if ((rel.startsWith("skills/") || rel.startsWith(`${agentDirectory}/`) || rel.startsWith("docs/guide/")) && SLUG_RE.test(text)) {
       fail(`${label}: ${rel}: concrete model slug remains in a common skill/agent/guide`);
     }
     if ((rel === "skills/swarm/SKILL.md" || rel.startsWith("docs/guide/")) && /\braces?\b/i.test(raw)) {
@@ -263,7 +267,7 @@ function checkPlugin(label, pluginDir) {
   for (const marker of ["review-gate", "## Spec and acceptance criteria", "context: scoped", "workflow.md#resolve-a-principle"]) {
     if (!mode.includes(marker)) fail(`${label}: kata-mode missing ${marker}`);
   }
-  const agent = read("agents/kata-agent.md");
+  const agent = read(`${agentDirectory}/kata-agent.md`);
   for (const marker of ["scoped", "full"]) {
     if (!agent.includes(marker)) fail(`${label}: kata-agent missing context mode ${marker}`);
   }
@@ -294,11 +298,11 @@ function checkPlugin(label, pluginDir) {
   for (const tool of ["tools/kata-record.py", "tools/kata-usage.py"]) {
     if (!existsSync(join(pluginDir, tool))) fail(`${label}: ${tool} missing`);
   }
-  if (!read("docs/harness/workflow.md")) fail(`${label}: docs/harness/workflow.md missing`);
+  if (read("docs/harness/workflow.md") !== workflow) fail(`${label}: docs/harness/workflow.md missing or differs from the source`);
+  if (!hookRoot) return;
   try {
     const hooks = JSON.parse(read("hooks/hooks.json")).hooks;
-    const root = label === "claude" ? "CLAUDE_PLUGIN_ROOT" : "PLUGIN_ROOT";
-    const expected = `python3 "\${${root}}/tools/kata-record.py" --hook ${label}`;
+    const expected = `python3 "\${${hookRoot}}/tools/kata-record.py" --hook ${label}`;
     for (const event of ["Stop", "SubagentStart", "SubagentStop"]) {
       if (!hooks?.[event]?.some(({ matcher, hooks }) =>
         !matcher && hooks?.some(({ type, command }) => type === "command" && command === expected))) {
@@ -313,8 +317,12 @@ function checkPlugin(label, pluginDir) {
 const claudeDir = join(DIST, "claude");
 const codexDir = join(DIST, "codex");
 const codexPluginDir = join(codexDir, "plugins", "kata");
-checkPlugin("claude", claudeDir);
-checkPlugin("codex", codexPluginDir);
+const antigravityDir = join(DIST, "antigravity");
+const opencodeDir = join(DIST, "opencode");
+checkPlugin("claude", claudeDir, { hookRoot: "CLAUDE_PLUGIN_ROOT" });
+checkPlugin("codex", codexPluginDir, { hookRoot: "PLUGIN_ROOT" });
+checkPlugin("antigravity", antigravityDir);
+checkPlugin("opencode", opencodeDir, { agentDirectory: "agent" });
 
 try {
   const m = JSON.parse(readFileSync(join(claudeDir, ".claude-plugin/plugin.json"), "utf8"));
@@ -374,40 +382,19 @@ try {
   fail(`codex agent TOML does not parse: ${String(e.stderr ?? e.message).slice(0, 400)}`);
 }
 
-// Antigravity 版 (存在するとき)。
-{
-  const agyPlugin = join(DIST, "antigravity");
-  if (existsSync(agyPlugin)) {
-    try {
-      const m = JSON.parse(readFileSync(join(agyPlugin, "plugin.json"), "utf8"));
-      if (m.name !== "kata") fail(`antigravity manifest name is ${JSON.stringify(m.name)}, not kata`);
-    } catch { fail("antigravity manifest missing or invalid"); }
-    const agySkills = new Set(readdirSync(join(agyPlugin, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
-    const claudeSkills = new Set(readdirSync(join(claudeDir, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
-    for (const name of claudeSkills) {
-      if (!agySkills.has(name)) fail(`antigravity plugin missing skill: ${name}`);
-    }
-  }
+for (const [label, dir] of [["antigravity", antigravityDir], ["opencode", opencodeDir]]) {
+  try {
+    const m = readJson(join(dir, "plugin.json"));
+    if (m.name !== "kata") fail(`${label} manifest name is ${JSON.stringify(m.name)}, not kata`);
+  } catch { fail(`${label} manifest missing or invalid`); }
 }
-
-// OpenCode 版 (存在するとき)。
-{
-  const ocDir = join(DIST, "opencode");
-  if (existsSync(ocDir)) {
-    const ocSkills = new Set(readdirSync(join(ocDir, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
-    const claudeSkills = new Set(readdirSync(join(claudeDir, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
-    for (const name of claudeSkills) {
-      if (!ocSkills.has(name)) fail(`opencode dist missing skill: ${name}`);
-    }
-    const ocAgent = join(ocDir, "agent", "kata-agent.md");
-    if (!existsSync(ocAgent) || !readFileSync(ocAgent, "utf8").includes("mode: subagent")) {
-      fail("opencode dist agent/kata-agent.md missing or not a subagent");
-    }
-  }
+const opencodeAgent = join(opencodeDir, "agent", "kata-agent.md");
+if (!existsSync(opencodeAgent) || !readFileSync(opencodeAgent, "utf8").includes("mode: subagent")) {
+  fail("opencode dist agent/kata-agent.md missing or not a subagent");
 }
 
 if (problems.length > 0) {
   for (const p of problems) console.log(`FAIL ${p}`);
   process.exit(1);
 }
-console.log(`kata validate passed: ${components.length} inventory components, both plugins checked.`);
+console.log(`kata validate passed: ${components.length} inventory components, four distributions checked.`);

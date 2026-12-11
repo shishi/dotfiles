@@ -130,11 +130,13 @@ const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, 
 const pinText = ({ repository, commit, version }) => `${repository.replace(/\.git$/, "")}/tree/${commit}/pstack\n${version}\n`;
 
 function verifyCandidate(workParent, source, upstream, inventory) {
-  const agentShared = join(workParent, "candidate", "agent-shared");
+  const candidate = join(workParent, "candidate");
+  const agentShared = join(candidate, "agent-shared");
   const kata = join(agentShared, "kata");
   mkdirSync(kata, { recursive: true });
   mkdirSync(join(agentShared, "bin"));
   cpSync(source, join(agentShared, "pstack"), { recursive: true });
+  cpSync(join(REPO, "claude", "agents"), join(candidate, "claude", "agents"), { recursive: true });
   cpSync(join(REPO, "agent-shared", "bin", "pstack-plugin.mjs"), join(agentShared, "bin", "pstack-plugin.mjs"));
   for (const name of ["README.md", "adapters", "profiles.json", "scripts"]) {
     cpSync(join(KATA, name), join(kata, name), { recursive: true });
@@ -146,7 +148,7 @@ function verifyCandidate(workParent, source, upstream, inventory) {
   for (const command of ["build", "validate"]) {
     try {
       execFileSync(process.execPath, [join(kata, "scripts", `${command}.mjs`)], {
-        cwd: dirname(agentShared),
+        cwd: candidate,
         stdio: "inherit",
       });
     } catch {

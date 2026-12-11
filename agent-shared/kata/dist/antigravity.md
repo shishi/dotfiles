@@ -8,7 +8,7 @@
 
 初回から両系統に独立レビューを依頼するのは `review-gate` だけです。Claude CLI (Opus / high) と Codex CLI (Sol / high) にそれぞれ spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、`review-gate/references/recovery.md` に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は未通過です。Antigravity はレビュー担当とその代替先から除外します。
 
-`poteto-agent` と `comment-sicko` には、該当する役割定義 `<kata>/agents/<役割名>.md` と `<kata>/skills/poteto-mode/SKILL.md` の実パスを渡します。
+`kata-agent` と `comment-sicko` には、該当する役割定義 `<kata>/agents/<役割名>.md` と `<kata>/skills/kata-mode/SKILL.md` の実パスを渡します。
 
 `setup-kata` は役割別の設定を `~/.gemini/config/kata-models.md` に保存します。担当を選ぶときにこのファイルを読みます。上流のモデル名 (`claude-*`・`gpt-*`・`gemini-*`・`grok-*`) や `auto`・`inherit-parent` を含め、モデル指定にはこの表の委譲先と推論量を優先します。
 
@@ -101,4 +101,4 @@ Cursor Automations、Bugbot の起動または Cursor cloud agent 固有の画�
 
 モデルの優先順位は `kata-models` の行、`policies/models.json` の役割、親の継承の順です。Principles の適用は `policies/principles.json` で切り替えます。
 
-計測はプラグイン同梱の `tools/kata-record.py` と `tools/kata-usage.py` を使います。計測だけで LLM を起動しません。
+計測するときは `<kata>/docs/harness/workflow.md` の「Record the run」を読み、Antigravity の実行を `harness: "agy"` として記録します。

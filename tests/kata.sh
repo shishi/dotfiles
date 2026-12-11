@@ -79,7 +79,7 @@ else
   ok "no interrogate remains in either dist"
 fi
 
-if grep -rI "poteto" "$KATA/dist" --exclude-dir=harness --exclude=LICENSE >/dev/null 2>&1; then
+if grep -rI "poteto" "$KATA/dist/"{claude,codex,antigravity,opencode} --exclude-dir=harness --exclude=LICENSE >/dev/null 2>&1; then
   ng "no poteto name remains outside the harness adapters and LICENSE"
 else
   ok "no poteto name remains outside the harness adapters and LICENSE"
@@ -119,35 +119,37 @@ fi
 check "measurement record/aggregate behaves (dedup, rates, compare)" \
   python3 "$REPO/tests/kata-measurement.py" "$KATA/scripts/kata-record.py" "$KATA/scripts/kata-usage.py"
 
-# validate が壊れた生成物を落とすこと: interrogate の語を混ぜた写しで失敗する。
-mkdir -p "$tmp/bad"
-cp -R "$KATA/dist/claude" "$tmp/bad/claude"
-cp -R "$KATA/dist/codex" "$tmp/bad/codex"
-printf '\ninterrogate\n' >>"$tmp/bad/claude/skills/kata-mode/SKILL.md"
-if node "$KATA/scripts/validate.mjs" --dist-root "$tmp/bad" >/dev/null 2>&1; then
-  ng "validate rejects a dist with a remaining interrogate reference"
-else
-  ok "validate rejects a dist with a remaining interrogate reference"
-fi
-
-# validate の負例: marketplace 名の不正・壊れた TOML・__pycache__ 混入を落とす。
-for mut in marketplace toml pycache; do
+# validate の負例は、検証済みの生成物に一つずつ異常を入れる。
+check "validate accepts the unmodified generated fixture" node "$KATA/scripts/validate.mjs" --dist-root "$tmp/a"
+for mut in interrogate marketplace toml pycache antigravity-workflow opencode-workflow; do
   mkdir -p "$tmp/bad-$mut"
-  cp -R "$KATA/dist/claude" "$tmp/bad-$mut/claude"
-  cp -R "$KATA/dist/codex" "$tmp/bad-$mut/codex"
+  cp -R "$tmp/a/." "$tmp/bad-$mut/"
   case "$mut" in
+    interrogate)
+      printf '\ninterrogate\n' >>"$tmp/bad-$mut/claude/skills/kata-mode/SKILL.md"
+      expected='claude: skills/kata-mode/SKILL.md: interrogate remains'
+      ;;
     marketplace)
       python3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['name']='wrong-name'; json.dump(d, open(p,'w'))" "$tmp/bad-$mut/codex/.agents/plugins/marketplace.json"
+      expected='codex marketplace name'
       ;;
     toml)
       printf '\ngarbage [[[\n' >>"$tmp/bad-$mut/codex/agents/kata-agent.toml"
+      expected='codex agent TOML does not parse'
       ;;
     pycache)
       mkdir -p "$tmp/bad-$mut/claude/tools/__pycache__"
       printf 'x' >"$tmp/bad-$mut/claude/tools/__pycache__/kata-usage.cpython-314.pyc"
+      expected='claude: cache files must not ship in dist'
+      ;;
+    antigravity-workflow|opencode-workflow)
+      rm "$tmp/bad-$mut/${mut%-workflow}/docs/harness/workflow.md"
+      expected="${mut%-workflow}: docs/harness/workflow.md missing or differs"
       ;;
   esac
-  if node "$KATA/scripts/validate.mjs" --dist-root "$tmp/bad-$mut" >/dev/null 2>&1; then
+  if out=$(node "$KATA/scripts/validate.mjs" --dist-root "$tmp/bad-$mut" 2>&1) ||
+    ! grep -Fq "$expected" <<<"$out"; then
+    printf '%s\n' "$out"
     ng "validate rejects a dist with $mut corruption"
   else
     ok "validate rejects a dist with $mut corruption"

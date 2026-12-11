@@ -75,7 +75,7 @@ OpenCode has no Cursor Automations, Bugbot, Cursor cloud agents, or built-in PR 
 
 Code review in kata is the dotfiles `review-gate` skill, not an adversarial multi-model panel. `review-gate` splits Spec (does the change match the frozen request and acceptance criteria) from Correctness (is it right, including design premises), and the coordinator decides each finding on its evidence.
 
-- Locate it through the skill catalog first. Fallbacks are the dotfiles skill trees this checkout links into the OpenCode config directories. kata does not copy `review-gate` into the plugin.
+- Load `review-gate` from the skill catalog. If it is absent from the catalog, read `~/.agent-shared/skills/review-gate/SKILL.md`. An OpenCode coordinator follows that skill to send both perspectives to Claude Code and Codex.
 - Pass the frozen spec and acceptance criteria (see Spec below), the full diff plus untracked file bodies, and the verification evidence. A blocking finding is fixed and rechecked by the lane that raised it.
 - If `review-gate` is unavailable, the review is not passed. Report that. Never fall back to an adversarial panel, and never report an unreviewed change as success.
 - Design and plan questions are settled by the normal design discussion (architect, prototypes, spec confirmation), not by routing them into `review-gate` or any adversarial review.
@@ -122,4 +122,4 @@ Use another CLI only when it helps: an independent Arena design candidate, a `re
 
 ## Kata: measurement
 
-`<kata>/tools/kata-record.py` appends one JSON line per run or review result to the events file (`policies/models.json` → `measurement.eventsFile`, default `~/.local/state/kata/events.jsonl`). `<kata>/tools/kata-usage.py` aggregates those events plus `~/.local/state/agent-runs` records by task, harness, model, context mode, skill, playbook, and kata version, and compares `scoped` against `full`. Token figures keep their provenance (`measured`, `estimated`, `unavailable`); cumulative and incremental usage are never summed together, and a parent and child are counted under their own run ids. Measurement never calls an LLM, and a measurement failure never blocks the work.
+Follow the [shared recording procedure](workflow.md#record-the-run). Record OpenCode runs with `harness: "opencode"`. Record the total that OpenCode reports for each session when available.

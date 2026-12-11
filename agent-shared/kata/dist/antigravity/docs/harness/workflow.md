@@ -37,4 +37,4 @@ One coordinator owns the root run from start through completion. A skill called 
 
 Replace the example IDs, attempt, and verdicts with the actual values. Check the attempt count and rates in the task summary from `kata-usage.py`. Check an individual verdict in the JSONL event with the matching task, run, target, and attempt.
 
-The installed hooks read CLI session metadata when the CLI exposes it. Keep usage and review evidence in their own events. Do not enter guessed usage, copy prompts or source into an event, or count a CLI's aggregate usage and its children as separate consumption.
+Claude Code and Codex hooks can read native session metadata. For other CLIs, use the observed data available to the coordinator. Never start a model call just to measure usage. Keep usage and review evidence in their own events. Do not enter guessed usage, copy prompts or source into an event, or count a CLI's aggregate usage and its children as separate consumption.

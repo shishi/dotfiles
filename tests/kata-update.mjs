@@ -16,7 +16,8 @@ function fixture(t) {
   const temp = mkdtempSync(join(tmpdir(), "kata-update-test-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const remote = join(temp, "official");
-  const agentShared = join(temp, "checkout", "agent-shared");
+  const checkout = join(temp, "checkout");
+  const agentShared = join(checkout, "agent-shared");
   const kata = join(agentShared, "kata");
   const vendored = join(agentShared, "pstack");
   const upstreamMeta = join(kata, "upstream.json");
@@ -28,6 +29,7 @@ function fixture(t) {
   cpSync(join(source, "pstack"), join(remote, "pstack"), { recursive: true });
   rmSync(join(remote, "pstack", "UPSTREAM"));
   cpSync(join(remote, "pstack"), vendored, { recursive: true });
+  cpSync(join(source, "..", "claude", "agents"), join(checkout, "claude", "agents"), { recursive: true });
   cpSync(join(source, "bin", "pstack-plugin.mjs"), join(agentShared, "bin", "pstack-plugin.mjs"));
   for (const name of ["adapters", "scripts", "README.md", "inventory.json", "profiles.json", "upstream.json"]) {
     cpSync(join(source, "kata", name), join(kata, name), { recursive: true });
@@ -57,8 +59,20 @@ function fixture(t) {
     env: { ...process.env, TMPDIR: temp, KATA_UPSTREAM_URL: remote, KATA_UPSTREAM_CACHE: join(temp, "cache") },
   });
   run("build");
-  return { commit, dist, initial, inventory, profiles: join(kata, "profiles.json"), remote: join(remote, "pstack"), run, upstreamMeta, vendored };
+  return { commit, dist, initial, inventory, profiles: join(kata, "profiles.json"), remote: join(remote, "pstack"), run, upstreamMeta, vendored, workflow: join(kata, "adapters", "workflow.md") };
 }
+
+test("validate rejects an empty workflow even when all generated copies match", (t) => {
+  const f = fixture(t);
+  assert.doesNotThrow(() => f.run("validate"));
+  writeFileSync(f.workflow, "\n");
+  f.run("build");
+  assert.throws(() => f.run("validate"), (error) => {
+    assert.equal(error.status, 1);
+    assert.match(error.stdout + error.stderr, /workflow\.md is empty/);
+    return true;
+  });
+});
 
 function fingerprint(path) {
   const info = statSync(path);
@@ -105,7 +119,7 @@ test("sync rejects an unclassified new skill", (t) => {
   assertRefusal(f, /unclassified upstream change: skills\/unclassified\/SKILL\.md/);
 });
 
-test("full context passes validation for both generated configurations", (t) => {
+test("full context passes validation for all generated distributions", (t) => {
   const f = fixture(t);
   const profile = readJson(f.profiles);
   profile.context.default = "full";

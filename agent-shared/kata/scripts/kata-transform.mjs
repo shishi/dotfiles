@@ -475,6 +475,8 @@ In Claude Code, send \`/kata:kata-mode add a --json flag to this command and ver
     "## Give parallel work separate directories\n\nGive each worker its own worktree or isolated checkout. Assign separate ports and build output paths when workers run the same app. Use [the delegation procedure](../harness/workflow.md#start-a-delegate) for the worker's CLI and permissions.\n\n");
   replaceEverywhere(files, "docs/guide/05-build-and-clean.md", "`/deslop` ships in the `cursor-team-kit` plugin, not in kata.",
     "The dotfiles skill catalog provides `deslop` separately.", "guide05 deslop discovery");
+  replaceLine(files, "docs/guide/05-build-and-clean.md", "[`/no-comments`](../../skills/no-comments/SKILL.md) spawns ",
+    "[`/no-comments`](../../skills/no-comments/SKILL.md) spawns [Comment Sicko](../../agents/comment-sicko.md) to remove comments within the requested scope. It keeps license headers, public API doc comments, and links or comments that explain constraints the code cannot express or change. The agent reports its deletions and flags code that needs refactoring. The caller inspects the diff before accepting deletions and fixes accepted flags. Follow the skill's approval rules before encoding a claimed constraint as a type, test, or lint.");
   replaceEverywhere(files, "docs/guide/06-verify-and-ship.md", "It writes `.cursor/skills/verify-<app>/`, agent-facing instructions with",
     "It writes `verify-<app>/` inside your CLI's project skill directory. The instructions include", "guide06 verification skill path");
   replaceEverywhere(files, "docs/guide/06-verify-and-ship.md", "If not, run:\n\n```text\n/create-verification-skill\n```",
