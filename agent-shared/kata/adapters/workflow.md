@@ -28,7 +28,13 @@ One coordinator owns the root run from start through completion. A skill called 
 
 - At start, record `task_id`, `run_id`, `harness`, `context_mode`, `playbook`, `started_at` and `status: "running"`. Include the actual model and effort when available.
 - For each delegate, record its own `run_id`, the same `task_id`, and `parent_run_id`. Use the observed child `session_id` when available. For a noninteractive delegate, use `agent_run_id` with the basename returned by the existing dotfiles run recorder. Use the result to report the actual CLI and outcome.
-- Before review, add all known review targets to the root record's `review_target_ids` list. Use stable opaque IDs, one per change. On each completed review-gate attempt, record `review_gate` with its `target_id`, a one-based `attempt` within that target, and the Spec and Correctness results as `pass`, `fail`, or `unavailable`. Use the verdict only for the finalized attempt and patch it covers. Link each actual review delegate to the same root. For a native delegate, record its session ID. For a separate CLI, link the returned `RUN_RECORD` with `agent_run_id` or record the session before it ends. Record unavailable usage when a lane ran and its consumption cannot be retrieved.
+- Before review, add all known review targets to the root record's `review_target_ids` list. Use stable opaque IDs, one per change. Record each completed attempt with the nested JSON object shown below. Use a one-based attempt number within each target and `pass`, `fail`, or `unavailable` for each verdict. Record only the finalized verdict for the patch it covers. Link each actual review delegate to the same root. For a native delegate, record its session ID. For a separate CLI, link the returned `RUN_RECORD` with `agent_run_id` or record the session before it ends. Record unavailable usage when a lane ran and its consumption cannot be retrieved.
 - At completion, update the same run with `finished_at`, `status`, `acceptance`, `retries`, `reworks`, and the test outcome. Use `unavailable` when no acceptance result exists. A blocked or interrupted run has its own status.
+
+```json
+{"task_id":"task-example","run_id":"root-example","review_gate":{"target_id":"change-example","attempt":1,"spec":"pass","correctness":"pass"}}
+```
+
+Replace the example IDs, attempt, and verdicts with the actual values. Check the attempt count and rates in the task summary from `kata-usage.py`. Check an individual verdict in the JSONL event with the matching task, run, target, and attempt.
 
 The installed hooks read CLI session metadata when the CLI exposes it. Keep usage and review evidence in their own events. Do not enter guessed usage, copy prompts or source into an event, or count a CLI's aggregate usage and its children as separate consumption.

@@ -95,8 +95,7 @@ Arena は設計案の比較に限定します。大規模な設計や複数の�
 
 設計比較や調査・独立作業では、他方のハーネスへ委譲できます。`review-gate` も両系統にレビューを依頼します。これらの起動には dotfiles の委譲手順を使います。
 
-- Claude から Codex: `codex-review` と `agent-delegation` の非対話実行 (`codex exec`) を使います。
-- Codex から Claude: `cross-cli-review` と `agent-delegation` の非対話実行 (`claude -p`) を使います。
+レビューは `cross-cli-review` の起点となる CLI の節に従います。設計比較・調査・独立作業の委譲は `agent-delegation` に従います。呼び出し先が Codex なら `codex exec`、Claude Code なら `claude -p` が非対話実行の入口です。
 
 依頼文には担当作業のほかに、親の実行 ID と再委譲の許容範囲を書きます。子が kata の全ワークフローを再帰的に始めたり、レビューを再起動したりしないよう、深さを制御します。同一ハーネスで完結する方が合理的な作業まで機械的に他方へ渡す必要はありません。
 
