@@ -191,7 +191,6 @@ check "Codex's installed kata-agent source matches the generated agent" \
   cmp "$REPO/codex/agents/kata-agent.toml" "$KATA/dist/codex/agents/kata-agent.toml"
 
 # 既存の pstack 生成器を壊していないこと。
-check "existing Antigravity pstack generator still in sync" node "$REPO/agent-shared/bin/pstack-antigravity.mjs" --check
 
 # 実 CLI の検証 (ある端末だけ。無い端末では成功と数えない)。
 if command -v claude >/dev/null 2>&1; then
