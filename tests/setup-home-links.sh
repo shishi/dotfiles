@@ -27,7 +27,7 @@ CONFIG_DIR="$TMP/config"
 MEMORY_DIR="$TMP/agent-memory"
 mkdir -p \
   "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" "$DOTFILES/agent-shared/git-hooks" \
-  "$DOTFILES/claude/agents" "$DOTFILES/claude/hooks" "$DOTFILES/claude/rules" "$DOTFILES/claude/skills" "$DOTFILES/codex/agents" "$DOTFILES/codex/skills" \
+  "$DOTFILES/claude/agents" "$DOTFILES/claude/hooks" "$DOTFILES/claude/rules" "$DOTFILES/claude/skills" "$DOTFILES/claude/commands" "$DOTFILES/claude/output-styles" "$DOTFILES/opencode/plugin" "$DOTFILES/opencode/themes" "$DOTFILES/codex/agents" "$DOTFILES/codex/skills" \
   "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/opencode/kata" "$DOTFILES/opencode/commands" \
   "$DOTFILES/nushell" "$DOTFILES/herdr-core" \
   "$DOTFILES/herdr-app" "$DOTFILES/hunk" \
@@ -39,6 +39,7 @@ printf '{}\n' >"$DOTFILES/opencode/opencode.json"
 printf 'agents\n' >"$DOTFILES/opencode/AGENTS.md"
 printf 'claude\n' >"$DOTFILES/claude/CLAUDE.md"
 printf '{}\n' >"$DOTFILES/claude/settings.json"
+printf '{}' >"$DOTFILES/claude/keybindings.json"
 printf '#!/bin/sh\n' >"$DOTFILES/claude/statusline.sh"
 cp "$SETUP" "$DOTFILES/setup.sh"
 cp "$REPO/.gitattributes" "$DOTFILES/"
@@ -192,6 +193,8 @@ fi
 assert "Claude CLAUDE.md is linked" resolves_to "$HOME_DIR/.claude/CLAUDE.md" "$DOTFILES/claude/CLAUDE.md"
 assert "Claude settings are linked" resolves_to "$HOME_DIR/.claude/settings.json" "$DOTFILES/claude/settings.json"
 assert "Claude skills are linked" resolves_to "$HOME_DIR/.claude/skills" "$DOTFILES/claude/skills"
+assert "Claude commands are linked" resolves_to "$HOME_DIR/.claude/commands" "$DOTFILES/claude/commands"
+assert "OpenCode plugins are linked" resolves_to "$CONFIG_DIR/opencode/plugin" "$DOTFILES/opencode/plugin"
 assert "Codex AGENTS.md is linked" resolves_to "$HOME_DIR/.codex/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
 assert "Codex config is linked" resolves_to "$HOME_DIR/.codex/config.toml" "$DOTFILES/codex/config.toml"
 assert "Codex skills are linked" resolves_to "$HOME_DIR/.codex/skills" "$DOTFILES/codex/skills"

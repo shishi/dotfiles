@@ -17,6 +17,11 @@
 !/claude/rules/**
 !/claude/skills/
 !/claude/skills/**
+!/claude/commands/
+!/claude/commands/**
+!/claude/output-styles/
+!/claude/output-styles/**
+!/claude/keybindings.json
 
 # Antigravity の設定を書き換える間の端末ローカルな一時ファイル
 /antigravity/.settings-*.tmp

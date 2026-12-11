@@ -118,6 +118,8 @@ link_agent_path "$DOTDIR/opencode/agent" "$XDG_CONFIG_HOME/opencode/agent" -d ||
 link_agent_path "$DOTDIR/opencode/kata" "$XDG_CONFIG_HOME/opencode/kata" -d || exit 1
 link_agent_path "$DOTDIR/opencode/AGENTS.md" "$XDG_CONFIG_HOME/opencode/AGENTS.md" -f || exit 1
 link_agent_path "$DOTDIR/opencode/commands" "$XDG_CONFIG_HOME/opencode/commands" -d || exit 1
+link_agent_path "$DOTDIR/opencode/plugin" "$XDG_CONFIG_HOME/opencode/plugin" -d || exit 1
+link_agent_path "$DOTDIR/opencode/themes" "$XDG_CONFIG_HOME/opencode/themes" -d || exit 1
 
 if [ -L "$XDG_CONFIG_HOME/nushell" ]; then
   rm "$XDG_CONFIG_HOME/nushell"
@@ -286,7 +288,8 @@ mkdir -p "$HOME/.claude"
 link_agent_path "$DOTDIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md" -f || exit 1
 link_agent_path "$DOTDIR/claude/settings.json" "$HOME/.claude/settings.json" -f || exit 1
 link_agent_path "$DOTDIR/claude/statusline.sh" "$HOME/.claude/statusline.sh" -f || exit 1
-for dir in agents hooks rules skills; do
+link_agent_path "$DOTDIR/claude/keybindings.json" "$HOME/.claude/keybindings.json" -f || exit 1
+for dir in agents hooks rules skills commands output-styles; do
   link_agent_path "$DOTDIR/claude/$dir" "$HOME/.claude/$dir" -d || exit 1
 done
 
