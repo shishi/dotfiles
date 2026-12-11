@@ -173,6 +173,8 @@ Claude Code・Codex・Antigravity は pstack の `poteto-mode` を開いて依�
 
 pstack の手順には上流の本文を使います。「レビューして」と頼むと、どちらの CLI も `review-gate` を使います。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
+派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。上流の写しから共通変換 (名前空間、敵対的レビューの廃止と `review-gate` への委譲、Arena の設計限定、子の scoped/full) を決定的に適用し、`dist/claude` と `dist/codex` を生成します。生成は `node agent-shared/kata/scripts/build.mjs`、検証は同 `validate.mjs`、上流の変更検出は同 `sync.mjs` です。`bash tests/kata.sh` で生成の決定性・計測・実 CLI の導入まで確かめます。既存の pstack の配置は切り替えず、kata の配置は同 README の手順で行います。
+
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 
 ## コンテキストの圧縮

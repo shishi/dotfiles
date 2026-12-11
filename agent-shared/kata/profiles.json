@@ -1,0 +1,54 @@
+{
+  "context": {
+    "default": "scoped",
+    "modes": ["scoped", "full"]
+  },
+  "models": {
+    "roles": {
+      "architecture": { "harness": "inherit", "model": "inherit", "reasoning": "inherit" },
+      "implementation": { "harness": "inherit", "model": "inherit", "reasoning": "inherit" },
+      "research": { "harness": "inherit", "model": "inherit", "reasoning": "inherit" },
+      "verification": { "harness": "inherit", "model": "inherit", "reasoning": "inherit" }
+    },
+    "arena": {
+      "candidates": [
+        { "harness": "claude", "model": "inherit", "reasoning": "inherit" },
+        { "harness": "codex", "model": "inherit", "reasoning": "inherit" }
+      ]
+    },
+    "harnessDefaults": {
+      "claude": { "model": "inherit", "reasoning": "inherit" },
+      "codex": { "model": "inherit", "reasoning": "inherit" }
+    },
+    "legacyRoleMap": {
+      "feature, refactoring": "implementation",
+      "bug-fix": "implementation",
+      "perf-issue": "implementation",
+      "hillclimb": "implementation",
+      "judgment and prose": "implementation",
+      "swarm workers": "implementation",
+      "architect runners": "architecture",
+      "arena runners": "arena.candidates",
+      "arena cross-judge pool": "arena.candidates"
+    }
+  },
+  "principles": {
+    "default": "enabled",
+    "overrides": {
+      "principle-type-system-discipline": "inherit",
+      "principle-redesign-from-first-principles": "inherit",
+      "principle-migrate-callers-then-delete-legacy-apis": "inherit",
+      "principle-build-the-lever": "inherit",
+      "principle-exhaust-the-design-space": "inherit"
+    },
+    "stacks": {
+      "ruby": {},
+      "typescript": {},
+      "rust": {}
+    }
+  },
+  "measurement": {
+    "enabled": true,
+    "eventsFile": "~/.local/state/kata/events.jsonl"
+  }
+}

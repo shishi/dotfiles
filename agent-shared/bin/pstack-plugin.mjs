@@ -105,7 +105,7 @@ export function text(content) {
 }
 
 export function renderPlugin(harness, adaptFiles, generatedAdapter) {
-  const slug = harness.toLowerCase();
+  const slug = harness.toLowerCase().replace(/\s+/g, "-");
   const adapterPath = `docs/harness/${slug}.md`;
   const adapter = generatedAdapter ?? lf(readFileSync(join(ROOT, "agent-shared", `pstack-${slug}`, `${slug}.md`), "utf8"));
   const problems = [];
@@ -170,9 +170,9 @@ export function renderPlugin(harness, adaptFiles, generatedAdapter) {
 const isText = (path) => /\.(md|json|ya?ml|toml|ts|js|mjs|sh|txt)$|LICENSE$/.test(path);
 const same = (path, want, have) => (isText(path) ? lf(want.toString("utf8")) === lf(have.toString("utf8")) : want.equals(have));
 
-export function syncGenerated(harness, dir, plugin, { prefix = "", support = new Map(), external = new Map(), exact = false } = {}) {
+export function syncGenerated(harness, dir, plugin, { prefix = "", support = new Map(), external = new Map(), exact = false, command, executable: extraExecutable = new Set() } = {}) {
   const outputs = new Map([...support].map(([path, bytes]) => [join(dir, path), bytes]));
-  const executable = new Set();
+  const executable = new Set([...extraExecutable].map((path) => join(dir, prefix, path)));
   for (const [path, bytes] of plugin) {
     const destination = join(dir, prefix, path);
     outputs.set(destination, bytes);
@@ -191,7 +191,8 @@ export function syncGenerated(harness, dir, plugin, { prefix = "", support = new
     });
     for (const path of drifted.slice(0, 20)) console.log(posixPath(relative(ROOT, path)));
     if (drifted.length > 0) {
-      console.log(`the ${harness} pstack plugin is out of date. Run \`node agent-shared/bin/pstack-${harness.toLowerCase()}.mjs\`.`);
+      const run = command ?? "node agent-shared/bin/pstack-" + harness.toLowerCase() + ".mjs";
+      console.log(`the ${harness} pstack plugin is out of date. Run \`${run}\`.`);
       process.exit(1);
     }
     console.log(`the ${harness} pstack plugin is up to date.`);

@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/cursor/plugins",
+  "commit": "ee0b0d82edfc0b352f78943a4703b7866d0f98e6",
+  "version": "0.15.50",
+  "kataVersion": "0.1.0",
+  "sourceTree": "agent-shared/pstack",
+  "generator": "https://github.com/cursor/plugins/blob/ee0b0d82edfc0b352f78943a4703b7866d0f98e6/scripts/generate-pstack-harness-trees.mjs",
+  "note": "agent-shared/pstack はこのコミットの pstack/ の写し (*.out 生成物を除く) と UPSTREAM 記録。生成規則は agent-shared/bin/pstack-plugin.mjs が上流生成器と同じ一覧で再現している。"
+}

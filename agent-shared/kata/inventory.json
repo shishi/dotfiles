@@ -1,0 +1,2182 @@
+{
+  "upstream": {
+    "repository": "https://github.com/cursor/plugins",
+    "commit": "ee0b0d82edfc0b352f78943a4703b7866d0f98e6",
+    "version": "0.15.50",
+    "sourceTree": "agent-shared/pstack",
+    "note": "agent-shared/pstack はこのコミットの pstack/ の写し (*.out 生成物を除く) と UPSTREAM 記録。"
+  },
+  "strategies": [
+    "inherit",
+    "adapt",
+    "replace",
+    "exclude",
+    "evaluate"
+  ],
+  "components": [
+    {
+      "id": "architect",
+      "upstreamPath": "skills/architect",
+      "kind": "skill",
+      "strategy": "adapt",
+      "kataPath": "skills/architect",
+      "note": "設計能力を維持し、Arena は独立した設計案が要る場合だけ使うことを明記する。",
+      "callers": [
+        "user",
+        "kata-mode trigger",
+        "feature/bug-fix/perf-issue playbooks"
+      ],
+      "callees": [
+        "arena"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/architect",
+        "claude": "dist/claude/skills/architect",
+        "codex": "dist/codex/plugins/kata/skills/architect"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "arena",
+      "upstreamPath": "skills/arena",
+      "kind": "skill",
+      "strategy": "adapt",
+      "kataPath": "skills/arena",
+      "note": "設計案の比較に限定する。実装競争・レビュー競争・敵対的探索を禁止し、候補数の既定を 2 とする。",
+      "callers": [
+        "user",
+        "architect (large or contested design)",
+        "kata-mode trigger"
+      ],
+      "callees": [
+        "poteto-mode"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/arena",
+        "claude": "dist/claude/skills/arena",
+        "codex": "dist/codex/plugins/kata/skills/arena"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "automate-me",
+      "upstreamPath": "skills/automate-me",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/automate-me",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "poteto-mode",
+        "unslop"
+      ],
+      "dependencies": [
+        "Cursor built-in create-skill"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/automate-me",
+        "claude": "dist/claude/skills/automate-me",
+        "codex": "dist/codex/plugins/kata/skills/automate-me"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "benchmark-checklist",
+      "upstreamPath": "skills/benchmark-checklist",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/benchmark-checklist",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/benchmark-checklist",
+        "claude": "dist/claude/skills/benchmark-checklist",
+        "codex": "dist/codex/plugins/kata/skills/benchmark-checklist"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "blast-radius",
+      "upstreamPath": "skills/blast-radius",
+      "kind": "skill",
+      "strategy": "adapt",
+      "kataPath": "skills/blast-radius",
+      "note": "Arena を実装競争に使う手順を、設計上の問いがある場合だけに限定する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/blast-radius",
+        "claude": "dist/claude/skills/blast-radius",
+        "codex": "dist/codex/plugins/kata/skills/blast-radius"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "bro",
+      "upstreamPath": "skills/bro",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/bro",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/bro",
+        "claude": "dist/claude/skills/bro",
+        "codex": "dist/codex/plugins/kata/skills/bro"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "correct",
+      "upstreamPath": "skills/correct",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/correct",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/correct",
+        "claude": "dist/claude/skills/correct",
+        "codex": "dist/codex/plugins/kata/skills/correct"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "create-formal-verification-skill",
+      "upstreamPath": "skills/create-formal-verification-skill",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/create-formal-verification-skill",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "statechart"
+      ],
+      "dependencies": [
+        "Lean/TLA toolchains (statechart)"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/create-formal-verification-skill",
+        "claude": "dist/claude/skills/create-formal-verification-skill",
+        "codex": "dist/codex/plugins/kata/skills/create-formal-verification-skill"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "create-verification-skill",
+      "upstreamPath": "skills/create-verification-skill",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/create-verification-skill",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/create-verification-skill",
+        "claude": "dist/claude/skills/create-verification-skill",
+        "codex": "dist/codex/plugins/kata/skills/create-verification-skill"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "figure-it-out",
+      "upstreamPath": "skills/figure-it-out",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/figure-it-out",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "architect",
+        "poteto-mode",
+        "show-me-your-work"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/figure-it-out",
+        "claude": "dist/claude/skills/figure-it-out",
+        "codex": "dist/codex/plugins/kata/skills/figure-it-out"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "how",
+      "upstreamPath": "skills/how",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/how",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/how",
+        "claude": "dist/claude/skills/how",
+        "codex": "dist/codex/plugins/kata/skills/how"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "in-your-own-words",
+      "upstreamPath": "skills/in-your-own-words",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/in-your-own-words",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/in-your-own-words",
+        "claude": "dist/claude/skills/in-your-own-words",
+        "codex": "dist/codex/plugins/kata/skills/in-your-own-words"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "interrogate",
+      "upstreamPath": "skills/interrogate",
+      "kind": "skill",
+      "strategy": "replace",
+      "kataPath": null,
+      "note": "廃止する。コードレビューは dotfiles の review-gate へ置換し、敵対的パネルへフォールバックしない。",
+      "callers": [
+        "user",
+        "kata-mode trigger (removed in kata)"
+      ],
+      "callees": [
+        "arena",
+        "in-your-own-words"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "replaced by review-gate delegation (not bundled)",
+        "claude": "dotfiles review-gate skill (Claude deployment)",
+        "codex": "dotfiles review-gate skill (Codex deployment)"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "ketchup",
+      "upstreamPath": "skills/ketchup",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/ketchup",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "bro"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/ketchup",
+        "claude": "dist/claude/skills/ketchup",
+        "codex": "dist/codex/plugins/kata/skills/ketchup"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "ketchup-video",
+      "upstreamPath": "skills/ketchup-video",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/ketchup-video",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "ketchup"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/ketchup-video",
+        "claude": "dist/claude/skills/ketchup-video",
+        "codex": "dist/codex/plugins/kata/skills/ketchup-video"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "maintain-formal-verification-skill",
+      "upstreamPath": "skills/maintain-formal-verification-skill",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/maintain-formal-verification-skill",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/maintain-formal-verification-skill",
+        "claude": "dist/claude/skills/maintain-formal-verification-skill",
+        "codex": "dist/codex/plugins/kata/skills/maintain-formal-verification-skill"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "maintain-verification-skill",
+      "upstreamPath": "skills/maintain-verification-skill",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/maintain-verification-skill",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/maintain-verification-skill",
+        "claude": "dist/claude/skills/maintain-verification-skill",
+        "codex": "dist/codex/plugins/kata/skills/maintain-verification-skill"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "make-bot-ui",
+      "upstreamPath": "skills/make-bot-ui",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/make-bot-ui",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/make-bot-ui",
+        "claude": "dist/claude/skills/make-bot-ui",
+        "codex": "dist/codex/plugins/kata/skills/make-bot-ui"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "no-comments",
+      "upstreamPath": "skills/no-comments",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/no-comments",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "poteto-mode",
+        "principle-redesign-from-first-principles"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/no-comments",
+        "claude": "dist/claude/skills/no-comments",
+        "codex": "dist/codex/plugins/kata/skills/no-comments"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "poteto-help",
+      "upstreamPath": "skills/poteto-help",
+      "kind": "skill",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-help",
+      "note": "名称変更と、Interrogate の案内を review-gate へ置換する。",
+      "callers": [
+        "user"
+      ],
+      "callees": [
+        "architect",
+        "arena",
+        "automate-me",
+        "benchmark-checklist",
+        "blast-radius",
+        "bro",
+        "correct",
+        "create-formal-verification-skill",
+        "create-verification-skill",
+        "figure-it-out",
+        "how",
+        "in-your-own-words",
+        "interrogate",
+        "ketchup",
+        "ketchup-video",
+        "maintain-formal-verification-skill",
+        "maintain-verification-skill",
+        "make-bot-ui",
+        "no-comments",
+        "poteto-mode",
+        "recall",
+        "reflect",
+        "reframe",
+        "setup-pstack",
+        "sharpen",
+        "show-me-your-work",
+        "statechart",
+        "swarm",
+        "tdd",
+        "teach",
+        "technical-writing",
+        "typescript-best-practices",
+        "unslop",
+        "why"
+      ],
+      "dependencies": [
+        "cursor-team-kit plugin (control-ui/control-cli/deslop)",
+        "Lean/TLA toolchains (statechart)",
+        "Cursor built-in create-skill"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/kata-help",
+        "claude": "dist/claude/skills/kata-help",
+        "codex": "dist/codex/plugins/kata/skills/kata-help"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "poteto-mode",
+      "upstreamPath": "skills/poteto-mode",
+      "kind": "skill",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode",
+      "note": "名称変更に加え、仕様・受入条件の凍結、review-gate への委譲、scoped/full の子コンテキストを組み込む。",
+      "callers": [
+        "user (/kata-mode entry)"
+      ],
+      "callees": [
+        "figure-it-out"
+      ],
+      "dependencies": [
+        "bundled scripts under skills/poteto-mode/scripts",
+        "cursor-team-kit plugin (control-ui/control-cli/deslop)",
+        "gh CLI",
+        "Cursor built-in create-skill"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/kata-mode",
+        "claude": "dist/claude/skills/kata-mode",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-attack-the-premise",
+      "upstreamPath": "skills/principle-attack-the-premise",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-attack-the-premise",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-attack-the-premise",
+        "claude": "dist/claude/skills/principle-attack-the-premise",
+        "codex": "dist/codex/plugins/kata/skills/principle-attack-the-premise"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-boundary-discipline",
+      "upstreamPath": "skills/principle-boundary-discipline",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-boundary-discipline",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-boundary-discipline",
+        "claude": "dist/claude/skills/principle-boundary-discipline",
+        "codex": "dist/codex/plugins/kata/skills/principle-boundary-discipline"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-build-the-lever",
+      "upstreamPath": "skills/principle-build-the-lever",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-build-the-lever",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-build-the-lever",
+        "claude": "dist/claude/skills/principle-build-the-lever",
+        "codex": "dist/codex/plugins/kata/skills/principle-build-the-lever"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-encode-lessons-in-structure",
+      "upstreamPath": "skills/principle-encode-lessons-in-structure",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-encode-lessons-in-structure",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-encode-lessons-in-structure",
+        "claude": "dist/claude/skills/principle-encode-lessons-in-structure",
+        "codex": "dist/codex/plugins/kata/skills/principle-encode-lessons-in-structure"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-exhaust-the-design-space",
+      "upstreamPath": "skills/principle-exhaust-the-design-space",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-exhaust-the-design-space",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-exhaust-the-design-space",
+        "claude": "dist/claude/skills/principle-exhaust-the-design-space",
+        "codex": "dist/codex/plugins/kata/skills/principle-exhaust-the-design-space"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-experience-first",
+      "upstreamPath": "skills/principle-experience-first",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-experience-first",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-experience-first",
+        "claude": "dist/claude/skills/principle-experience-first",
+        "codex": "dist/codex/plugins/kata/skills/principle-experience-first"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-explain-the-number",
+      "upstreamPath": "skills/principle-explain-the-number",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-explain-the-number",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [
+        "benchmark-checklist"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-explain-the-number",
+        "claude": "dist/claude/skills/principle-explain-the-number",
+        "codex": "dist/codex/plugins/kata/skills/principle-explain-the-number"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-fix-root-causes",
+      "upstreamPath": "skills/principle-fix-root-causes",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-fix-root-causes",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-fix-root-causes",
+        "claude": "dist/claude/skills/principle-fix-root-causes",
+        "codex": "dist/codex/plugins/kata/skills/principle-fix-root-causes"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-foundational-thinking",
+      "upstreamPath": "skills/principle-foundational-thinking",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-foundational-thinking",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-foundational-thinking",
+        "claude": "dist/claude/skills/principle-foundational-thinking",
+        "codex": "dist/codex/plugins/kata/skills/principle-foundational-thinking"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-guard-the-context-window",
+      "upstreamPath": "skills/principle-guard-the-context-window",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-guard-the-context-window",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-guard-the-context-window",
+        "claude": "dist/claude/skills/principle-guard-the-context-window",
+        "codex": "dist/codex/plugins/kata/skills/principle-guard-the-context-window"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-laziness-protocol",
+      "upstreamPath": "skills/principle-laziness-protocol",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-laziness-protocol",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-laziness-protocol",
+        "claude": "dist/claude/skills/principle-laziness-protocol",
+        "codex": "dist/codex/plugins/kata/skills/principle-laziness-protocol"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-make-operations-idempotent",
+      "upstreamPath": "skills/principle-make-operations-idempotent",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-make-operations-idempotent",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-make-operations-idempotent",
+        "claude": "dist/claude/skills/principle-make-operations-idempotent",
+        "codex": "dist/codex/plugins/kata/skills/principle-make-operations-idempotent"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-migrate-callers-then-delete-legacy-apis",
+      "upstreamPath": "skills/principle-migrate-callers-then-delete-legacy-apis",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-migrate-callers-then-delete-legacy-apis",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-migrate-callers-then-delete-legacy-apis",
+        "claude": "dist/claude/skills/principle-migrate-callers-then-delete-legacy-apis",
+        "codex": "dist/codex/plugins/kata/skills/principle-migrate-callers-then-delete-legacy-apis"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-minimize-reader-load",
+      "upstreamPath": "skills/principle-minimize-reader-load",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-minimize-reader-load",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-minimize-reader-load",
+        "claude": "dist/claude/skills/principle-minimize-reader-load",
+        "codex": "dist/codex/plugins/kata/skills/principle-minimize-reader-load"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-model-the-domain",
+      "upstreamPath": "skills/principle-model-the-domain",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-model-the-domain",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-model-the-domain",
+        "claude": "dist/claude/skills/principle-model-the-domain",
+        "codex": "dist/codex/plugins/kata/skills/principle-model-the-domain"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-never-block-on-the-human",
+      "upstreamPath": "skills/principle-never-block-on-the-human",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-never-block-on-the-human",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-never-block-on-the-human",
+        "claude": "dist/claude/skills/principle-never-block-on-the-human",
+        "codex": "dist/codex/plugins/kata/skills/principle-never-block-on-the-human"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-outcome-oriented-execution",
+      "upstreamPath": "skills/principle-outcome-oriented-execution",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-outcome-oriented-execution",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-outcome-oriented-execution",
+        "claude": "dist/claude/skills/principle-outcome-oriented-execution",
+        "codex": "dist/codex/plugins/kata/skills/principle-outcome-oriented-execution"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-prove-it-works",
+      "upstreamPath": "skills/principle-prove-it-works",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-prove-it-works",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-prove-it-works",
+        "claude": "dist/claude/skills/principle-prove-it-works",
+        "codex": "dist/codex/plugins/kata/skills/principle-prove-it-works"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-redesign-from-first-principles",
+      "upstreamPath": "skills/principle-redesign-from-first-principles",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-redesign-from-first-principles",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-redesign-from-first-principles",
+        "claude": "dist/claude/skills/principle-redesign-from-first-principles",
+        "codex": "dist/codex/plugins/kata/skills/principle-redesign-from-first-principles"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-separate-before-serializing-shared-state",
+      "upstreamPath": "skills/principle-separate-before-serializing-shared-state",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-separate-before-serializing-shared-state",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-separate-before-serializing-shared-state",
+        "claude": "dist/claude/skills/principle-separate-before-serializing-shared-state",
+        "codex": "dist/codex/plugins/kata/skills/principle-separate-before-serializing-shared-state"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-sequence-verifiable-units",
+      "upstreamPath": "skills/principle-sequence-verifiable-units",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-sequence-verifiable-units",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-sequence-verifiable-units",
+        "claude": "dist/claude/skills/principle-sequence-verifiable-units",
+        "codex": "dist/codex/plugins/kata/skills/principle-sequence-verifiable-units"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-subtract-before-you-add",
+      "upstreamPath": "skills/principle-subtract-before-you-add",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-subtract-before-you-add",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-subtract-before-you-add",
+        "claude": "dist/claude/skills/principle-subtract-before-you-add",
+        "codex": "dist/codex/plugins/kata/skills/principle-subtract-before-you-add"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-test-behavior-not-implementation",
+      "upstreamPath": "skills/principle-test-behavior-not-implementation",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-test-behavior-not-implementation",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-test-behavior-not-implementation",
+        "claude": "dist/claude/skills/principle-test-behavior-not-implementation",
+        "codex": "dist/codex/plugins/kata/skills/principle-test-behavior-not-implementation"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "principle-type-system-discipline",
+      "upstreamPath": "skills/principle-type-system-discipline",
+      "kind": "principle",
+      "strategy": "inherit",
+      "kataPath": "skills/principle-type-system-discipline",
+      "note": "原則本文を維持する。適用可否は policies/principles.json で制御する。",
+      "callers": [
+        "kata-mode Principles index when its trigger applies"
+      ],
+      "callees": [
+        "typescript-best-practices"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/principle-type-system-discipline",
+        "claude": "dist/claude/skills/principle-type-system-discipline",
+        "codex": "dist/codex/plugins/kata/skills/principle-type-system-discipline"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "recall",
+      "upstreamPath": "skills/recall",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/recall",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "poteto-mode",
+        "unslop"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/recall",
+        "claude": "dist/claude/skills/recall",
+        "codex": "dist/codex/plugins/kata/skills/recall"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "reflect",
+      "upstreamPath": "skills/reflect",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/reflect",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/reflect",
+        "claude": "dist/claude/skills/reflect",
+        "codex": "dist/codex/plugins/kata/skills/reflect"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "reframe",
+      "upstreamPath": "skills/reframe",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/reframe",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/reframe",
+        "claude": "dist/claude/skills/reframe",
+        "codex": "dist/codex/plugins/kata/skills/reframe"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "setup-pstack",
+      "upstreamPath": "skills/setup-pstack",
+      "kind": "skill",
+      "strategy": "adapt",
+      "kataPath": "skills/setup-kata",
+      "note": "名称変更と kata-models への移行、削除した役割 (interrogate reviewers) の除去。",
+      "callers": [
+        "user (/setup-kata)"
+      ],
+      "callees": [
+        "arena"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "model-invoked by description",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/setup-kata",
+        "claude": "dist/claude/skills/setup-kata",
+        "codex": "dist/codex/plugins/kata/skills/setup-kata"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "sharpen",
+      "upstreamPath": "skills/sharpen",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/sharpen",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/sharpen",
+        "claude": "dist/claude/skills/sharpen",
+        "codex": "dist/codex/plugins/kata/skills/sharpen"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "show-me-your-work",
+      "upstreamPath": "skills/show-me-your-work",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/show-me-your-work",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "poteto-mode",
+        "unslop"
+      ],
+      "dependencies": [
+        "bundled scripts under skills/show-me-your-work/scripts"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/show-me-your-work",
+        "claude": "dist/claude/skills/show-me-your-work",
+        "codex": "dist/codex/plugins/kata/skills/show-me-your-work"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "statechart",
+      "upstreamPath": "skills/statechart",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/statechart",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "bundled scripts under skills/statechart/scripts",
+        "Lean/TLA toolchains (statechart)"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/statechart",
+        "claude": "dist/claude/skills/statechart",
+        "codex": "dist/codex/plugins/kata/skills/statechart"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check; bundled upstream corpus tests are not executed by kata tests (*.out fixtures excluded, see README constraints)"
+    },
+    {
+      "id": "swarm",
+      "upstreamPath": "skills/swarm",
+      "kind": "skill",
+      "strategy": "adapt",
+      "kataPath": "skills/swarm",
+      "note": "独立作業の並列化を維持し、同一実装の競争実行を設計比較 (Arena) と実測実験に限定する。",
+      "callers": [
+        "user",
+        "kata-mode trigger"
+      ],
+      "callees": [
+        "poteto-mode"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/swarm",
+        "claude": "dist/claude/skills/swarm",
+        "codex": "dist/codex/plugins/kata/skills/swarm"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "tdd",
+      "upstreamPath": "skills/tdd",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/tdd",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/tdd",
+        "claude": "dist/claude/skills/tdd",
+        "codex": "dist/codex/plugins/kata/skills/tdd"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "teach",
+      "upstreamPath": "skills/teach",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/teach",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "unslop"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/teach",
+        "claude": "dist/claude/skills/teach",
+        "codex": "dist/codex/plugins/kata/skills/teach"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "technical-writing",
+      "upstreamPath": "skills/technical-writing",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/technical-writing",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [
+        "unslop"
+      ],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/technical-writing",
+        "claude": "dist/claude/skills/technical-writing",
+        "codex": "dist/codex/plugins/kata/skills/technical-writing"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "typescript-best-practices",
+      "upstreamPath": "skills/typescript-best-practices",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/typescript-best-practices",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/typescript-best-practices",
+        "claude": "dist/claude/skills/typescript-best-practices",
+        "codex": "dist/codex/plugins/kata/skills/typescript-best-practices"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "unslop",
+      "upstreamPath": "skills/unslop",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/unslop",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/unslop",
+        "claude": "dist/claude/skills/unslop",
+        "codex": "dist/codex/plugins/kata/skills/unslop"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "why",
+      "upstreamPath": "skills/why",
+      "kind": "skill",
+      "strategy": "inherit",
+      "kataPath": "skills/why",
+      "note": "公式の本文と起動条件を維持する。",
+      "callers": [
+        "user (manual invocation)",
+        "kata-mode routing when a playbook names it"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none beyond the kata harness adapters"
+      ],
+      "autoTrigger": "manual only (disable-model-invocation)",
+      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> skills/why",
+        "claude": "dist/claude/skills/why",
+        "codex": "dist/codex/plugins/kata/skills/why"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "bugbot-triage",
+      "upstreamPath": "skills/poteto-mode/references/bugbot-triage.md",
+      "kind": "reference",
+      "strategy": "exclude",
+      "kataPath": null,
+      "note": "Cursor Bugbot 専用の参照。bot コメントは通常の PR スレッドとして扱い、互換実装は作らない。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "excluded from generated plugins",
+        "claude": "not generated",
+        "codex": "not generated"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "comment-sicko",
+      "upstreamPath": "agents/comment-sicko.md",
+      "kind": "agent",
+      "strategy": "inherit",
+      "kataPath": "agents/comment-sicko.md",
+      "note": "公式の本文を維持する。",
+      "callers": [
+        "parent agent spawn (no-comments review step)"
+      ],
+      "callees": [
+        "why skill (comment-sicko body)"
+      ],
+      "dependencies": [
+        "harness subagent mechanism (Claude Agent / Codex spawn_agent)"
+      ],
+      "autoTrigger": "spawned by parent only",
+      "model": "spawn-time profile resolution; the definition carries no model (kata)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> agents/comment-sicko.md",
+        "claude": "dist/claude/agents/comment-sicko.md",
+        "codex": "dist/codex/plugins/kata/agents/comment-sicko.md; agent TOML in dist/codex/agents/"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "poteto-agent",
+      "upstreamPath": "agents/poteto-agent.md",
+      "kind": "agent",
+      "strategy": "adapt",
+      "kataPath": "agents/kata-agent.md",
+      "note": "名称変更、モデルは継承、scoped/full のコンテキストモードを定義する。",
+      "callers": [
+        "parent agent spawn (kata-mode playbook steps)"
+      ],
+      "callees": [
+        "kata-mode SKILL.md (full mode)",
+        "linked principle leaves (scoped mode)"
+      ],
+      "dependencies": [
+        "harness subagent mechanism (Claude Agent / Codex spawn_agent)"
+      ],
+      "autoTrigger": "spawned by parent only",
+      "model": "spawn-time profile resolution; the definition carries no model (kata)",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> agents/kata-agent.md",
+        "claude": "dist/claude/agents/kata-agent.md",
+        "codex": "dist/codex/plugins/kata/agents/kata-agent.md; agent TOML in dist/codex/agents/"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-01-setup.md",
+      "upstreamPath": "docs/guide/01-setup.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/01-setup.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/01-setup.md",
+        "claude": "dist/claude/docs/guide/01-setup.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/01-setup.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-02-poteto-mode.md",
+      "upstreamPath": "docs/guide/02-poteto-mode.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/02-kata-mode.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/02-kata-mode.md",
+        "claude": "dist/claude/docs/guide/02-kata-mode.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/02-kata-mode.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-03-understand.md",
+      "upstreamPath": "docs/guide/03-understand.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/03-understand.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/03-understand.md",
+        "claude": "dist/claude/docs/guide/03-understand.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/03-understand.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-04-design.md",
+      "upstreamPath": "docs/guide/04-design.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/04-design.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/04-design.md",
+        "claude": "dist/claude/docs/guide/04-design.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/04-design.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-05-build-and-clean.md",
+      "upstreamPath": "docs/guide/05-build-and-clean.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/05-build-and-clean.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/05-build-and-clean.md",
+        "claude": "dist/claude/docs/guide/05-build-and-clean.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/05-build-and-clean.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-06-verify-and-ship.md",
+      "upstreamPath": "docs/guide/06-verify-and-ship.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/06-verify-and-ship.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/06-verify-and-ship.md",
+        "claude": "dist/claude/docs/guide/06-verify-and-ship.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/06-verify-and-ship.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-07-overnight.md",
+      "upstreamPath": "docs/guide/07-overnight.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/07-overnight.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/07-overnight.md",
+        "claude": "dist/claude/docs/guide/07-overnight.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/07-overnight.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-08-principles.md",
+      "upstreamPath": "docs/guide/08-principles.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/08-principles.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/08-principles.md",
+        "claude": "dist/claude/docs/guide/08-principles.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/08-principles.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-09-make-it-yours.md",
+      "upstreamPath": "docs/guide/09-make-it-yours.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/09-make-it-yours.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/09-make-it-yours.md",
+        "claude": "dist/claude/docs/guide/09-make-it-yours.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/09-make-it-yours.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-10-recipes-and-pitfalls.md",
+      "upstreamPath": "docs/guide/10-recipes-and-pitfalls.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/10-recipes-and-pitfalls.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/10-recipes-and-pitfalls.md",
+        "claude": "dist/claude/docs/guide/10-recipes-and-pitfalls.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/10-recipes-and-pitfalls.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "guide-README.md",
+      "upstreamPath": "docs/guide/README.md",
+      "kind": "guide",
+      "strategy": "adapt",
+      "kataPath": "docs/guide/README.md",
+      "note": "Interrogate の案内を review-gate へ、Arena の案内を設計用途へ書き換える。",
+      "callers": [
+        "reader (docs)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none (documentation)",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/README.md",
+        "claude": "dist/claude/docs/guide/README.md",
+        "codex": "dist/codex/plugins/kata/docs/guide/README.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "claude-code-adapter",
+      "upstreamPath": "docs/harness/claude-code.md",
+      "kind": "harness-adapter",
+      "strategy": "adapt",
+      "kataPath": "docs/harness/claude-code.md",
+      "note": "公式の Claude Code 読み替え表を基に kata の読み替え表を書く。",
+      "callers": [
+        "every wrapped SKILL.md (adapter line inserted at build)",
+        "agent session start"
+      ],
+      "callees": [],
+      "dependencies": [
+        "upstream docs/harness/claude-code.md"
+      ],
+      "autoTrigger": "read once per session (adapter line)",
+      "model": "maps Cursor slugs to harness model/effort forms; chooses no model itself",
+      "harness": "claude",
+      "realization": {
+        "common": "kata adapters/claude.md -> docs/harness/claude-code.md",
+        "claude": "docs/harness/claude-code.md (kata adapters/claude.md)",
+        "codex": "n/a (Codex uses adapters/codex.md, written for kata)"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "readme",
+      "upstreamPath": "README.md",
+      "kind": "doc",
+      "strategy": "adapt",
+      "kataPath": "README.md",
+      "note": "dist の README は kata の README で置き換える。上流 README は原典として保持する。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> README.md",
+        "claude": "dist/claude/README.md",
+        "codex": "dist/codex/plugins/kata/README.md"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "license",
+      "upstreamPath": "LICENSE",
+      "kind": "license",
+      "strategy": "inherit",
+      "kataPath": "LICENSE",
+      "note": "著作権表示とライセンス文は書き換えない。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> LICENSE",
+        "claude": "dist/claude/LICENSE",
+        "codex": "dist/codex/plugins/kata/LICENSE"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "plugin-manifest",
+      "upstreamPath": "plugin.json",
+      "kind": "manifest",
+      "strategy": "adapt",
+      "kataPath": null,
+      "note": "kata の manifest はハーネス別に生成する (name: kata)。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "kata の manifest はハーネス別に生成する (name: kata)。",
+        "claude": "not generated",
+        "codex": "not generated"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "cursor-plugin-manifest",
+      "upstreamPath": ".cursor-plugin/plugin.json",
+      "kind": "manifest",
+      "strategy": "exclude",
+      "kataPath": null,
+      "note": "Cursor 専用 manifest は生成しない。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "excluded from generated plugins",
+        "claude": "not generated",
+        "codex": "not generated"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "automations-benny",
+      "upstreamPath": "automations",
+      "kind": "cursor-only",
+      "strategy": "exclude",
+      "kataPath": null,
+      "note": "Cursor Automations (benny) は対応外。生成物に含めない。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "excluded from generated plugins",
+        "claude": "not generated",
+        "codex": "not generated"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "assets",
+      "upstreamPath": "assets",
+      "kind": "asset",
+      "strategy": "exclude",
+      "kataPath": null,
+      "note": "Cursor プラグイン用アセットは生成しない。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "excluded from generated plugins",
+        "claude": "not generated",
+        "codex": "not generated"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "vendored-gitignore",
+      "upstreamPath": ".gitignore",
+      "kind": "vendored",
+      "strategy": "exclude",
+      "kataPath": null,
+      "note": "取り込み時の作業ファイルであり、生成物には含めない。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "excluded from generated plugins",
+        "claude": "not generated",
+        "codex": "not generated"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "upstream-pin",
+      "upstreamPath": "UPSTREAM",
+      "kind": "vendored",
+      "strategy": "adapt",
+      "kataPath": null,
+      "note": "dotfiles が追加した採用コミット記録。kata の upstream.json と同一のコミットを指す。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "dotfiles が追加した採用コミット記録。kata の upstream.json と同一のコミットを指す。",
+        "claude": "not generated",
+        "codex": "not generated"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "images",
+      "upstreamPath": "docs/guide/images",
+      "kind": "asset",
+      "strategy": "inherit",
+      "kataPath": "docs/guide/images",
+      "note": "ガイドの画像を維持する。",
+      "callers": [
+        "reader / plugin loader"
+      ],
+      "callees": [],
+      "dependencies": [
+        "none"
+      ],
+      "autoTrigger": "none",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "common transform -> docs/guide/images",
+        "claude": "dist/claude/docs/guide/images",
+        "codex": "dist/codex/plugins/kata/docs/guide/images"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "review-gate-external",
+      "upstreamPath": null,
+      "kind": "external-skill",
+      "strategy": "replace",
+      "kataPath": "review-gate",
+      "note": "置換先。dotfiles の codex/skills と claude/skills の review-gate を使い、kata 内へコピーしない。",
+      "callers": [
+        "kata-mode (review delegation)"
+      ],
+      "callees": [],
+      "dependencies": [
+        "dotfiles deployment of the skill"
+      ],
+      "autoTrigger": "kata workflow step",
+      "model": "the external skill's own profile (review-gate lanes)",
+      "harness": "claude+codex (separate deployments)",
+      "realization": {
+        "common": "not bundled in kata dist",
+        "claude": "not bundled (dotfiles review-gate skill, claude deployment)",
+        "codex": "not bundled (dotfiles review-gate skill, codex deployment)"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "deslop-external",
+      "upstreamPath": null,
+      "kind": "external-skill",
+      "strategy": "inherit",
+      "kataPath": "deslop",
+      "note": "上流 pstack には無く、cursor-team-kit 由来の managed skill。dotfiles の配備先にあるときだけ使い、無ければその旨を伝えて進む。",
+      "callers": [
+        "kata-mode before-commit trigger"
+      ],
+      "callees": [],
+      "dependencies": [
+        "dotfiles deployment of the skill"
+      ],
+      "autoTrigger": "kata workflow step",
+      "model": "parent session model via spawn; the managed skill itself declares no model",
+      "harness": "claude+codex (separate deployments)",
+      "realization": {
+        "common": "not bundled in kata dist",
+        "claude": "not bundled (dotfiles managed skill deployment when installed)",
+        "codex": "not bundled (dotfiles managed skill deployment when installed)"
+      },
+      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    }
+  ]
+}

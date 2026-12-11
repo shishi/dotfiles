@@ -1,0 +1,15 @@
+{
+  "default": "enabled",
+  "overrides": {
+    "principle-type-system-discipline": "inherit",
+    "principle-redesign-from-first-principles": "inherit",
+    "principle-migrate-callers-then-delete-legacy-apis": "inherit",
+    "principle-build-the-lever": "inherit",
+    "principle-exhaust-the-design-space": "inherit"
+  },
+  "stacks": {
+    "ruby": {},
+    "typescript": {},
+    "rust": {}
+  }
+}
