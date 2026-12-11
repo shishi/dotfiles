@@ -94,3 +94,15 @@ assert d.get("model") == "sonnet", d
 PY
 [ "$(grep -c '"model":' "$TMP/repo/claude/settings.json")" = 1 ]
 echo "ok: checkout of a version that still tracks model does not duplicate it"
+
+# ~/.claude の個別リンク経由でも控えを取る (CLAUDE_CONFIG_DIR 未設定時)。
+mkdir -p "$TMP/linkhome/.claude"
+ln -s "$TMP/repo/claude/settings.json" "$TMP/linkhome/.claude/settings.json"
+rm -rf "$XDG_STATE_HOME/claude-settings"
+(cd "$TMP/repo" && env -u CLAUDE_CONFIG_DIR HOME="$TMP/linkhome" git add claude/settings.json)
+python3 - "$XDG_STATE_HOME/claude-settings/model.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("model") == "sonnet", d
+PY
+echo "ok: per-entry link home snapshots the model without CLAUDE_CONFIG_DIR"

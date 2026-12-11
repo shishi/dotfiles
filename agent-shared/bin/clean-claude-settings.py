@@ -24,7 +24,7 @@ def is_absolute(path):
 def main():
     data = json.loads(sys.stdin.read())
     config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    live = config_dir.resolve() == (REPO_ROOT / "claude").resolve()
+    live = (config_dir / "settings.json").resolve() == (REPO_ROOT / "claude" / "settings.json").resolve()
     if live:
         if "model" in data:
             STORE.parent.mkdir(parents=True, exist_ok=True)

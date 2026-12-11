@@ -13,8 +13,6 @@ if not set -q __dotfiles_fish_initialized
     # nh(nix-config)の対象 flake。引数なし `nh os switch` など用。非 nix マシンでは無害
     set -x NH_FLAKE ~/dev/src/github.com/shishi/nix-config
 
-    # CODEX_HOME は設定しない。~/.codex への個別リンク (setup.sh) で管理する。
-
     set -x GO111MODULE on
     set -x GOBIN ~/.local/bin
     set -x GOPATH ~/dev/
