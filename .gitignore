@@ -17,6 +17,9 @@
 /codex/logs_2.sqlite*
 /codex/models_cache.json
 /codex/.sqlite-maintenance.lock
+/codex/state_5.sqlite*
+/codex/goals_1.sqlite*
+/codex/memories_1.sqlite*
 /codex/skills/.system/
 
 # ツール自身が生成する skill の link
