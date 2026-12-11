@@ -45,10 +45,6 @@
 /claude/skills/terminal-browser
 /codex/skills/terminal-browser
 
-# OpenCode の端末ローカルな状態 (opencode/ 本体は setup.sh がリンクで配備する)
-/opencode/cli.json
-/opencode/service.json
-/opencode/node_modules/
 
 # herdr-skills.sh が端末の Herdr の CLI から生成する skill
 /claude/skills/herdr-core/

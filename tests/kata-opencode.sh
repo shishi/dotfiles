@@ -21,14 +21,17 @@ test -L "$config/kata"
 case "$(readlink "$config/skills/kata-mode")" in
   /*) echo "FAIL: opencode skill links must be relative" >&2; exit 1 ;;
 esac
-git -C "$repo" check-ignore -q opencode/cli.json
-git -C "$repo" check-ignore -q opencode/service.json
-echo "PASS: managed opencode tree links into the generated dist and runtime files stay ignored"
+test ! -e "$config/cli.json"
+test ! -e "$config/service.json"
+echo "PASS: managed opencode tree links into the generated dist and runtime files stay outside the repo"
 
 test_home="$(mktemp -d)"
 trap 'rm -rf "$test_home"' EXIT
-mkdir -p "$test_home/.config"
-ln -s "$config" "$test_home/.config/opencode"
+mkdir -p "$test_home/.config/opencode"
+ln -s "$config/opencode.json" "$test_home/.config/opencode/opencode.json"
+ln -s "$config/skills" "$test_home/.config/opencode/skills"
+ln -s "$config/agent" "$test_home/.config/opencode/agent"
+ln -s "$config/kata" "$test_home/.config/opencode/kata"
 if command -v opencode >/dev/null; then
   HOME="$test_home" timeout 120 opencode --standalone debug agents 2>/dev/null \
     | grep -q '"id": "kata-agent"'

@@ -110,8 +110,12 @@ export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-n
 # Shells
 link_config_dir "$DOTDIR/fish" "$XDG_CONFIG_HOME/fish"
 
-# OpenCode (設定ファイルと kata の入口を配備する)
-link_config_dir "$DOTDIR/opencode" "$XDG_CONFIG_HOME/opencode"
+# OpenCode (設定ファイルと kata の入口だけをリンクし、端末ローカルな状態は実ディレクトリに残す)
+mkdir -p "$XDG_CONFIG_HOME/opencode"
+link_agent_path "$DOTDIR/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json" -f || exit 1
+link_agent_path "$DOTDIR/opencode/skills" "$XDG_CONFIG_HOME/opencode/skills" -d || exit 1
+link_agent_path "$DOTDIR/opencode/agent" "$XDG_CONFIG_HOME/opencode/agent" -d || exit 1
+link_agent_path "$DOTDIR/opencode/kata" "$XDG_CONFIG_HOME/opencode/kata" -d || exit 1
 
 if [ -L "$XDG_CONFIG_HOME/nushell" ]; then
   rm "$XDG_CONFIG_HOME/nushell"
