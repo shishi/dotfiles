@@ -5,45 +5,18 @@
 # マシンローカルの Claude Code 設定。追跡すると片方のマシンの許可が全マシンへ配られる。
 /.claude/worktrees
 /.claude/settings.local.json
-/claude/*
-!/claude/CLAUDE.md
-!/claude/settings.json
-!/claude/statusline.sh
-!/claude/agents/
-!/claude/agents/**
-!/claude/hooks/
-!/claude/hooks/**
-!/claude/rules/
-!/claude/rules/**
-!/claude/skills/
-!/claude/skills/**
-!/claude/commands/
-!/claude/commands/**
-!/claude/output-styles/
-!/claude/output-styles/**
-!/claude/keybindings.json
 
 # Antigravity の設定を書き換える間の端末ローカルな一時ファイル
 /antigravity/.settings-*.tmp
 
 # Codex
 /.codex/worktrees
-/codex/*
-!/codex/AGENTS.md
-!/codex/config.toml
-!/codex/teachme-biz.config.toml
-!/codex/g-dev.config.toml
-!/codex/g-dev-design.config.toml
-!/codex/g-dev-gokigen-super-express.config.toml
-!/codex/g-dev-qa.config.toml
-!/codex/auto-review-template.LICENSE
-!/codex/hooks.json
-!/codex/agents/
-!/codex/agents/**
-!/codex/hooks/
-!/codex/hooks/**
-!/codex/skills/
-!/codex/skills/**
+/codex/.tmp/
+/codex/plugins/
+/codex/hooks/
+/codex/logs_2.sqlite*
+/codex/models_cache.json
+/codex/.sqlite-maintenance.lock
 /codex/skills/.system/
 
 # ツール自身が生成する skill の link
