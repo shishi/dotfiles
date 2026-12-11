@@ -42,13 +42,13 @@ Git 外の対象は全観点で投稿・更新予定の全文を含め、更新�
 
 3. 単独指定時も [review-gate の実行と通過判定](../review-gate/SKILL.md#実行と通過判定)の手順 3 に従い、全対象を secrets-scan で検査してから送信します。最終入力ファイルは下のコードが secrets-scan の検査スクリプトで検査し、検出か検査不能なら送らずに終了コード 98 で止まります。その場合は利用者に報告します。
 
-   `REVIEW_INPUT` に入力ファイル、`REVIEW_OUTPUT`・`REVIEW_EVENTS`・`REVIEW_LOG` に実行ごとの一時ファイルの実パスを設定します。`PERSPECTIVE` は選んだ観点です。モデルは agent-delegation と review-gate の候補から選びます。既定は最新の Astra / xhigh で、Astra 系統だけが利用不能ならモデル系統を `sol`、推論量を `high` にします。Git repo 外では `--skip-git-repo-check` を加えます。
+   `REVIEW_INPUT` に入力ファイル、`REVIEW_OUTPUT`・`REVIEW_EVENTS`・`REVIEW_LOG` に実行ごとの一時ファイルの実パスを設定します。`PERSPECTIVE` は選んだ観点です。モデルは agent-delegation と review-gate の候補から選びます。既定は最新の Sol / high で、Sol 系統だけが利用不能ならモデル系統を `astra`、推論量を `xhigh` にします。Git repo 外では `--skip-git-repo-check` を加えます。
 
    Herdr Core では herdr-core の「非対話の委譲・レビューを子端末で実行する」に従い、起動と入出力処理を子端末で実行します。Core 外で Claude Code が司令塔の場合は、前景実行の時間制限を避けるため `run_in_background` を使います。起動から終了コードの記録までを同じ Bash 呼出しで行います。既定はこの形です。
 
    ```bash
-   REVIEW_MODEL=$("$HOME/.agent-shared/bin/codex-model" astra) || exit 1  # 系統の最新を解決する
-   REVIEW_EFFORT=xhigh
+   REVIEW_MODEL=$("$HOME/.agent-shared/bin/codex-model" sol) || exit 1  # 系統の最新を解決する
+   REVIEW_EFFORT=high
    PERSPECTIVE=correctness
    # 送る入力に秘密情報があるか検査できなければ、送らずに止める
    bash "$HOME/.agent-shared/bin/scan-agent-secrets.sh" --files-only "$REVIEW_INPUT" || exit 98

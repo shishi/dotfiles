@@ -32,7 +32,7 @@
       ],
       "paragraphs": [
         "最上位の Antigravity は `agent-delegation` に従い、各 `Task` を Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。作成・編集・読み取り調査・確認・受入・検証が対象です。`arena` の cross-judge と `interrogate` のレビュー役にもこのいずれかを割り当てます。担当者は依頼された判定を自分で行い、別 CLI が必要な作業は司令塔に返します。",
-        "初回から両系統に独立レビューを依頼するのは `review-gate` だけです。Claude CLI (Opus / high) と Codex CLI (Astra / xhigh) にそれぞれ spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、`review-gate/references/recovery.md` に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は未通過です。Antigravity はレビュー担当とその代替先から除外します。",
+        "初回から両系統に独立レビューを依頼するのは `review-gate` だけです。Claude CLI (Opus / high) と Codex CLI (Sol / high) にそれぞれ spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、`review-gate/references/recovery.md` に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は未通過です。Antigravity はレビュー担当とその代替先から除外します。",
         "`poteto-agent` と `comment-sicko` には、該当する役割定義 `<pstack>/agents/<役割名>.md` と `<pstack>/skills/poteto-mode/SKILL.md` の実パスを渡します。",
         "`setup-pstack` は役割別の設定を `~/.gemini/config/pstack-models.md` に保存します。担当を選ぶときにこのファイルを読みます。上流のモデル名 (`claude-*`・`gpt-*`・`gemini-*`・`grok-*`) や `auto`・`inherit-parent` を含め、モデル指定にはこの表の委譲先と推論量を優先します。"
       ]

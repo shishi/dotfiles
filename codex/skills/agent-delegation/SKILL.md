@@ -27,7 +27,7 @@ Antigravity は両 CLI が使えない場合に委譲対象の作業を保留し
 | Claude Code 内の子 | [Claude Code の役割・モデル選択](references/claude-children.md) |
 | 別 CLI の起動（一般作業・レビュー・対話） | [認証・送信先の確認と実行記録](references/execution.md) |
 | 最上位の司令塔から別 CLI へ一般作業を委譲 | [依頼文の準備・成果の照合](references/cli-task.md)と、委譲先の権限・モデル・実行コマンド（[Codex](references/to-codex.md) または [Claude Code](references/to-claude.md)）。利用者が一般作業の委譲先に明示した場合だけ [Antigravity](references/to-agy.md) を使う |
-| 独立レビュー | `review-gate` で編成・順序・採否を決め、agy は利用枠のため除外し、Claude (Opus / high) と Codex (Astra / xhigh) から始める。司令塔別の代替と起動手順は `review-gate` に従う |
+| 独立レビュー | `review-gate` で編成・順序・採否を決め、agy は利用枠のため除外し、Claude (Opus / high) と Codex (Sol / high) から始める。司令塔別の代替と起動手順は `review-gate` に従う |
 | Herdr Core の子端末 | `herdr-core` の「このリポジトリでの補足」。非対話の委譲・レビューでは子端末での起動・観測・回収手順も読む |
 | モデルが利用不能、または代替を選ぶ | [候補・引取条件](references/model-fallback.md) |
 

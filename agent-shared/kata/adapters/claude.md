@@ -115,7 +115,7 @@ Scale the written spec to the task: a small change needs the request and accepta
 
 Use the other harness only when it helps: an independent Arena design candidate, a `review-gate` lane, a bounded investigation, or a slice of parallel work. The dotfiles skills `codex-review` (review lanes) and `agent-delegation` (delegated work) define the exact forms; the shapes are:
 
-- Review lane: one `codex exec -s read-only --model <resolved> --config "model_reasoning_effort=<effort>" --json` run over a prepared input file, model resolved by `~/.agent-shared/bin/codex-model astra` (fall back to the profile's model name when the script is absent). Record the run with `~/.agent-shared/bin/agent-run-record.sh` when present.
+- Review lane: one `codex exec -s read-only --model <resolved> --config "model_reasoning_effort=<effort>" --json` run over a prepared input file, model resolved by `~/.agent-shared/bin/codex-model sol` (fall back to the profile's model name when the script is absent). Record the run with `~/.agent-shared/bin/agent-run-record.sh` when present.
 - Delegated work: one non-interactive Codex run over a prompt file in its own work directory, returning the structured result the brief asks for. The coordinator checks the returned files and diff itself.
 - Every cross-harness brief names the task, the run's parent id, and the allowed depth. The delegatee does not start a kata run, does not run `review-gate` again, and does not delegate onward. That is the recursion guard, in both directions.
 

@@ -15,4 +15,4 @@
 - モデルの優先順位は Claude Code 2.1.251 以降、起動ごとの `effort` は 2.1.292 以降を前提とします。実行版とモデルが対応する値を使います。一律上書きの `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` と `CLAUDE_CODE_EFFORT_LEVEL` はこの使い分けには設定しません。
 - レビュー担当 (spec-scope-reviewer・correctness-reviewer) は `model: opus` / `effort: high` を既定にします。Opus がモデル単位で利用不能なら起動時に `fable` へ上書きします(狭い機械的照合は上表の `sonnet` も可)。既存専門役の `model: opus` も起動時に上書きできます。モデル別に同じ役割を複製しません。
 - gitleaks 実行やハッシュ集計だけを高性能レビュー役へ渡しません。
-- 独立レビューの観点・起動条件・エンジン選択は `review-gate` を維持します。Codex へ送るレビューは Astra / xhigh、Claude 側は上表に従います。モデル選択を理由にレビューを省略しません。
+- 独立レビューの観点・起動条件・エンジン選択は `review-gate` を維持します。Codex へ送るレビューは Sol / high、Claude 側は上表に従います。モデル選択を理由にレビューを省略しません。

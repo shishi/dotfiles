@@ -46,13 +46,13 @@ repo 内の設計・移行手順・計測・関連記憶、global・project の 
 
 ## エンジンを選ぶ
 
-どの司令塔でも、利用枠の少ない Antigravity (`agy`) はレビューエンジンから除外します。Claude Code (Opus / high) と Codex (Astra / xhigh) の両系統に同じ実装・前提の検証を依頼します。事前に他レーンの結論や自己評価を渡しません。
+どの司令塔でも、利用枠の少ない Antigravity (`agy`) はレビューエンジンから除外します。Claude Code (Opus / high) と Codex (Sol / high) の両系統に同じ実装・前提の検証を依頼します。事前に他レーンの結論や自己評価を渡しません。
 
 | 司令塔 | spec-scope | correctness の担当 | 同じ対象を確認するもう一方の担当 |
 |---|---|---|---|
-| Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`codex-review`、Astra / xhigh) |
-| Codex | Codex の新規観点 agent | Astra の新規観点 agent / xhigh(司令塔が Sol でも同じ) | Claude CLI(`cross-cli-review`、Opus / high) |
-| Antigravity (agy) | Claude CLI と Codex CLI の両方 | Claude CLI (Opus / high) | Codex CLI (Astra / xhigh) |
+| Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`codex-review`、Sol / high) |
+| Codex | Codex の新規観点 agent | Sol の新規観点 agent / high | Claude CLI(`cross-cli-review`、Opus / high) |
+| Antigravity (agy) | Claude CLI と Codex CLI の両方 | Claude CLI (Opus / high) | Codex CLI (Sol / high) |
 
 Antigravity が司令塔なら、初回は spec-scope・correctness の両観点を両 CLI に依頼します。各依頼には、配備済みの `~/.claude/agents/<観点>-reviewer.md` の frontmatter を除いた本文と、固定した入力を渡します。起動には `~/.codex/skills/cross-cli-review/SKILL.md` の Claude 用と `~/.claude/skills/codex-review/SKILL.md` の Codex 用の読み取り専用コマンドを使い、依頼文の委譲元に Antigravity、`PERSPECTIVE` に実際の観点を指定します。
 
@@ -60,7 +60,7 @@ Antigravity が司令塔なら、初回は spec-scope・correctness の両観点
 
 - Claude Code または Codex が司令塔なら、新規 agent は Claude Code の Agent tool または Codex の spawn agent で対応する spec-scope-reviewer / correctness-reviewer を起動し、組成済み入力と focus を渡して 1 パス実行します。
 - 外部 CLI は最上位の司令塔が上表の手順で観点・入力・focus を渡して 1 パス実行します。Herdr Core では別々の子端末から回収します。受託者は再委譲・ゲートの再起動をしません。
-- 実行可否は認証・モデル・権限と結果の受領で確かめます。モデルだけが使えない場合は Codex は Astra / xhigh → Sol / high、Claude は Opus / high → Fable / high の順で試します。復旧の順序は「観点レーンの障害から復旧する」に従います。エンジンを替えても観点と逐語入力の要件を保ちます。
+- 実行可否は認証・モデル・権限と結果の受領で確かめます。モデルだけが使えない場合は Codex は Sol / high → Astra / xhigh、Claude は Opus / high → Fable / high の順で試します。復旧の順序は「観点レーンの障害から復旧する」に従います。エンジンを替えても観点と逐語入力の要件を保ちます。
 - Antigravity が司令塔で片系統の許容候補が尽きた場合は、[復旧手順](references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。
 - Claude Code・Codex が司令塔なら復旧手順に従い、許容する独立担当を尽くした場合に限り自己代替できます。依頼でモデル・系統・独立性が必須ならその条件を維持します。
 
