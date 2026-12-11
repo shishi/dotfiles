@@ -1,0 +1,5 @@
+{
+  "name": "kata",
+  "version": "0.1.0",
+  "description": "kata: if you want to go fast, go deep first. kata helps you write less, but higher quality code. rigorous agent workflows you can parallelize with confidence. Derived from the upstream plugin at commit ee0b0d82edfc0b352f78943a4703b7866d0f98e6 (version 0.15.50; see policies/upstream.json)."
+}

@@ -164,18 +164,18 @@ bash ~/.agent-shared/hooks/inject-memory.sh ~/.agent-shared/memory lookup '検�
 
 ## 作業ワークフロー
 
-Claude Code は kata の `kata-mode`、Codex は kata の `kata-mode`、Antigravity は pstack の `poteto-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/kata:kata-mode` と Codex の `$kata:kata-mode` が入口です。
+Claude Code・Codex・Antigravity は kata の `kata-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/kata:kata-mode` と Codex の `$kata:kata-mode` が入口です。
 
 - Claude Code は `kata@kata-local` を使います。[kata の Claude Code 用生成物](../agent-shared/kata/dist/claude)（共通変換を適用したツリー、その中の `docs/harness/claude-code.md` が読み替え表）をローカル marketplace として登録します。`setup.sh` の `kata-claude-install.sh` が登録と導入を行います。
 - Codex は `kata@kata-codex` を使います。[kata の Codex 用生成物](../agent-shared/kata/dist/codex) をローカル marketplace として登録します。`setup.sh` の `kata-codex-install.sh` が登録と導入を行います。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`kata-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
-- Antigravity は `~/.gemini/config/plugins/pstack/skills/poteto-mode/SKILL.md` を開きます。Codex と同じ上流コミットからネイティブプラグインを生成し、[Antigravity 用の読み替え表](../agent-shared/pstack-antigravity/antigravity.md) でツール・担当・パスを対応づけます。
+- Antigravity は `~/.gemini/config/plugins/kata/skills/kata-mode/SKILL.md` を開きます。同じ上流コミットから kata 共通変換を適用してネイティブプラグインを生成し（`agent-shared/kata-antigravity/plugin`）、[Antigravity 用の読み替え表](../agent-shared/kata-antigravity/antigravity.md) でツール・担当・パスを対応づけます。`setup.sh` がリンクを切り替えます。
 - `deslop` は上流の `cursor-team-kit` にあり、Claude Code と Codex に managed skill として入れ、Antigravity も共有 skill として読み込みます。
 
-上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換えます。kata は `node agent-shared/kata/scripts/sync.mjs --update-pin`（分類を通った変更だけ）で取り込み、`node agent-shared/kata/scripts/build.mjs` で両版を生成し直します。Antigravity 用は `node agent-shared/bin/pstack-antigravity.mjs` で生成し直します。生成で読み替え表に無い名前が見つかったら、kata は読み替え表、Antigravity は[対応行の定義](../agent-shared/pstack-antigravity/adapter.json)に追記して再生成します。`bash tests/kata.sh` と `bash tests/pstack-antigravity.sh` で生成物が上流と表に一致することを確かめます。Codex は `bash agent-shared/bin/kata-codex-install.sh` で、Claude Code は `bash agent-shared/bin/kata-claude-install.sh` で入れ直し、Antigravity はリンク先の生成物を読みます。
+上流を更新するときは、`agent-shared/pstack` を新しいコミットで置き換えて `UPSTREAM` を書き換えます。kata は `node agent-shared/kata/scripts/sync.mjs --update-pin`（分類を通った変更だけ）で取り込み、`node agent-shared/kata/scripts/build.mjs` で両版を生成し直します。Antigravity 用は `node agent-shared/bin/kata-antigravity.mjs` で生成し直します。生成で読み替え表に無い名前が見つかったら、kata は読み替え表、Antigravity は[対応行の定義](../agent-shared/kata-antigravity/adapter.json)に追記して再生成します。`bash tests/kata.sh` と `bash tests/kata-antigravity.sh` で生成物が上流と表に一致することを確かめます。Codex は `bash agent-shared/bin/kata-codex-install.sh` で、Claude Code は `bash agent-shared/bin/kata-claude-install.sh` で入れ直し、Antigravity はリンク先の生成物を読みます。
 
 pstack の手順には上流の本文を使います。「レビューして」と頼むと、どちらの CLI も `review-gate` を使います。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
-派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。上流の写しから共通変換 (名前空間、敵対的レビューの廃止と `review-gate` への委譲、Arena の設計限定、子の scoped/full) を決定的に適用し、`dist/claude` と `dist/codex` を生成します。生成は `node agent-shared/kata/scripts/build.mjs`、検証は同 `validate.mjs`、上流の変更検出は同 `sync.mjs` です。`bash tests/kata.sh` で生成の決定性・計測・実 CLI の導入まで確かめます。Claude Code と Codex の配置は kata へ切り替え済みで、Antigravity は上流 pstack のままです。共有資産の向きは統一し、Claude 側の実体（生成物は kata の `dist`）を源として、Codex 側はリンクにします（形式変換が要る agent 定義だけは生成コピーのままです）。
+派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。上流の写しから共通変換 (名前空間、敵対的レビューの廃止と `review-gate` への委譲、Arena の設計限定、子の scoped/full) を決定的に適用し、`dist/claude` と `dist/codex`、Antigravity 向けの `agent-shared/kata-antigravity/plugin` を生成します。生成は `node agent-shared/kata/scripts/build.mjs`、検証は同 `validate.mjs`、上流の変更検出は同 `sync.mjs` です。`bash tests/kata.sh` で生成の決定性・計測・実 CLI の導入まで確かめます。Claude Code と Codex と Antigravity の配置は kata へ切り替え済みです。共有資産の向きは統一し、Claude 側の実体（生成物は kata の `dist`）を源として、Codex 側はリンクにします（形式変換が要る agent 定義だけは生成コピーのままです）。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 

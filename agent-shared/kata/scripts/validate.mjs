@@ -374,6 +374,22 @@ try {
   fail(`codex agent TOML does not parse: ${String(e.stderr ?? e.message).slice(0, 400)}`);
 }
 
+// Antigravity 版 (存在するとき)。
+{
+  const agyPlugin = join(KATA, "..", "kata-antigravity", "plugin");
+  if (existsSync(agyPlugin)) {
+    try {
+      const m = JSON.parse(readFileSync(join(agyPlugin, "plugin.json"), "utf8"));
+      if (m.name !== "kata") fail(`antigravity manifest name is ${JSON.stringify(m.name)}, not kata`);
+    } catch { fail("antigravity manifest missing or invalid"); }
+    const agySkills = new Set(readdirSync(join(agyPlugin, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
+    const claudeSkills = new Set(readdirSync(join(claudeDir, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
+    for (const name of claudeSkills) {
+      if (!agySkills.has(name)) fail(`antigravity plugin missing skill: ${name}`);
+    }
+  }
+}
+
 if (problems.length > 0) {
   for (const p of problems) console.log(`FAIL ${p}`);
   process.exit(1);

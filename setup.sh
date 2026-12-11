@@ -365,6 +365,7 @@ link_agent_path "$DOTDIR/codex/AGENTS.md" "$agy_config/AGENTS.md" -f || exit 1
 for file in GEMINI.md skills.json; do
   link_agent_path "$DOTDIR/antigravity/$file" "$agy_config/$file" -f || exit 1
 done
-link_agent_path "$DOTDIR/agent-shared/pstack-antigravity/plugin" "$agy_config/plugins/pstack" -d "$agy_config/pstack.back" || exit 1
+if [ -L "$agy_config/plugins/pstack" ]; then rm -f "$agy_config/plugins/pstack"; fi
+link_agent_path "$DOTDIR/agent-shared/kata-antigravity/plugin" "$agy_config/plugins/kata" -d "$agy_config/kata.back" || exit 1
 
 echo "please reload shell"
