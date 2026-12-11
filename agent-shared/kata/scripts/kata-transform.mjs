@@ -310,6 +310,13 @@ Every brief supplies context mode, goal, constraints, slice, verification method
   replaceEverywhere(files, swarm, "Open a todolist with one entry per phase",
     "[Record the run](../../docs/harness/workflow.md#record-the-run). In a task already underway, add Swarm to the same run. Open a todolist with one entry per phase", "swarm measurement entry");
 
+  replaceEverywhere(files, "skills/show-me-your-work/SKILL.md",
+    "By default the log is a working artifact, not committed. Keep it at `decisions.tsv` in the work dir, or `.audit/<task-slug>.tsv` when several efforts run at once, and leave it out of git.",
+    "By default the log is a working artifact, not committed. Keep it at `docs/kata/decisions.tsv` in the work dir, or `docs/kata/<task-slug>.tsv` when several efforts run at once. `docs/kata/` is globally ignored, so the log stays out of Git without new ignore entries.", "show-me-your-work location");
+  replaceEverywhere(files, "skills/show-me-your-work/SKILL.md",
+    "`column -s$'\\t' -t decisions.tsv` renders it in a terminal.",
+    "`column -s$'\\t' -t docs/kata/decisions.tsv` renders it in a terminal.", "show-me-your-work render example");
+
   replaceEverywhere(files, "skills/blast-radius/SKILL.md",
     "6. For a big or wide change, run it as an `arena`. Ask more than one model the same question and merge the answers. Different models catch different real bugs.",
     "6. For a big or wide change, split the questions across swarm slices, one worker per question, and merge the evidence. Use `arena` only when the open question is a design choice, not to repeat the same implementation or review.",

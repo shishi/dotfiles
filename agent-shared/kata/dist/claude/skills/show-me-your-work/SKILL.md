@@ -45,7 +45,7 @@ A run is one agent conversation, including its later turns and any summary of it
 
 ## Where it lives
 
-By default the log is a working artifact, not committed. Keep it at `decisions.tsv` in the work dir, or `.audit/<task-slug>.tsv` when several efforts run at once, and leave it out of git.
+By default the log is a working artifact, not committed. Keep it at `docs/kata/decisions.tsv` in the work dir, or `docs/kata/<task-slug>.tsv` when several efforts run at once. `docs/kata/` is globally ignored, so the log stays out of Git without new ignore entries.
 
 Commit it only when the work is ambitious enough that a reviewer needs the trail to trust the result.
 
@@ -77,7 +77,7 @@ Every reply for a run that produced a trail ends with an "Attention" section. Le
 
 ## Reviewing the trail
 
-Read top to bottom, follow the evidence pointers, spot-check. GitHub renders a committed TSV as a table. `column -s$'\t' -t decisions.tsv` renders it in a terminal.
+Read top to bottom, follow the evidence pointers, spot-check. GitHub renders a committed TSV as a table. `column -s$'\t' -t docs/kata/decisions.tsv` renders it in a terminal.
 
 ## Composing this skill
 
