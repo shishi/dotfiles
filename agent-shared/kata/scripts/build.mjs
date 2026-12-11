@@ -72,6 +72,23 @@ const codexPlugin = applyCommonTransform(renderPlugin("Codex", (files, manifest,
 }, codexAdapter, renderOptions));
 addKataFiles(codexPlugin, "codex", ctx);
 
+// OpenCode 版
+const opencodeAdapter = readFileSync(join(KATA, "adapters", "opencode.md"), "utf8");
+const opencodePlugin = applyCommonTransform(renderPlugin("OpenCode", (files, manifest) => {
+  files.set("docs/harness/workflow.md", workflow);
+  const m = kataManifest(manifest, ctx);
+  files.set("plugin.json", text(`${JSON.stringify({ name: m.name, version: m.version, description: m.description }, null, 2)}\n`));
+}, opencodeAdapter, renderOptions));
+for (const [path, bytes] of [...opencodePlugin]) {
+  if (!path.startsWith("agents/") || !path.endsWith(".md")) continue;
+  const { fields, body } = frontmatter(bytes.toString("utf8"));
+  opencodePlugin.delete(path);
+  const desc = fields.description ?? "";
+  const yamlDesc = /[:#]\s|^[>|*'"]/.test(desc) ? JSON.stringify(desc) : desc;
+  opencodePlugin.set(path.replace("agents/", "agent/"), text(`---\ndescription: ${yamlDesc}\nmode: subagent\n---\n${body}`));
+}
+addKataFiles(opencodePlugin, "opencode", ctx);
+
 function tomlString(value) {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
@@ -124,3 +141,4 @@ syncGenerated("Kata Codex", join(DIST, "codex"), codexPlugin, {
   command: COMMAND,
   executable,
 });
+syncGenerated("Kata OpenCode", join(DIST, "opencode"), opencodePlugin, { command: COMMAND, executable });

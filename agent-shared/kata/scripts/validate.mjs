@@ -390,6 +390,22 @@ try {
   }
 }
 
+// OpenCode 版 (存在するとき)。
+{
+  const ocDir = join(DIST, "opencode");
+  if (existsSync(ocDir)) {
+    const ocSkills = new Set(readdirSync(join(ocDir, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
+    const claudeSkills = new Set(readdirSync(join(claudeDir, "skills"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name));
+    for (const name of claudeSkills) {
+      if (!ocSkills.has(name)) fail(`opencode dist missing skill: ${name}`);
+    }
+    const ocAgent = join(ocDir, "agent", "kata-agent.md");
+    if (!existsSync(ocAgent) || !readFileSync(ocAgent, "utf8").includes("mode: subagent")) {
+      fail("opencode dist agent/kata-agent.md missing or not a subagent");
+    }
+  }
+}
+
 if (problems.length > 0) {
   for (const p of problems) console.log(`FAIL ${p}`);
   process.exit(1);
