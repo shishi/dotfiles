@@ -23,16 +23,24 @@ generate() { # $1=skill name, $2=CLI that prints the manual
     warn "$cli --skill did not print a manual; kept $name as is"
     return 1
   fi
-  for agent in claude codex; do
-    dir="$REPO_ROOT/$agent/skills/$name"
-    mkdir -p "$dir" || { rm -f "$manual"; return 1; }
-    tmp="$(mktemp "$dir/.SKILL.md.XXXXXX")" || { rm -f "$manual"; return 1; }
-    # 生成物を直しても次の生成で消えるため、読んだエージェントが編集先を取り違えないよう本文に示す。
-    if ! { cat "$overlay" && printf '\n<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/%s.md を編集します。 -->\n\n' "$name" && cat "$manual"; } >"$tmp" || ! mv "$tmp" "$dir/SKILL.md"; then
-      rm -f "$tmp" "$manual"
-      return 1
-    fi
-  done
+  # 手引きと上書きはホスト非依存のため、生成は Claude 側の実体だけに行い、Codex 側はリンクにする。
+  dir="$REPO_ROOT/claude/skills/$name"
+  mkdir -p "$dir" || { rm -f "$manual"; return 1; }
+  tmp="$(mktemp "$dir/.SKILL.md.XXXXXX")" || { rm -f "$manual"; return 1; }
+  # 生成物を直しても次の生成で消えるため、読んだエージェントが編集先を取り違えないよう本文に示す。
+  if ! { cat "$overlay" && printf '\n<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/%s.md を編集します。 -->\n\n' "$name" && cat "$manual"; } >"$tmp" || ! mv "$tmp" "$dir/SKILL.md"; then
+    rm -f "$tmp" "$manual"
+    return 1
+  fi
+  local codex_dir="$REPO_ROOT/codex/skills/$name"
+  if [ -L "$codex_dir" ]; then
+    [ "$(readlink "$codex_dir")" = "../../claude/skills/$name" ] || { rm -f "$manual"; return 1; }
+  elif [ -e "$codex_dir" ]; then
+    rm -rf "$codex_dir" || { rm -f "$manual"; return 1; }
+    ln -s "../../claude/skills/$name" "$codex_dir" || { rm -f "$manual"; return 1; }
+  else
+    ln -s "../../claude/skills/$name" "$codex_dir" || { rm -f "$manual"; return 1; }
+  fi
   rm -f "$manual"
 }
 

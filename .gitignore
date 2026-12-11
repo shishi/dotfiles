@@ -48,8 +48,8 @@
 # herdr-skills.sh が端末の Herdr の CLI から生成する skill
 /claude/skills/herdr-core/
 /claude/skills/herdr-app/
-/codex/skills/herdr-core/
-/codex/skills/herdr-app/
+/codex/skills/herdr-core
+/codex/skills/herdr-app
 
 # 言語処理系が生成する一時ファイル
 __pycache__/
@@ -70,6 +70,6 @@ __pycache__/
 # BEGIN managed external skills
 /claude/skills/deslop/
 /claude/skills/grilling/
-/codex/skills/deslop/
-/codex/skills/grilling/
+/codex/skills/deslop
+/codex/skills/grilling
 # END managed external skills

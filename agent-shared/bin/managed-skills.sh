@@ -130,6 +130,9 @@ refresh_gitignore() {
       name="$(basename "$(dirname "$marker")")"
       if [ "$root" = "$CLAUDE_SKILLS" ]; then
         printf '/claude/skills/%s/\n' "$name" >>"$tmp"
+      elif [ -L "$root/$name" ]; then
+        # リンクはディレクトリではないため、末尾スラッシュなしで抑止する。
+        printf '/codex/skills/%s\n' "$name" >>"$tmp"
       else
         printf '/codex/skills/%s/\n' "$name" >>"$tmp"
       fi
@@ -140,9 +143,19 @@ refresh_gitignore() {
 }
 
 prune_managed() {
-  local agent root marker path name
+  local agent root marker path name entry
   for agent in claude codex; do
     get_skill_root "$agent" root
+    # managed skill のリンクだけを回収する (共有 skill のリンクには触れない)。
+    for entry in "$root"/*; do
+      [ -L "$entry" ] || continue
+      name="$(basename "$entry")"
+      [ -n "$(manifest_record "$name")" ] || continue
+      if ! desired_for_agent "$name" "$agent"; then
+        rm -f "$entry" || return 1
+        removed=$((removed + 1))
+      fi
+    done
     for marker in "$root"/*/"$MARKER"; do
       [ -f "$marker" ] || continue
       path="$(dirname "$marker")"
@@ -157,6 +170,42 @@ prune_managed() {
       fi
     done
   done
+}
+
+link_codex_skill() { # $1=name。両ホスト対象の skill は Claude 側の実体へリンクし、生成と更新を1か所に集める。
+  local name="$1" claude_root codex_root claude_path codex_path claude_phys codex_parent_phys link_target
+  get_skill_root claude claude_root || return 1
+  get_skill_root codex codex_root || return 1
+  claude_path="$claude_root/$name"
+  codex_path="$codex_root/$name"
+  if [ ! -f "$claude_path/$MARKER" ] || [ ! -f "$claude_path/SKILL.md" ]; then
+    warn "claude side of $name is not installed; cannot link the codex side"
+    return 1
+  fi
+  mkdir -p "$codex_root" || return 1
+  claude_phys="$(cd "$claude_path" && pwd -P)" || return 1
+  codex_parent_phys="$(cd "$codex_root" && pwd -P)" || return 1
+  if [ -L "$codex_path" ]; then
+    if [ "$(cd "$codex_path" 2>/dev/null && pwd -P)" = "$claude_phys" ]; then
+      return 0
+    fi
+    warn "$codex_path is a symlink to an unexpected target"
+    return 1
+  fi
+  if [ -e "$codex_path" ]; then
+    if ! manager_owns_skill "$codex_path"; then
+      warn "$codex_path already exists and is not manager-owned"
+      return 1
+    fi
+    rm -rf "$codex_path" || return 1
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    link_target="$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$claude_phys" "$codex_parent_phys")" || return 1
+  else
+    link_target="../../claude/skills/$name"
+  fi
+  ln -s "$link_target" "$codex_path" || return 1
+  installed=$((installed + 1))
 }
 
 sync_one() { # $1=name, $2=repo, $3=selector, $4=agent
@@ -214,6 +263,10 @@ sync_all() {
     case "$name" in '' | \#*) continue ;; esac
     for agent in claude codex; do
       targets_include "$targets" "$agent" || continue
+      if [ "$agent" = codex ] && targets_include "$targets" claude; then
+        link_codex_skill "$name" || failed=$((failed + 1))
+        continue
+      fi
       sync_one "$name" "$repo" "$selector" "$agent" || failed=$((failed + 1))
     done
   done <"$MANIFEST"
@@ -260,7 +313,9 @@ EOF
     targets_include "$targets" "$agent" || continue
     get_skill_root "$agent" root
     path="$root/$name"
-    if manager_owns_skill "$path"; then
+    if [ -L "$path" ]; then
+      rm -f "$path" || failed=$((failed + 1))
+    elif manager_owns_skill "$path"; then
       rm -rf "$path" || failed=$((failed + 1))
     elif [ -e "$path" ] || [ -L "$path" ]; then
       rm -f "$path/$MARKER" || failed=$((failed + 1))
@@ -339,6 +394,20 @@ EOF
         cmp -s "$source_file" <(printf '%s\n' "$source_line") || die "$source_file conflicts with the managed source"
     else
       [ -f "$path/$MARKER" ] || die "$path is not a complete manager-owned skill"
+    fi
+  done
+
+  # fork はホストごとに独立した追跡コピーにするため、検証の後にリンクを実体コピーへ戻す。
+  # 片方を処理すると共有実体の marker が消え、もう片方が未処理になるのを防ぐ。
+  # 対象外のホスト側も実体化する (選ばなかった側の marker と本文を共有実体から切り離す)。
+  for agent in claude codex; do
+    targets_include "$targets" "$agent" || continue
+    get_skill_root "$agent" root
+    path="$root/$name"
+    if [ -L "$path" ]; then
+      resolved_path="$(cd "$path" && pwd -P)" || die "could not resolve $path"
+      rm -f "$path" || die "could not unlink $path"
+      cp -R "$resolved_path" "$path" || die "could not materialize $path"
     fi
   done
 

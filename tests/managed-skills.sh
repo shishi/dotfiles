@@ -111,7 +111,7 @@ if run_manager add example/skills formatter; then
   assert "install runs without interactive prompts" grep -q $'^skill install .*\tprompt=1$' "$FAKE_GH_CALLS"
   mv "$HOME_DIR/.claude/skills/formatter/SKILL.md" "$TMP/formatter.md"
   run_manager list || ng "list completes with a partially installed skill"
-  assert "list requires a managed marker and skill body per target" grep -Fq $'\tclaude=missing,codex=installed' "$TMP/output"
+  assert "list requires a managed marker and skill body per target" grep -Fq $'\tclaude=missing,codex=missing' "$TMP/output"
   mv "$TMP/formatter.md" "$HOME_DIR/.claude/skills/formatter/SKILL.md"
   assert "managed copies stay out of Git status" sh -c '
     git -C "$1" check-ignore -q claude/skills/formatter/.dotfiles-managed-skill &&
