@@ -9,7 +9,7 @@ description: レビューを依頼されたときは、pstack を含め、対象
 
 適用条件は共通の AGENTS.md「独立レビューと完了報告」に従います。他の工程が同じレビューを求めたら、その目的・入力・返す結果を該当する観点に加え、固有の条件も満たしたか確認します。割当前に agent-delegation を使い、認証・宛先・モデル・実行記録を確認します。[user-acceptance](../user-acceptance/SKILL.md) の利用者受入は入力にし、成功・完了の主張前には共通指示の「結果を確かめる」を使います。
 
-reviewer は独立した所見を返し、実装者・司令塔が「指摘の価値から採否を決める」に従います。観点本文は spec-scope・correctness の 2 つで、`~/.claude/agents/<観点>-reviewer.md` と対応する `~/.codex/agents/<観点>-reviewer.toml` にあり、`tests/reviewer-agents-sync.sh` で照合します。
+reviewer は独立した所見を返し、実装者・司令塔が「指摘の価値から採否を決める」に従います。観点本文は spec-scope・correctness の 2 つで、`~/.claude/agents/<観点>-reviewer.md`（単一ソース）と対応する `~/.codex/agents/<観点>-reviewer.toml`、`~/.config/opencode/agent/<観点>-reviewer.md`、kata の Antigravity plugin 内の同名 agent にあり、`tests/reviewer-agents-sync.sh` で照合します。
 
 ## 対象と入力を組成する
 

@@ -99,6 +99,11 @@ for (const [path, bytes] of antigravityPlugin) {
   const { fields, body } = frontmatter(bytes.toString("utf8"));
   antigravityPlugin.set(path, text(`---\nname: ${fields.name}\ndescription: ${JSON.stringify(fields.description)}\nmainAgent: false\n---\n${body}`));
 }
+for (const name of ["spec-scope-reviewer", "correctness-reviewer"]) {
+  const src = readFileSync(join(KATA, "..", "..", "claude", "agents", `${name}.md`), "utf8");
+  const { fields, body } = frontmatter(src);
+  antigravityPlugin.set(`agents/${name}.md`, text(`---\nname: ${name}\ndescription: ${JSON.stringify(fields.description)}\nmainAgent: false\n---\n${body}`));
+}
 addKataFiles(antigravityPlugin, "antigravity", ctx);
 
 // OpenCode 版

@@ -22,6 +22,7 @@ shared="$test_home/fixture/agent-shared"
 mkdir -p "$shared/bin"
 cp -R "$repo/agent-shared/pstack" "$shared/"
 cp -R "$repo/agent-shared/kata" "$shared/"
+cp -R "$repo/claude/agents" "$test_home/fixture/claude/agents"
 rm -rf "$shared/kata/dist"
 cp "$repo/agent-shared/bin/pstack-plugin.mjs" "$shared/bin/"
 node "$shared/kata/scripts/build.mjs" >/dev/null
@@ -43,6 +44,9 @@ if command -v agy >/dev/null; then
     cd "$HOME"
     agy plugin validate .gemini/config/plugins/kata --strict --json >/dev/null
     agy plugin list --json >plugins.json
+    jq -er '.[] | select(.name == "kata" and .enabled) | .agents[]' plugins.json | sort >loaded-agents
+    printf '%s\n' comment-sicko correctness-reviewer kata-agent spec-scope-reviewer | sort >expected-agents
+    diff -u expected-agents loaded-agents
     jq -er '.[] | select(.name == "kata" and .enabled) | .skills[]' plugins.json | sort >loaded
     for skill in "$plugin"/skills/*/SKILL.md; do basename "$(dirname "$skill")"; done | sort >expected
     diff -u expected loaded
