@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -eu
+# Claude の settings filter: model の指定は端末の控えへ移してコミットから落とし、
+# directory marketplace の絶対パスは相対パスへ寄せること、checkout で戻ることを確かめる。
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-filter.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+export XDG_STATE_HOME="$TMP/state"
+export CLAUDE_CONFIG_DIR="$TMP/repo/claude"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+
+mkdir -p "$TMP/repo/claude" "$TMP/repo/agent-shared/bin" "$TMP/repo/agent-shared/kata/dist/claude"
+cp "$REPO/agent-shared/bin/clean-claude-settings.py" "$REPO/agent-shared/bin/smudge-claude-settings.py" "$TMP/repo/agent-shared/bin/"
+printf 'claude/settings.json filter=claude-settings\n' >"$TMP/repo/.gitattributes"
+git -C "$TMP/repo" init -q -b master
+git -C "$TMP/repo" config user.name Test
+git -C "$TMP/repo" config user.email test@example.invalid
+git -C "$TMP/repo" config commit.gpgSign false
+git -C "$TMP/repo" config filter.claude-settings.clean "python3 agent-shared/bin/clean-claude-settings.py"
+git -C "$TMP/repo" config filter.claude-settings.smudge "python3 agent-shared/bin/smudge-claude-settings.py"
+git -C "$TMP/repo" config filter.claude-settings.required true
+
+cat >"$TMP/repo/claude/settings.json" <<EOF
+{
+  "model": "opus",
+  "extraKnownMarketplaces": {
+    "kata-local": {
+      "source": {
+        "source": "directory",
+        "path": "$TMP/repo/agent-shared/kata/dist/claude"
+      }
+    }
+  },
+  "language": "ja"
+}
+EOF
+git -C "$TMP/repo" add claude/settings.json
+git -C "$TMP/repo" show :claude/settings.json >"$TMP/staged.json"
+python3 - "$TMP/staged.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert "model" not in d, d
+path = d["extraKnownMarketplaces"]["kata-local"]["source"]["path"]
+assert not path.startswith("/"), path
+assert path == "../agent-shared/kata/dist/claude", path
+PY
+grep -q '"model": "opus"' "$TMP/repo/claude/settings.json"
+echo "ok: clean drops model and relativizes marketplace paths"
+
+git -C "$TMP/repo" -c user.name=Test -c user.email=test@example.invalid commit -qm initial
+rm "$TMP/repo/claude/settings.json"
+git -C "$TMP/repo" checkout -- claude/settings.json
+python3 - "$TMP/repo/claude/settings.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("model") == "opus", d
+path = d["extraKnownMarketplaces"]["kata-local"]["source"]["path"]
+assert path == "../agent-shared/kata/dist/claude", path
+PY
+echo "ok: checkout restores the model from the local snapshot"
+
+python3 - "$TMP/repo/claude/settings.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["model"] = "sonnet"
+open(p, "w").write(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
+PY
+git -C "$TMP/repo" add claude/settings.json
+git -C "$TMP/repo" show :claude/settings.json >"$TMP/staged2.json"
+python3 - "$TMP/staged2.json" <<'PY'
+import json, sys
+assert "model" not in json.load(open(sys.argv[1]))
+PY
+rm "$TMP/repo/claude/settings.json"
+git -C "$TMP/repo" checkout -- claude/settings.json
+grep -q '"model": "sonnet"' "$TMP/repo/claude/settings.json"
+echo "ok: a later model change is snapshotted on add and restored on checkout"
+
+# 控えの無い端末で、model を追跡していた版を書き出すと HEAD から控えを作って戻す。
+rm -rf "$XDG_STATE_HOME/claude-settings"
+printf 'claude/settings.json filter=claude-settings\n' >"$TMP/repo/.gitattributes"
+git -C "$TMP/repo" -c filter.claude-settings.clean=cat add claude/settings.json
+git -C "$TMP/repo" -c user.name=Test -c user.email=test@example.invalid commit -qm tracked-model
+git -C "$TMP/repo" show HEAD:claude/settings.json >"$TMP/tracked.json"
+grep -q '"model": "sonnet"' "$TMP/tracked.json"
+rm "$TMP/repo/claude/settings.json"
+git -C "$TMP/repo" checkout -- claude/settings.json
+python3 - "$TMP/repo/claude/settings.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("model") == "sonnet", d
+PY
+[ "$(grep -c '"model":' "$TMP/repo/claude/settings.json")" = 1 ]
+echo "ok: checkout of a version that still tracks model does not duplicate it"

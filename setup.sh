@@ -52,6 +52,20 @@ configure_codex_config_filter() {
     echo "setup.sh: could not configure Codex config filter"
 }
 
+
+configure_claude_settings_filter() {
+  if ! git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "setup.sh: $DOTDIR is not a Git checkout; skip Claude settings filter"
+    return
+  fi
+
+  git -C "$DOTDIR" config --local filter.claude-settings.clean     "python3 agent-shared/bin/clean-claude-settings.py" &&
+    # smudge のスクリプトが無い古い commit を checkout しても止まらないよう、無ければそのまま出す。
+    git -C "$DOTDIR" config --local filter.claude-settings.smudge       "[ -f agent-shared/bin/smudge-claude-settings.py ] && exec python3 agent-shared/bin/smudge-claude-settings.py || exec cat" &&
+    git -C "$DOTDIR" config --local filter.claude-settings.required true ||
+    echo "setup.sh: could not configure Claude settings filter"
+}
+
 configure_antigravity_settings_filter() {
   git -C "$DOTDIR" config --local filter.antigravity-settings.clean \
     "bash agent-shared/bin/clean-antigravity-settings.sh" &&
@@ -293,6 +307,7 @@ if [ -n "$memory_dir" ]; then
 fi
 
 configure_codex_config_filter
+configure_claude_settings_filter
 if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
   (cd "$DOTDIR" && bash agent-shared/bin/install-dotfiles-hooks.sh) || {
     echo "setup.sh: dotfiles commit hook installation failed" >&2

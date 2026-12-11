@@ -140,7 +140,7 @@ echo '{"slate_url":"<URL>"}' | claude plugin configure private-mcp@private-mcp-l
 
 `sensitive` を付けたキーの値は `~/.claude/.credentials.json` に入るため、Git の管理外です。宣言と値の反映には、Claude Code の再起動か `/reload-plugins` が要ります。
 
-Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[mcp_servers.slate]` テーブルを足します。URL 欄の環境変数展開はされないため値をそのまま書きますが、`clean-codex-config.sh` がこの表を端末の控え（`~/.local/state/codex-config/trust.toml`）へ退避してコミットから落とし、checkout 時に戻します。
+Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[mcp_servers.slate]` テーブルを足します。URL 欄の環境変数展開はされないため値をそのまま書きますが、`clean-codex-config.sh` がこの表を端末の控え（`~/.local/state/codex-config/trust.toml`）へ退避してコミットから落とし、checkout 時に戻します。モデル指定（Claude の `model`、Codex の `model` と `model_reasoning_effort`）も端末ごとの状態として同じフィルターで除外し、控えから戻します。
 
 この plugin は skill ではなく外部から取り込んだものでもないため、`.skill-source` による出典の記録は要りません。Codex は別の仕組みで MCP サーバーを設定するので、この plugin を読み込むのは Claude Code だけです。
 

@@ -1,3 +1,4 @@
+claude/settings.json filter=claude-settings
 codex/config.toml filter=codex-config
 antigravity/settings.json filter=antigravity-settings
 agent-shared/pstack/** text=auto eol=lf
