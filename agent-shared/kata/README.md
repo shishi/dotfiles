@@ -56,19 +56,20 @@ bash tests/kata.sh                                # 決定的生成・計測・�
 
 ## 配置方法
 
-kata の責務は生成物を作るところまでです。実際の配置は dotfiles の機構で行います。既存の上流プラグインの配置はこの作業では切り替えません。
+kata の責務は生成物を作るところまでです。実際の配置は dotfiles の機構で行います。Claude Code と Codex の配置は kata へ切り替え済みで、`setup.sh` が次の登録脚本で導入します。Antigravity は上流 pstack のままです。
 
-Claude Code では `dist/claude/` 自体をローカルマーケットプレイス (`kata-local`) として登録し、プラグインを入れます。
+```sh
+bash agent-shared/bin/kata-claude-install.sh   # Claude: marketplace 登録と kata@kata-local の導入
+bash agent-shared/bin/kata-codex-install.sh    # Codex: marketplace 登録と kata@kata-codex の導入
+claude plugin validate agent-shared/kata/dist/claude
+```
+
+手作業で入れるときは次です。
 
 ```sh
 claude plugin marketplace add "$(pwd)/agent-shared/kata/dist/claude"
 claude plugin install kata@kata-local
-claude plugin validate agent-shared/kata/dist/claude
-```
 
-Codex では `dist/codex/` をローカルマーケットプレイスとして登録し、生成された agent 定義を配置します。
-
-```sh
 codex plugin marketplace add "$(pwd)/agent-shared/kata/dist/codex"
 codex plugin add kata@kata-codex
 cp agent-shared/kata/dist/codex/agents/*.toml ~/.codex/agents/

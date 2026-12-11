@@ -267,7 +267,7 @@
     "typescript-lsp@claude-plugins-official": true,
     "ruby-lsp@claude-plugins-official": true,
     "vue-lsp@teachme-web-lsp": true,
-    "pstack@cursor-plugins": true
+    "kata@kata-local": true
   },
   "extraKnownMarketplaces": {
     "claude-plugins-official": {

@@ -316,8 +316,10 @@ bash "$DOTDIR/agent-shared/bin/managed-skills.sh" sync ||
   echo "setup.sh: managed skill sync failed"
 bash "$DOTDIR/agent-shared/bin/herdr-skills.sh" sync ||
   echo "setup.sh: Herdr skill generation failed"
-bash "$DOTDIR/agent-shared/bin/pstack-codex-install.sh" ||
-  echo "setup.sh: Codex pstack plugin install failed"
+bash "$DOTDIR/agent-shared/bin/kata-claude-install.sh" ||
+  echo "setup.sh: Claude kata plugin install failed"
+bash "$DOTDIR/agent-shared/bin/kata-codex-install.sh" ||
+  echo "setup.sh: Codex kata plugin install failed"
 
 # エージェントの commit を検査する個人の git 設定の hook (.gitconfig.* の hook.agent-*) は、Git 2.54 以降でしか動かない。
 if ! git -c hook.dotfiles-probe.command=true -c hook.dotfiles-probe.event=commit-msg hook list commit-msg 2>/dev/null |

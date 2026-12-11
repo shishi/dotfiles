@@ -255,7 +255,6 @@ else
 fi
 
 # 既存の pstack 生成器を壊していないこと。
-check "existing Codex pstack generator still in sync" node "$REPO/agent-shared/bin/pstack-codex.mjs" --check
 check "existing Antigravity pstack generator still in sync" node "$REPO/agent-shared/bin/pstack-antigravity.mjs" --check
 
 # 実 CLI の検証 (ある端末だけ。無い端末では成功と数えない)。

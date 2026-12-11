@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 
-# プロジェクトと hook の信頼の表と、dotfiles 内の pstack の marketplace の表は、マシンの絶対パスを持つ
+# プロジェクトと hook の信頼の表と、dotfiles 内の kata の marketplace の表は、マシンの絶対パスを持つ
 # マシンごとの状態なので追跡しない。
 # Codex が実際に読む設定 (CODEX_HOME の config.toml) を clean するときだけ、その表をマシンに控える。
 # smudge-codex-config.sh が checkout のたびに控えを書き戻す。控えは clean が走ったときに更新されるので、
@@ -30,7 +30,7 @@ function emit(line) {
 }
 
 /^[[:space:]]*\[/ {
-  keep_table = ($0 ~ /^[[:space:]]*\[(projects|hooks\.state)\./ || $0 ~ /^[[:space:]]*\[marketplaces\.pstack-codex\][[:space:]]*$/)
+  keep_table = ($0 ~ /^[[:space:]]*\[(projects|hooks\.state)\./ || $0 ~ /^[[:space:]]*\[marketplaces\.kata-codex\][[:space:]]*$/)
   skip_table = keep_table || ($0 ~ /^[[:space:]]*\[(tui\.model_availability_nux|marketplaces\.openai-bundled|marketplaces\.openai-primary-runtime|mcp_servers\.node_repl(\..*)?|mcp_servers\.cua_repl)\][[:space:]]*$/)
 }
 
