@@ -32,16 +32,29 @@ description: commit・外部送信の前や /secrets-scan の指定時に、未�
 
 ## 誤検出を扱う
 
-人が秘密情報でないと確認し、利用者の承認を得た場合だけ、repo ルートの `.gitleaks.toml` の allowlist に追加します。
+検出された値が秘密情報ではないと人が確認し、利用者が承認した場合に限り、repo ルートの `.gitleaks.toml` に例外を 1 件追加します。検出した規則の `RuleID` と同じ `id` を持つ `[[rules]]` の下に `[[rules.allowlists]]` を追加し、既存の継承設定・規則・例外を残します。
+
+repo ルートに `.gitleaks.toml` を新設すると、`GITLEAKS_CONFIG` や `GITLEAKS_CONFIG_TOML` で指定した設定より優先されます。既定の規則だけで検査している場合は `[extend]` の `useDefault = true` で引き継ぎます。環境変数の設定を使っている場合は、repo で共有できる同等の設定ファイルを `[extend]` の `path` で継承し、従来の規則と例外が適用されることを確かめます。設定の公開範囲を守りながら継承できない場合は、現在の設定を維持して理由を利用者に報告します。
+
+次の例では `generic-api-key` が `docs/example.md` で検出したダミー値だけを除外します。`condition = "AND"` でパスと値の両方を照合し、それぞれの正規表現は `^` と `$` で囲んで完全一致にします。`.` など正規表現で特別な意味を持つ文字はエスケープします。
 
 ```toml
 [extend]
 useDefault = true
 
-[allowlist]
-description = "reviewed false positives"
-paths = ['''docs/example\.md''']
-regexes = ['''EXAMPLE_[A-Z_]+''']
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Reviewed dummy API key for the documentation"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^docs/example\.md$''']
+regexes = ['''^QZJ_FKBGXPRV75931$''']
 ```
 
-`[extend]` の `useDefault = true` を省くと、この設定が gitleaks の既定の検出規則を置き換え、何も検出しなくなります (gitleaks 8.30.1 で確認)。検査コマンドは repo ルートの設定を読みます。`paths` は作業ツリー内の相対パスに一致します。repo 外へ書き出した差分の誤検出には `regexes` を使います。
+gitleaks 8.30.1 の全体の allowlist は、`condition = "AND"` があってもパスが一致するとファイル全体を検査対象から外します。
+
+作業ツリーと index の検査では `paths` に repo ルートからの相対パスを指定します。引数で渡したファイルでは、そのファイル自体の絶対パスが照合対象です。書き出した差分では、差分に含まれる元のファイル名を `paths` の照合に使えません。承認された元のファイルに範囲を限定できない場合は、その理由と検出箇所を利用者に報告します。
+
+例外を追加したら、一時 repo にダミー値を用意して検査します。指定ファイルの指定値だけが通過し、同じファイルの別の値と別ファイルの同じ値は引き続き検出されることを確かめます。
