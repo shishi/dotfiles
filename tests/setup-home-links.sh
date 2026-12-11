@@ -28,13 +28,15 @@ MEMORY_DIR="$TMP/agent-memory"
 mkdir -p \
   "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" "$DOTFILES/agent-shared/git-hooks" \
   "$DOTFILES/claude" "$DOTFILES/codex/skills" \
-  "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/opencode/kata" \
+  "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/opencode/kata" "$DOTFILES/opencode/commands" \
   "$DOTFILES/nushell" "$DOTFILES/herdr-core" \
   "$DOTFILES/herdr-app" "$DOTFILES/hunk" \
   "$HOME_DIR/.claude" "$HOME_DIR/.codex" "$HOME_DIR/.agent-shared/skills" \
   "$CONFIG_DIR/hunk" "$TMP/appdata" "$TMP/herdr-app-home" "$MEMORY_DIR" "$TMP/bin"
 
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
+printf '{}\n' >"$DOTFILES/opencode/opencode.json"
+printf 'agents\n' >"$DOTFILES/opencode/AGENTS.md"
 cp "$SETUP" "$DOTFILES/setup.sh"
 cp "$REPO/.gitattributes" "$DOTFILES/"
 agy_config="$HOME_DIR/.gemini/config"

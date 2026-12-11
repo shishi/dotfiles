@@ -18,6 +18,9 @@ test -f "$config/skills/kata-mode/SKILL.md"
 test -L "$config/agent/kata-agent.md"
 test -f "$config/agent/kata-agent.md"
 test -L "$config/kata"
+test -L "$config/AGENTS.md"
+test -f "$config/AGENTS.md"
+test -f "$config/commands/kata-mode.md"
 case "$(readlink "$config/skills/kata-mode")" in
   /*) echo "FAIL: opencode skill links must be relative" >&2; exit 1 ;;
 esac
@@ -32,6 +35,8 @@ ln -s "$config/opencode.json" "$test_home/.config/opencode/opencode.json"
 ln -s "$config/skills" "$test_home/.config/opencode/skills"
 ln -s "$config/agent" "$test_home/.config/opencode/agent"
 ln -s "$config/kata" "$test_home/.config/opencode/kata"
+ln -s "$config/AGENTS.md" "$test_home/.config/opencode/AGENTS.md"
+ln -s "$config/commands" "$test_home/.config/opencode/commands"
 if command -v opencode >/dev/null; then
   HOME="$test_home" timeout 120 opencode --standalone debug agents 2>/dev/null \
     | grep -q '"id": "kata-agent"'
