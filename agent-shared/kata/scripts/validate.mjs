@@ -4,6 +4,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import { renamePath } from "./kata-transform.mjs";
+import { matchComponent } from "./sync.mjs";
 
 const KATA = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = join(KATA, "..", "..");
@@ -39,30 +42,30 @@ const pin = readFileSync(join(UPSTREAM_DIR, "UPSTREAM"), "utf8");
 const pinCommit = pin.match(/\/tree\/([0-9a-f]{40})\/pstack/)?.[1];
 if (pinCommit !== upstreamMeta.commit) fail(`UPSTREAM pin ${pinCommit} != upstream.json commit ${upstreamMeta.commit}`);
 if (inventory.upstream?.commit !== upstreamMeta.commit) fail("inventory.json commit != upstream.json commit");
+if (inventory.upstream?.version !== upstreamMeta.version) fail("inventory.json version != upstream.json version");
 const pinVersion = pin.trim().split("\n").pop()?.trim();
 if (pinVersion && upstreamMeta.version && pinVersion !== upstreamMeta.version) {
   fail(`UPSTREAM version ${pinVersion} != upstream.json version ${upstreamMeta.version}`);
 }
 
 const components = inventory.components ?? [];
-const matchComponent = (rel) => {
-  let best = null;
-  for (const c of components) {
-    if (!c.upstreamPath) continue;
-    if (rel === c.upstreamPath || rel.startsWith(`${c.upstreamPath}/`)) {
-      if (!best || c.upstreamPath.length > best.upstreamPath.length) best = c;
-    }
-  }
-  return best;
-};
+const generatedInventory = { components: components.filter((c) => c.kataPath || c.upstreamPath).map((c) => ({
+  ...c, upstreamPath: c.kataPath ?? renamePath(c.upstreamPath),
+})) };
 const covered = new Set();
+const ids = new Set();
+const upstreamPaths = new Set();
 for (const path of walk(UPSTREAM_DIR)) {
   const rel = posixPath(path);
-  const c = matchComponent(rel);
+  const c = matchComponent(rel, inventory);
   if (!c) fail(`unclassified upstream component: ${rel}`);
   else covered.add(c.id);
 }
 for (const c of components) {
+  if (ids.has(c.id)) fail(`duplicate inventory id: ${c.id}`);
+  ids.add(c.id);
+  if (c.upstreamPath && upstreamPaths.has(c.upstreamPath)) fail(`duplicate inventory upstream path: ${c.upstreamPath}`);
+  if (c.upstreamPath) upstreamPaths.add(c.upstreamPath);
   if (c.upstreamPath && !covered.has(c.id)) fail(`inventory entry matches no upstream file: ${c.id} (${c.upstreamPath})`);
   if (!["inherit", "adapt", "replace", "exclude", "evaluate"].includes(c.strategy)) fail(`${c.id}: unknown strategy ${c.strategy}`);
   if (c.strategy === "evaluate") fail(`${c.id}: strategy evaluate is unresolved`);
@@ -76,43 +79,91 @@ for (const c of components) {
     const target = c.realization?.[side];
     if (typeof target === "string" && target.startsWith("dist/")) {
       const first = target.split(";")[0].trim();
-      if (!existsSync(join(KATA, first))) fail(`${c.id}: inventory realization.${side} path does not exist: ${first}`);
+      if (!existsSync(join(DIST, first.slice("dist/".length)))) fail(`${c.id}: inventory realization.${side} path does not exist: ${first}`);
     }
+  }
+}
+for (const c of components.filter(({ kind }) => kind === "playbook" || kind === "script")) {
+  if (!Array.isArray(c.callers) || c.callers.length === 0 || !Array.isArray(c.callees)) {
+    fail(`${c.id}: inventory needs caller and callee lists`);
+    continue;
+  }
+  for (const dependency of [...c.callers, ...c.callees]) {
+    if (!ids.has(dependency)) fail(`${c.id}: unknown inventory dependency ${dependency}`);
   }
 }
 
 // --- プロファイルの検証 ---
 const STATES = ["enabled", "adapted", "disabled", "inherit"];
-const HARNESSES = ["claude", "codex", "inherit"];
-if (profiles.context?.default !== "scoped") fail("profiles context.default must be scoped");
+const HARNESSES = ["claude", "codex"];
+const EFFORTS = {
+  claude: ["inherit", "low", "medium", "high", "xhigh", "max"],
+  codex: ["inherit", "low", "medium", "high", "xhigh", "max", "ultra"],
+};
+const MODELS = {
+  claude: /^(?:inherit|opus|sonnet|haiku|fable)$/,
+  codex: /^(?:inherit|sol|astra|luna|terra|(?:gpt|codex)-[a-z0-9]+(?:[.-][a-z0-9]+)*)$/,
+};
+function checkModelSettings(label, settings, harnesses) {
+  for (const harness of harnesses) {
+    if (typeof settings.model !== "string" || !MODELS[harness].test(settings.model)) {
+      fail(`${label}: unsupported ${harness} model ${settings.model}`);
+    }
+    if (!EFFORTS[harness].includes(settings.reasoning)) {
+      fail(`${label}: unsupported ${harness} effort ${settings.reasoning}`);
+    }
+  }
+}
+
+if (!["scoped", "full"].includes(profiles.context?.default)) fail("profiles context.default must be scoped or full");
 for (const mode of ["scoped", "full"]) {
-  if (!profiles.context?.modes?.includes(mode)) fail(`profiles context.modes missing ${mode}`);
+  if (!Array.isArray(profiles.context?.modes) || !profiles.context.modes.includes(mode)) {
+    fail(`profiles context.modes missing ${mode}`);
+  }
 }
 const roles = profiles.models?.roles ?? {};
 for (const role of ["architecture", "implementation", "research", "verification"]) {
-  const r = roles[role];
-  if (!r) { fail(`profiles models.roles missing ${role}`); continue; }
-  if (!HARNESSES.includes(r.harness)) fail(`role ${role}: bad harness ${r.harness}`);
-  if (!r.model || !r.reasoning) fail(`role ${role}: model/reasoning required`);
+  if (!roles[role]) fail(`profiles models.roles missing ${role}`);
 }
-const candidates = profiles.models?.arena?.candidates ?? [];
+for (const [role, settings] of Object.entries(roles)) {
+  if (settings?.harness === "inherit") checkModelSettings(`role ${role}`, settings, HARNESSES);
+  else if (HARNESSES.includes(settings?.harness)) checkModelSettings(`role ${role}`, settings, [settings.harness]);
+  else fail(`role ${role}: bad harness ${settings?.harness}`);
+}
+const rawCandidates = profiles.models?.arena?.candidates;
+const candidates = Array.isArray(rawCandidates) ? rawCandidates : [];
 if (candidates.length < 2) fail("profiles arena.candidates must default to at least 2");
-for (const h of ["claude", "codex"]) {
-  if (!candidates.some((c) => c.harness === h)) fail(`profiles arena.candidates missing harness ${h}`);
+for (const [index, settings] of candidates.entries()) {
+  if (HARNESSES.includes(settings?.harness)) checkModelSettings(`arena candidate ${index + 1}`, settings, [settings.harness]);
+  else fail(`arena candidate ${index + 1}: bad harness ${settings?.harness}`);
+}
+for (const [harness, settings] of Object.entries(profiles.models?.arena?.judge ?? {})) {
+  if (HARNESSES.includes(harness) && settings) checkModelSettings(`arena judge ${harness}`, settings, [harness]);
+  else fail(`arena judge: bad harness or settings ${harness}`);
+}
+for (const harness of HARNESSES) {
+  if (!candidates.some((c) => c?.harness === harness)) fail(`profiles arena.candidates missing harness ${harness}`);
+  const defaults = profiles.models?.harnessDefaults?.[harness];
+  if (defaults) checkModelSettings(`${harness} defaults`, defaults, [harness]);
 }
 const upstreamPrinciples = new Set(
   components.filter((c) => c.kind === "principle").map((c) => c.upstreamPath.split("/")[1]),
 );
 const principles = profiles.principles ?? {};
-if (!STATES.includes(principles.default)) fail(`profiles principles.default is ${principles.default}`);
+if (!STATES.includes(principles.default) || principles.default === "adapted") {
+  fail(`profiles principles.default must be enabled, disabled, or inherit`);
+}
+const validPrincipleSetting = (value) =>
+  (STATES.includes(value) && value !== "adapted") ||
+  (value?.state === "adapted" && typeof value.guidance === "string" && Boolean(value.guidance.trim()));
 for (const [key, value] of Object.entries(principles.overrides ?? {})) {
   if (!upstreamPrinciples.has(key)) fail(`profiles principles override for unknown principle ${key}`);
-  if (!STATES.includes(value)) fail(`profiles principles override ${key}: bad state ${value}`);
+  if (!validPrincipleSetting(value)) fail(`profiles principles override ${key}: invalid setting`);
 }
 for (const [stack, overrides] of Object.entries(principles.stacks ?? {})) {
   for (const [key, value] of Object.entries(overrides)) {
     if (!upstreamPrinciples.has(key)) fail(`profiles principles stack ${stack}: unknown principle ${key}`);
-    if (!STATES.includes(value)) fail(`profiles principles stack ${stack} ${key}: bad state ${value}`);
+    if (!validPrincipleSetting(value)) fail(`profiles principles stack ${stack} ${key}: invalid setting`);
   }
 }
 
@@ -144,7 +195,7 @@ function checkPlugin(label, pluginDir) {
 
   // Skill の棚卸し照合: 維持・適応対象は存在し、frontmatter 名がフォルダ名と一致する。
   for (const c of components) {
-    if (!["skill", "principle"].includes(c.kind)) continue;
+    if (!["skill", "principle"].includes(c.kind) || ["exclude", "replace"].includes(c.strategy)) continue;
     if (c.kataPath && !has(c.kataPath)) fail(`${label}: inventory skill missing in dist: ${c.id}`);
   }
   const skillDirs = readdirSync(join(pluginDir, "skills"), { withFileTypes: true })
@@ -154,10 +205,13 @@ function checkPlugin(label, pluginDir) {
     if (!existsSync(skillPath)) { fail(`${label}: skills/${dir} has no SKILL.md`); continue; }
     const name = frontmatterName(readFileSync(skillPath, "utf8"));
     if (name !== dir) fail(`${label}: skills/${dir}/SKILL.md name is ${JSON.stringify(name)}`);
-    const component = components.find((c) => c.kataPath === `skills/${dir}`);
+    const component = components.find((c) => c.kataPath === `skills/${dir}` && !["exclude", "replace"].includes(c.strategy));
     if (!component) fail(`${label}: dist skill not in inventory: ${dir}`);
   }
-  if (skillDirs.includes("interrogate")) fail(`${label}: skills/interrogate must not exist`);
+  for (const file of files) {
+    const component = matchComponent(file, generatedInventory);
+    if (["exclude", "replace"].includes(component?.strategy)) fail(`${label}: excluded inventory path in dist: ${file}`);
+  }
 
   // 棚卸し上の成果物 (skill/guide/agent/license 等) が両プラグインに存在すること。
   for (const c of components) {
@@ -172,6 +226,7 @@ function checkPlugin(label, pluginDir) {
   // 本文の残存参照と kata 方針の標識。
   for (const rel of files) {
     const bytes = readFileSync(join(pluginDir, rel));
+    if (/^skills\/statechart\/scripts\/test\/.+\.out$/.test(rel)) continue;
     if (!isTextContent(rel, bytes)) continue;
     const raw = bytes.toString("utf8");
     const text = raw.replace(URL_RE, "");
@@ -205,7 +260,7 @@ function checkPlugin(label, pluginDir) {
   if (!arena.includes("## Design only")) fail(`${label}: arena is not restricted to designs`);
   if (!arena.includes("No candidate builds the full implementation")) fail(`${label}: arena must forbid building competing implementations`);
   const mode = read("skills/kata-mode/SKILL.md");
-  for (const marker of ["review-gate", "## Spec and acceptance criteria", "context: scoped", ".kata/principles.json"]) {
+  for (const marker of ["review-gate", "## Spec and acceptance criteria", "context: scoped", "workflow.md#resolve-a-principle"]) {
     if (!mode.includes(marker)) fail(`${label}: kata-mode missing ${marker}`);
   }
   const agent = read("agents/kata-agent.md");
@@ -217,24 +272,41 @@ function checkPlugin(label, pluginDir) {
   // policies の反映。
   try {
     const models = JSON.parse(read("policies/models.json"));
-    const cand = models?.models?.arena?.candidates ?? [];
-    for (const h of ["claude", "codex"]) {
-      if (!cand.some((c) => c.harness === h)) fail(`${label}: policies/models.json arena candidates missing ${h}`);
+    const { context, measurement, models: roles } = profiles;
+    if (!isDeepStrictEqual(models, { context, measurement, models: roles })) {
+      fail(`${label}: policies/models.json does not match profiles.json`);
     }
-    if (models?.context?.default !== "scoped") fail(`${label}: policies/models.json context.default must be scoped`);
   } catch {
     fail(`${label}: policies/models.json missing or invalid`);
   }
   try {
     const princ = JSON.parse(read("policies/principles.json"));
-    for (const key of Object.keys(princ.overrides ?? {})) {
-      if (!skillDirs.includes(key)) fail(`${label}: policies/principles.json override for missing skill ${key}`);
-    }
+    if (!isDeepStrictEqual(princ, principles)) fail(`${label}: policies/principles.json does not match profiles.json`);
   } catch {
     fail(`${label}: policies/principles.json missing or invalid`);
   }
+  try {
+    const meta = JSON.parse(read("policies/upstream.json"));
+    if (!isDeepStrictEqual(meta, upstreamMeta)) fail(`${label}: policies/upstream.json does not match the adopted pin`);
+  } catch {
+    fail(`${label}: policies/upstream.json missing or invalid`);
+  }
   for (const tool of ["tools/kata-record.py", "tools/kata-usage.py"]) {
     if (!existsSync(join(pluginDir, tool))) fail(`${label}: ${tool} missing`);
+  }
+  if (!read("docs/harness/workflow.md")) fail(`${label}: docs/harness/workflow.md missing`);
+  try {
+    const hooks = JSON.parse(read("hooks/hooks.json")).hooks;
+    const root = label === "claude" ? "CLAUDE_PLUGIN_ROOT" : "PLUGIN_ROOT";
+    const expected = `python3 "\${${root}}/tools/kata-record.py" --hook ${label}`;
+    for (const event of ["Stop", "SubagentStart", "SubagentStop"]) {
+      if (!hooks?.[event]?.some(({ matcher, hooks }) =>
+        !matcher && hooks?.some(({ type, command }) => type === "command" && command === expected))) {
+        fail(`${label}: hooks/hooks.json does not run the recorder for ${event}`);
+      }
+    }
+  } catch {
+    fail(`${label}: hooks/hooks.json missing or invalid`);
   }
 }
 

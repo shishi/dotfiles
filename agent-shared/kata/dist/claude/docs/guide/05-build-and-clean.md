@@ -1,5 +1,7 @@
 # Build the change and clean the diff
 
+For a kata skill shown as `/name` in an example, use `/kata:name` in Claude Code or attach `$kata:name` in Codex. Keep the prompt after the skill name.
+
 The build playbooks share one discipline. Say what you observed, and let the playbook demand the evidence. This page shows what to put in the prompt for each common build task, then the cleanup habit that keeps diffs reviewable.
 
 ## Prompt each build playbook with what you know
@@ -56,7 +58,7 @@ In context, that's enough. [`/tdd`](../../skills/tdd/SKILL.md) writes the smalle
 
 ## Clean before you commit
 
-The [Opening a PR playbook](../../skills/kata-mode/playbooks/opening-a-pr.md) runs `/deslop` on the diff before each commit, and kata-mode applies [`/unslop`](../../skills/unslop/SKILL.md) to the PR description and commit bodies. `/deslop` ships in the `cursor-team-kit` plugin, not in kata. If you don't have it, ask for the same outcome in plain words: remove narrating comments, unsupported guards, dead compatibility paths, and unrelated edits.
+The [Opening a PR playbook](../../skills/kata-mode/playbooks/opening-a-pr.md) runs `/deslop` on the diff before each commit, and kata-mode applies [`/unslop`](../../skills/unslop/SKILL.md) to the PR description and commit bodies. The dotfiles skill catalog provides `deslop` separately. If you don't have it, ask for the same outcome in plain words: remove narrating comments, unsupported guards, dead compatibility paths, and unrelated edits.
 
 For prose, `/unslop` takes a target and any extra rules you have:
 

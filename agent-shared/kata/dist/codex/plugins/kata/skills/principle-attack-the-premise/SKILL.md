@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Attack the Premise
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 When two or more fixes that share one premise have failed the same gate, suspect the premise, not the fixes.
 
 - Write the premise down: the one sentence every failed fix assumed.

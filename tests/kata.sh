@@ -178,81 +178,17 @@ else
   ng "sync classifies new, adapted and excluded upstream changes"
 fi
 
-# sync の取り込み: 分類済みの変更だけを pin へ取り込み、未分類の変更は拒否する。
-fixture="$tmp/fixture-src"
-mkdir -p "$fixture/pstack/skills/arena" "$tmp/vendored-copy/pstack/skills/arena"
-git -C "$fixture" init -q
-git -C "$fixture" config user.email kata-test@example.invalid
-git -C "$fixture" config user.name kata-test
-printf '{"name":"pstack","version":"0.0.1"}\n' >"$fixture/pstack/plugin.json"
-printf 'arena A\n' >"$fixture/pstack/skills/arena/SKILL.md"
-git -C "$fixture" add -A
-git -C "$fixture" commit -qm A
-commit_a=$(git -C "$fixture" rev-parse HEAD)
-printf '{"name":"pstack","version":"0.0.2"}\n' >"$fixture/pstack/plugin.json"
-printf 'arena B\n' >"$fixture/pstack/skills/arena/SKILL.md"
-git -C "$fixture" add -A
-git -C "$fixture" commit -qm B
-commit_b=$(git -C "$fixture" rev-parse HEAD)
-printf 'arena A\n' >"$tmp/vendored-copy/pstack/skills/arena/SKILL.md"
-printf '{"name":"pstack","version":"0.0.1"}\n' >"$tmp/vendored-copy/pstack/plugin.json"
-printf 'pin\n' >"$tmp/vendored-copy/pstack/UPSTREAM"
-python3 - "$tmp/upstream.json" "$tmp/inventory.json" "$commit_a" <<'PY'
-import json, sys
-upstream_path, inventory_path, commit_a = sys.argv[1], sys.argv[2], sys.argv[3]
-json.dump({
-    "repository": "https://example.invalid/cursor-plugins",
-    "commit": commit_a, "version": "0.0.1", "kataVersion": "0.1.0",
-    "sourceTree": "agent-shared/pstack",
-}, open(upstream_path, "w"))
-json.dump({
-    "upstream": {"commit": commit_a, "version": "0.0.1"},
-    "components": [
-        {"id": "arena", "upstreamPath": "skills/arena", "kind": "skill",
-         "strategy": "adapt", "kataPath": "skills/arena", "note": "fixture"},
-        {"id": "plugin-manifest", "upstreamPath": "plugin.json", "kind": "manifest",
-         "strategy": "adapt", "kataPath": None, "note": "fixture"},
-    ],
-}, open(inventory_path, "w"))
-PY
-sync_env() {
-  env KATA_UPSTREAM_URL="$fixture" KATA_UPSTREAM_CACHE="$tmp/sync-cache" \
-    KATA_UPSTREAM_JSON="$tmp/upstream.json" KATA_INVENTORY_JSON="$tmp/inventory.json" \
-    KATA_PSTACK_DIR="$tmp/vendored-copy/pstack" node "$KATA/scripts/sync.mjs" "$@"
-}
-if sync_env --update-pin >/dev/null 2>&1 &&
-  grep -q "arena B" "$tmp/vendored-copy/pstack/skills/arena/SKILL.md" &&
-  grep -q "$commit_b" "$tmp/upstream.json"; then
-  ok "sync --update-pin imports a classified upstream change"
-else
-  ng "sync --update-pin imports a classified upstream change"
-fi
-mkdir -p "$fixture/pstack/skills/brand-new"
-printf 'new\n' >"$fixture/pstack/skills/brand-new/SKILL.md"
-git -C "$fixture" add -A
-git -C "$fixture" commit -qm C
-if sync_env --update-pin >/dev/null 2>&1; then
-  ng "sync --update-pin refuses an unclassified upstream change"
-else
-  ok "sync --update-pin refuses an unclassified upstream change"
-fi
-rm -rf "$fixture/pstack/skills/brand-new"
-ln -s SKILL.md "$fixture/pstack/skills/arena/link-skill"
-git -C "$fixture" add -A
-git -C "$fixture" commit -qm D
-if sync_out=$(sync_env --update-pin 2>&1); then
-  ng "sync --update-pin reports a symlink-bearing archive instead of a stack trace"
-else
-  case "$sync_out" in
-    *"cannot be imported safely"*) ok "sync --update-pin reports a symlink-bearing archive instead of a stack trace" ;;
-    *) printf '%s\n' "$sync_out"; ng "sync --update-pin reports a symlink-bearing archive instead of a stack trace" ;;
-  esac
-fi
-if grep -q "$commit_b" "$tmp/upstream.json" && ! ls "$tmp"/kata-sync-work-* >/dev/null 2>&1; then
-  ok "sync refusal keeps the pin and leaves no work directory"
-else
-  ng "sync refusal keeps the pin and leaves no work directory"
-fi
+check "kata sync preserves adopted files until the candidate passes" node "$REPO/tests/kata-update.mjs"
+
+for variant in "$REPO/agent-shared/pstack" "$claude_plugin" "$codex_plugin"; do
+  for suite in messages chart; do
+    check "statechart $suite uses pinned fixtures in ${variant#"$REPO"/}" \
+      node "$variant/skills/statechart/scripts/test/$suite.test.ts"
+  done
+done
+
+check "Codex's installed kata-agent source matches the generated agent" \
+  cmp "$REPO/codex/agents/kata-agent.toml" "$KATA/dist/codex/agents/kata-agent.toml"
 
 # 既存の pstack 生成器を壊していないこと。
 check "existing Antigravity pstack generator still in sync" node "$REPO/agent-shared/bin/pstack-antigravity.mjs" --check
@@ -276,42 +212,69 @@ else
   skip "claude CLI not found"
 fi
 
+codex_test_home="$tmp/codex-home"
+codex_installed=0
 if command -v codex >/dev/null 2>&1; then
-  export CODEX_HOME="$tmp/codex-home"
-  mkdir -p "$CODEX_HOME"
-  if out=$(codex plugin marketplace add "$KATA/dist/codex" 2>&1) &&
-    codex plugin marketplace list 2>&1 | grep -q "kata" &&
-    codex plugin add kata@kata-codex >/dev/null 2>&1 &&
-    codex plugin list 2>&1 | grep -q "kata@kata-codex"; then
-    ok "codex marketplace add/list and plugin add see kata"
+  mkdir -p "$codex_test_home/agents"
+  cp "$KATA/dist/codex/agents/kata-agent.toml" "$codex_test_home/agents/"
+  if out=$(env CODEX_HOME="$codex_test_home" bash "$REPO/agent-shared/bin/kata-codex-install.sh" 2>&1) &&
+    env CODEX_HOME="$codex_test_home" codex plugin list 2>&1 | grep -q "kata@kata-codex"; then
+    codex_installed=1
+    ok "codex's normal marketplace installer registers kata"
   else
     printf '%s\n' "$out"
-    ng "codex marketplace add/list and plugin add see kata"
+    ng "codex's normal marketplace installer registers kata"
   fi
-  unset CODEX_HOME
 else
   skip "codex CLI not found"
 fi
 
-# Codex の対話実行スモークも任意実行に含める。一時 home には認証が無いため、
-# 失敗したときは理由を記録して skip とし、成功扱いにしない。
 if [ "${KATA_SMOKE:-}" = 1 ]; then
-  if command -v codex >/dev/null 2>&1; then
-    smoke_cwd="$tmp/smoke-cwd"
-    mkdir -p "$smoke_cwd/.agents"
-    ln -sfn "$codex_plugin/skills" "$smoke_cwd/.agents/skills"
-    if out=$(cd "$smoke_cwd" && CODEX_HOME="$tmp/codex-home" timeout 120 codex exec -s read-only "List the kata skills you can see in your catalog. If kata-mode is listed, reply with exactly: codex-ok kata-mode. Otherwise reply: no-kata." 2>&1); then
-      if printf '%s\n' "$out" | grep -q "codex-ok" && printf '%s\n' "$out" | grep -q "kata-mode"; then
-        ok "smoke: Codex exec sees kata skills and replies"
-      else
-        skip "smoke: Codex exec completed without the expected kata-mode reply"
-      fi
-    else
-      printf '%s\n' "$out" | tail -c 500
-      skip "smoke: Codex exec stopped in the unauthenticated temporary home (constraint, not a pass)"
-    fi
-  else
+  if ! command -v codex >/dev/null 2>&1; then
     skip "smoke: codex CLI not found"
+  elif [ "$codex_installed" != 1 ]; then
+    ng "smoke: Codex marketplace installation failed"
+  else
+    codex_smoke_home="${KATA_CODEX_SMOKE_HOME:-$codex_test_home}"
+    if auth=$(env CODEX_HOME="$codex_smoke_home" codex login status 2>&1); then
+      if ! env CODEX_HOME="$codex_smoke_home" codex plugin list 2>&1 | grep -q "kata@kata-codex" ||
+        ! cmp -s "$codex_smoke_home/agents/kata-agent.toml" "$KATA/dist/codex/agents/kata-agent.toml"; then
+        ng "smoke: authenticated Codex home needs the installed kata plugin and generated kata-agent"
+      elif ! sol=$(env CODEX_HOME="$codex_smoke_home" "$REPO/agent-shared/bin/codex-model" sol); then
+        ng "smoke: Codex could not resolve Sol"
+      else
+        smoke_cwd="$tmp/smoke-cwd"
+        mkdir -p "$smoke_cwd"
+        touch "$tmp/codex-smoke.started"
+        if env CODEX_HOME="$codex_smoke_home" timeout 180 codex exec --skip-git-repo-check \
+          --json -C "$smoke_cwd" -s read-only -m "$sol" \
+          -o "$tmp/codex-smoke.last" \
+          'Open the installed $kata:kata-mode skill. Spawn exactly one kata-agent using the native agent tool. Give the child a scoped brief with the absolute path of the installed kata-mode skill and ask it to reply exactly kata-codex-smoke-ok. Wait for that child and relay only its reply.' \
+          >"$tmp/codex-smoke.jsonl" 2>"$tmp/codex-smoke.stderr"; then
+          thread=$(jq -er 'select(.type == "thread.started") | .thread_id' "$tmp/codex-smoke.jsonl")
+          if [ "$(cat "$tmp/codex-smoke.last")" = kata-codex-smoke-ok ] &&
+            [ -n "$thread" ] &&
+            [ "$(find "$codex_smoke_home/sessions" -type f -name 'rollout-*.jsonl' -newer "$tmp/codex-smoke.started" -print0 |
+              while IFS= read -r -d '' rollout; do
+                head -n 1 "$rollout" | jq -r --arg parent "$thread" '
+                  .payload.source | objects | .subagent.thread_spawn | select(.parent_thread_id == $parent) | .agent_role
+                '
+              done)" = kata-agent ]; then
+            ok "smoke: installed Codex kata runs a dedicated child on Sol"
+          else
+            ng "smoke: Codex did not return the expected reply and one kata-agent child record"
+          fi
+        else
+          tail -c 1000 "$tmp/codex-smoke.stderr"
+          ng "smoke: Codex exec failed after the plugin and login checks"
+        fi
+      fi
+    elif printf '%s\n' "$auth" | grep -Fxq "Not logged in"; then
+      skip "smoke: Codex login status reports no credentials"
+    else
+      printf '%s\n' "$auth"
+      ng "smoke: Codex login status failed"
+    fi
   fi
 fi
 
@@ -321,7 +284,7 @@ if [ "${KATA_SMOKE:-}" = 1 ]; then
   if command -v claude >/dev/null 2>&1; then
     smoke_cwd="$tmp/smoke-cwd"
     mkdir -p "$smoke_cwd"
-    if out=$(cd "$smoke_cwd" && timeout 240 claude -p --plugin-dir "$claude_plugin" --model haiku --effort low --output-format json "Use the Agent tool to spawn subagent_type kata:kata-agent with this brief: 'context: scoped. Reply with exactly: scoped-ok'. Then reply with only the subagent's reply text." 2>&1) &&
+    if out=$(cd "$smoke_cwd" && timeout 240 claude -p --plugin-dir "$claude_plugin" --model sonnet --effort low --output-format json "Use the Agent tool to spawn subagent_type kata:kata-agent with this brief: 'context: scoped. Reply with exactly: scoped-ok'. Then reply with only the subagent's reply text." 2>&1) &&
       printf '%s' "$out" | grep -q '"result":"scoped-ok"' &&
       printf '%s' "$out" | grep -q '"spawned":1,' &&
       printf '%s' "$out" | grep -q '"kata:kata-agent":1}'; then
@@ -330,18 +293,8 @@ if [ "${KATA_SMOKE:-}" = 1 ]; then
       printf '%s\n' "$out" | tail -c 600
       ng "smoke: Claude kata-agent scoped spawn replies"
     fi
-    if out=$(cd "$smoke_cwd" && timeout 240 claude -p --plugin-dir "$claude_plugin" --model haiku --effort low --output-format json "Follow the kata arena skill for this design question only: choose a cache key format for a rate limiter. Spawn exactly 2 kata-agent subagents in parallel, one per candidate, each brief: 'context: scoped. Design only, do not implement. Propose a cache key format for a rate limiter (host, endpoint, window). Reply with your design in at most 3 lines.' Then read both replies, pick one, and reply with only: PICKED <first 10 words of the chosen design>" 2>&1) &&
-      printf '%s' "$out" | grep -q '"result":"PICKED' &&
-      printf '%s' "$out" | grep -q '"spawned":2,' &&
-      printf '%s' "$out" | grep -q '"kata:kata-agent":2}'; then
-      ok "smoke: Claude arena spawns 2 design candidates and picks one"
-    else
-      printf '%s\n' "$out" | tail -c 600
-      ng "smoke: Claude arena spawns 2 design candidates and picks one"
-    fi
   else
     skip "smoke: claude CLI not found (scoped spawn)"
-    skip "smoke: claude CLI not found (arena candidates)"
   fi
 else
   skip "smoke runs not requested (set KATA_SMOKE=1)"

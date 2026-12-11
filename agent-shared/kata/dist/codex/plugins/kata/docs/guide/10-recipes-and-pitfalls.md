@@ -1,5 +1,7 @@
 # Recipes and pitfalls
 
+For a kata skill shown as `/name` in an example, use `/kata:name` in Claude Code or attach `$kata:name` in Codex. Keep the prompt after the skill name.
+
 Prompts worth copying, then the mistakes everyone makes once. Swap in your own paths and finish conditions. The recipes are deliberately informal. That's how they get typed in practice, and the skills read intent fine.
 
 ![She tastes a finished dish while robots cook from a recipe box, with pinned cards reading /how, /tdd, and /loop above the counter.](./images/recipes.jpg)
@@ -163,7 +165,7 @@ To watch the catch-up instead, run [`/ketchup-video`](../../skills/ketchup-video
 ## The pitfalls
 
 - **Enumerating skills in the prompt.** "use /architect, then /arena, then review-gate" reorders steps the playbook already sequences. State the goal and constraints. Name a skill only to override a default.
-- **A vague finish condition.** "make it better" gives `/loop` nothing to check. Give a command or artifact that can pass or fail.
+- **A vague finish condition.** Give the watcher a command or artifact whose result determines when the task is done.
 - **Leading with your theory of the cause.** The agent searches wherever you pointed. Ask it to restate the problem first, then share your hunch.
 - **Taking the first design.** One attempt locks in the first shape the model thought of. Ask for prototypes or `/architect` and pick from evidence.
 - **Polishing an abstract plan.** Reviewing a plan with no code behind it invents risks that will never happen. Settle the open questions with prototypes, then review what got built.

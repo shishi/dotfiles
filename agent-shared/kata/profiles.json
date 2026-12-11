@@ -14,7 +14,8 @@
       "candidates": [
         { "harness": "claude", "model": "inherit", "reasoning": "inherit" },
         { "harness": "codex", "model": "inherit", "reasoning": "inherit" }
-      ]
+      ],
+      "judge": {}
     },
     "harnessDefaults": {
       "claude": { "model": "inherit", "reasoning": "inherit" },
@@ -29,7 +30,7 @@
       "swarm workers": "implementation",
       "architect runners": "architecture",
       "arena runners": "arena.candidates",
-      "arena cross-judge pool": "arena.candidates"
+      "arena cross-judge pool": "arena.judge"
     }
   },
   "principles": {

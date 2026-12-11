@@ -1,332 +1,364 @@
 #!/usr/bin/env python3
-"""kata の実行イベントと既存の agent-runs 記録を集計する。
-
-- cumulative なトークン使用量は (session_id, run_id) ごとに最後の値だけを数える。
-- incremental な使用量はイベントごとに合計する (試行ごとの使用量)。
-- 親と子は別 run_id で数え、同じ run_id の複製は二重に数えない。
-- トークンの出所 (measured / estimated / unavailable) を区別し、取得不能を 0 として扱わない。
-- LLM は起動しない。入力が無い項目は null と notes で示す。
-"""
+"""Summarize Kata runs, reviews, and provider-specific usage."""
 
 import argparse
-import json
-import os
-import sys
 from collections import defaultdict
+import json
+import math
+import os
+from pathlib import Path
+import sys
 
 
-def norm_usage(raw):
-    if not isinstance(raw, dict):
-        return {"source": "unavailable", "kind": "incremental"}
-    out = {}
-    for key in ("input_tokens", "output_tokens", "cached_input_tokens",
-                "cache_read_input_tokens", "cache_creation_input_tokens",
-                "reasoning_tokens", "total_tokens"):
-        if isinstance(raw.get(key), (int, float)):
-            out[key] = raw[key]
-    out["source"] = raw.get("source") if raw.get("source") in ("measured", "estimated", "unavailable") else (
-        "measured" if out else "unavailable")
-    out["kind"] = raw.get("kind") if raw.get("kind") in ("cumulative", "incremental") else "incremental"
-    return out
+TOKEN_NAMES = {
+    'input_tokens': 'input', 'output_tokens': 'output', 'cached_input_tokens': 'cached_input',
+    'cache_read_input_tokens': 'cache_read', 'cache_creation_input_tokens': 'cache_creation',
+    'cache_write_input_tokens': 'cache_write', 'reasoning_tokens': 'reasoning', 'total_tokens': 'total',
+}
+COUNTERS = ('api_calls', 'api_cost_usd', 'estimated_cost_usd')
+METRICS = (*TOKEN_NAMES, *COUNTERS)
+DEFINITIONS = {
+    'claude': 'Input excludes cache reads and writes. Total includes both caches and output.',
+    'codex': 'Cached input is part of input. Reasoning output is a breakdown of output. Preserve the CLI total when present.',
+}
+END_STATES = {'done', 'partial', 'blocked', 'error', 'cancelled'}
 
 
-def load_events(path):
-    events = []
+def is_number(value):
+    return type(value) is int and value >= 0 or type(value) is float and math.isfinite(value) and value >= 0
+
+
+def sum_known(values):
+    known = [value for value in values if is_number(value)]
+    return sum(known) if known else None
+
+
+def read_events(path):
     try:
-        with open(path, encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
+        with path.open(encoding='utf-8', errors='replace') as stream:
+            for line in stream:
                 try:
-                    obj = json.loads(line)
+                    event = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(obj, dict):
-                    events.append(obj)
+                if isinstance(event, dict) and isinstance(event.get('run_id'), str) and event['run_id']:
+                    yield event
     except OSError:
-        pass
-    return events
+        return
 
 
-def load_agent_runs(directory):
-    events = []
-    if not directory or not os.path.isdir(directory):
-        return events
-    for name in sorted(os.listdir(directory)):
-        path = os.path.join(directory, name)
-        if not os.path.isfile(path):
-            continue
+def read_agent_runs(directory):
+    if not directory.is_dir():
+        return
+    for path in sorted(directory.glob('run-*')):
         try:
-            with open(path, encoding="utf-8") as fh:
-                rec = json.load(fh)
+            record = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        if not isinstance(rec, dict):
+        if not isinstance(record, dict) or record.get('provider') not in ('claude', 'codex', 'agy'):
             continue
-        usage = norm_usage(rec.get("usage") or {})
-        usage["kind"] = "incremental"
-        events.append({
-            "task_id": None,
-            "run_id": f"agent-run:{name}",
-            "session_id": None,
-            "harness": rec.get("provider"),
-            "model": rec.get("requested_model"),
-            "reasoning": rec.get("effort"),
-            "status": rec.get("task_status"),
-            "started_at": rec.get("started_at"),
-            "finished_at": rec.get("finished_at"),
-            "duration_seconds": rec.get("duration_seconds"),
-            "steps": [rec.get("role")] if rec.get("role") else [],
-            "usage": usage,
-        })
-    return events
+        actual_models = record.get('actual_models')
+        if not isinstance(actual_models, list):
+            actual_models = []
+        model = actual_models[0] if len(actual_models) == 1 else 'multiple' if actual_models else record.get('requested_model')
+        usage = record.get('usage')
+        yield {key: value for key, value in {
+            'run_id': f'agent-run:{path.name}', 'agent_run_id': path.name, 'session_id': record.get('session_id'),
+            'harness': record['provider'], 'model': model, 'actual_models': actual_models or None,
+            'reasoning': record.get('effort'), 'status': record.get('task_status'),
+            'started_at': record.get('started_at'), 'finished_at': record.get('finished_at'),
+            'duration_seconds': record.get('duration_seconds'), 'reworks': record.get('rework_count'),
+            'steps': [record['role']] if isinstance(record.get('role'), str) else [],
+            'usage': {**usage, 'kind': 'cumulative'} if isinstance(usage, dict) and usage else None,
+        }.items() if value is not None}
 
 
-def dedup(events):
-    """完全な重複は 1 件にし、cumulative は最後の 1 件にする。run の同一性は (session_id, run_id)。"""
-    seen = set()
-    unique = []
-    for ev in events:
-        fingerprint = json.dumps(
-            {k: ev.get(k) for k in ("task_id", "run_id", "session_id", "status", "started_at", "finished_at", "usage", "review_gate", "context_mode", "harness", "model", "playbook", "skills")},
-            sort_keys=True, ensure_ascii=False, default=str)
-        if fingerprint in seen:
+def merge_runs(events, agent_runs):
+    aliases = {}
+    agent_aliases = {}
+    session_aliases = {}
+    native_aliases = {}
+    for event in events:
+        run_id = event['run_id']
+        agent_id = event.get('agent_run_id')
+        if isinstance(agent_id, str):
+            aliases[run_id] = agent_aliases.setdefault(agent_id, run_id)
+    for event in events:
+        run_id = event['run_id']
+        session = (event.get('harness'), event.get('session_id'))
+        parent = event.get('parent_run_id')
+        if isinstance(parent, str) and all(isinstance(part, str) for part in session):
+            root = aliases.get(parent, parent)
+            canonical = native_aliases.setdefault((root, *session), aliases.get(run_id, run_id))
+            aliases[run_id] = canonical
+            session_aliases.setdefault(session, set()).add(canonical)
+
+    runs = {}
+    for event in [*agent_runs, *events]:
+        run_id = event['run_id']
+        if run_id.startswith('agent-run:'):
+            key = (event.get('harness'), event.get('session_id'))
+            matching = session_aliases.get(key, ())
+            if len(matching) == 1:
+                run_id = next(iter(matching))
+            run_id = agent_aliases.get(event['agent_run_id'], run_id)
+        run_id = aliases.get(run_id, run_id)
+        run = runs.setdefault(run_id, {'run_id': run_id, 'reviews': {}, 'samples': {},
+                                       'skills': set(), 'steps': set(), 'child_run_ids': set(), 'review_target_ids': set()})
+        for key in ('task_id', 'parent_run_id', 'session_id', 'parent_session_id', 'harness', 'model',
+                    'actual_models', 'reasoning', 'kata_version', 'upstream_commit', 'context_mode',
+                    'config', 'playbook', 'status', 'acceptance', 'duration_seconds', 'tests'):
+            if event.get(key) is not None:
+                run[key] = event[key]
+        for key in ('started_at', 'finished_at', 'retries', 'reworks', 'agent_launches'):
+            if is_number(event.get(key)):
+                op = min if key == 'started_at' else max
+                run[key] = op(run.get(key, event[key]), event[key])
+        for key in ('skills', 'steps', 'child_run_ids', 'review_target_ids'):
+            if isinstance(event.get(key), list):
+                run[key].update(value for value in event[key] if isinstance(value, str))
+        if isinstance(usage := event.get('usage'), dict):
+            sample = event.get('event_id') or json.dumps(usage, sort_keys=True)
+            run['samples'].pop(sample, None)
+            run['samples'][sample] = usage
+        review = event.get('review_gate')
+        if isinstance(review, dict) and type(review.get('attempt')) is int and review['attempt'] > 0:
+            target = review.get('target_id')
+            if not isinstance(target, str):
+                target = None
+            attempt = run['reviews'].setdefault((target, review['attempt']), {})
+            for lane in ('spec', 'correctness'):
+                if review.get(lane) in ('pass', 'fail'):
+                    attempt[lane] = review[lane]
+
+    for run in runs.values():
+        if parent := run.get('parent_run_id'):
+            run['parent_run_id'] = aliases.get(parent, parent)
+        run['usage'] = run_usage(run.pop('samples').values(), run.get('harness'))
+        if 'started_at' in run and 'finished_at' in run and run['finished_at'] >= run['started_at']:
+            run['duration_seconds'] = run['finished_at'] - run['started_at']
+    return runs
+
+
+def run_usage(samples, harness):
+    accumulated = [sample for sample in samples if sample.get('kind') == 'cumulative']
+    selected = accumulated[-1:] if accumulated else samples
+    combined = ('input_tokens', 'output_tokens')
+    if harness == 'claude':
+        combined += ('cache_read_input_tokens', 'cache_creation_input_tokens')
+    normalized = []
+    for sample in selected:
+        values = {} if sample.get('source') == 'unavailable' else {
+            key: sample[key] for key in METRICS if is_number(sample.get(key))}
+        if 'total_tokens' not in values and harness in DEFINITIONS and all(key in values for key in combined):
+            values['total_tokens'] = sum(values[key] for key in combined)
+        normalized.append(values)
+    totals = {}
+    for metric in METRICS:
+        values = [sample.get(metric) for sample in normalized]
+        if values and all(value is not None for value in values):
+            totals[metric] = sum(values)
+    sources = {'estimated' if sample.get('source') == 'estimated' else 'measured' for sample in selected}
+    has_tokens = any(metric in totals for metric in TOKEN_NAMES)
+    totals['source'] = ('mixed' if len(sources) > 1 else next(iter(sources))) if has_tokens else 'unavailable'
+    return totals
+
+
+def roots_for_runs(runs):
+    roots = {}
+    for run_id, run in runs.items():
+        cursor = run
+        visited = {run_id}
+        while (parent := cursor.get('parent_run_id')) in runs and parent not in visited:
+            visited.add(parent)
+            cursor = runs[parent]
+        if cursor.get('parent_run_id') or not cursor.get('task_id'):
             continue
-        seen.add(fingerprint)
-        unique.append(ev)
-    cumulative = {}
-    kept = []
-    for idx, ev in enumerate(unique):
-        usage = ev.get("usage") or {}
-        key = (ev.get("session_id"), ev.get("run_id"))
-        if usage.get("kind") == "cumulative" and ev.get("run_id"):
-            cumulative[key] = (idx, ev)
-        else:
-            kept.append(ev)
-    kept.extend(ev for _, ev in cumulative.values())
-    return kept
+        roots[run_id] = cursor['run_id']
+        for key in ('task_id', 'context_mode', 'config', 'playbook', 'kata_version', 'upstream_commit'):
+            if key in cursor:
+                run.setdefault(key, cursor[key])
+    return roots
 
 
-def token_totals(events):
-    totals = {"input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0,
-              "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0,
-              "reasoning_tokens": 0, "total_tokens": 0}
-    present = set()
-    sources = set()
-    unavailable = 0
-    for ev in events:
-        usage = ev.get("usage") or {}
-        sources.add(usage.get("source", "unavailable"))
-        if usage.get("source") == "unavailable" and not any(k in usage for k in totals):
-            unavailable += 1
-            continue
-        for key in totals:
-            if isinstance(usage.get(key), (int, float)):
-                totals[key] += usage[key]
-                present.add(key)
-        if "total_tokens" not in usage and "input_tokens" in usage:
-            totals["total_tokens"] += usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
-            present.add("total_tokens")
-    result = {}
-    for key in totals:
-        result[key] = totals[key] if key in present else None
-    return result, sources, unavailable
+def usage_summary(runs, attributed=False):
+    sources = {run['usage']['source'] for run in runs}
+    source = next(iter(sources)) if len(sources) == 1 else 'mixed' if sources else 'unavailable'
+    if attributed and source not in ('unavailable', 'mixed'):
+        source = 'estimated'
+    return {**{metric: sum_known(run['usage'].get(metric) for run in runs) for metric in METRICS},
+            'runs': len(runs), 'token_source': source,
+            'unavailable_runs': sum(run['usage']['source'] == 'unavailable' for run in runs),
+            'missing_metrics': {metric: sum(metric not in run['usage'] for run in runs) for metric in METRICS},
+            'duration_seconds': sum_known(run.get('duration_seconds') for run in runs),
+            'reworks': sum_known(run.get('reworks') for run in runs),
+            'retries': sum_known(run.get('retries') for run in runs)}
 
 
-def review_stats(events):
-    attempts = []
-    for ev in events:
-        rg = ev.get("review_gate")
-        if isinstance(rg, dict) and isinstance(rg.get("attempt"), (int, float)):
-            attempts.append((ev, rg))
-    if not attempts:
-        return {"attempts": 0, "first_pass_rate": None, "spec_fail_rate": None,
-                "correctness_fail_rate": None, "first_pass_tasks": 0, "first_pass_passed": 0}
-    # 初回通過率はタスクごと: 各タスクの最初の attempt==1 が両レーン pass かを数える。
-    first_by_task = {}
-    order = []
-    for ev, rg in attempts:
-        key = ev.get("task_id") or ev.get("run_id") or ev.get("session_id")
-        if key is None:
-            key = ("event", len(order))
-        if rg.get("attempt") == 1 and key not in first_by_task:
-            first_by_task[key] = (rg.get("spec") == "pass" and rg.get("correctness") == "pass")
-            order.append(key)
-    passed = sum(1 for ok in first_by_task.values() if ok)
-    spec_fails = sum(1 for _, rg in attempts if rg.get("spec") == "fail")
-    correct_fails = sum(1 for _, rg in attempts if rg.get("correctness") == "fail")
-    return {
-        "attempts": len(attempts),
-        "first_pass_rate": (passed / len(first_by_task)) if first_by_task else None,
-        "first_pass_tasks": len(first_by_task),
-        "first_pass_passed": passed,
-        "spec_fail_rate": spec_fails / len(attempts),
-        "correctness_fail_rate": correct_fails / len(attempts),
-    }
-
-
-def bucket(events, keyfn, attributed=False):
+def provider_usage(runs):
     groups = defaultdict(list)
-    for ev in events:
-        for key in keyfn(ev):
-            if key is not None:
-                groups[key].append(ev)
-    out = {}
-    for key, evs in groups.items():
-        totals, sources, _ = token_totals(evs)
-        # Skill / Playbook / 工程への帰属は実行単位の使用量の割り当てであり、実測値ではない。
-        source = "estimated" if attributed else (sorted(sources)[0] if len(sources) == 1 else "mixed")
-        out[key] = {
-            "runs": len({e.get("run_id") for e in evs if e.get("run_id")}),
-            "input_tokens": totals["input_tokens"],
-            "output_tokens": totals["output_tokens"],
-            "reasoning_tokens": totals["reasoning_tokens"],
-            "total_tokens": totals["total_tokens"],
-            "token_source": source,
-        }
-    return out
+    for run in runs:
+        groups[run.get('harness', 'unknown')].append(run)
+    return {name: usage_summary(members) for name, members in groups.items()}
 
 
-def aggregate(events):
-    for ev in events:
-        ev["usage"] = norm_usage(ev.get("usage"))
-    events = dedup(events)
+def breakdown(runs, attributed=False):
+    summary = usage_summary(runs, attributed)
+    by_provider = provider_usage(runs)
+    if len(by_provider) > 1:
+        summary.update({metric: None for metric in METRICS})
+        summary['token_source'] = 'mixed'
+    return {**summary, 'tokens_by_harness': by_provider}
 
-    tasks = {}
-    by_task = defaultdict(list)
-    for ev in events:
-        if ev.get("task_id"):
-            by_task[ev["task_id"]].append(ev)
-    for task_id, evs in by_task.items():
-        totals, sources, unavailable = token_totals(evs)
-        tasks[task_id] = {
-            "runs": len({e.get("run_id") for e in evs if e.get("run_id")}),
-            "tokens": {
-                "input": totals["input_tokens"],
-                "output": totals["output_tokens"],
-                "cached_input": totals["cached_input_tokens"],
-                "cache_read": totals["cache_read_input_tokens"],
-                "cache_creation": totals["cache_creation_input_tokens"],
-                "reasoning": totals["reasoning_tokens"],
-                "total": totals["total_tokens"],
-                "source": "unavailable" if unavailable and len(evs) == unavailable else (
-                    sorted(sources)[0] if len(sources) == 1 else "mixed"),
-                "unavailable_runs": unavailable,
-            },
-            "review_gate": review_stats(evs),
-            "retries": sum(max(
-                (e.get("retries") for e in evs if e.get("run_id") == run_id and isinstance(e.get("retries"), (int, float))),
-                default=0) for run_id in {e.get("run_id") for e in evs if e.get("run_id")}),
-            "statuses": sorted({e.get("status") for e in evs if e.get("status")}),
-        }
-        if totals["input_tokens"] is None and unavailable:
-            tasks[task_id]["tokens"]["input"] = None
 
-    return {
-        "events": len(events),
-        "tasks": tasks,
-        "by_harness": bucket(events, lambda e: [e.get("harness")]),
-        "by_model": bucket(events, lambda e: [e.get("model")]),
-        "by_context_mode": bucket(events, lambda e: [e.get("context_mode")]),
-        "by_skill": bucket(events, lambda e: e.get("skills") or [], attributed=True),
-        "by_playbook": bucket(events, lambda e: [e.get("playbook")], attributed=True),
-        "by_step": bucket(events, lambda e: e.get("steps") or [], attributed=True),
-        "by_kata_version": bucket(events, lambda e: [e.get("kata_version")]),
-    }
+def rate(passed, total):
+    return passed / total if total else None
+
+
+def review_stats(root_runs):
+    first = []
+    attempts = []
+    reruns = 0
+    for run in root_runs:
+        reviews = run['reviews']
+        attempts.extend(reviews.values())
+        reruns += sum(attempt > 1 for _, attempt in reviews)
+        targets = run['review_target_ids'] | {target for target, _ in reviews}
+        initial = [reviews.get((target, 1), {}) for target in targets]
+        if any('fail' in lanes.values() for lanes in initial):
+            first.append(False)
+        elif initial and all(lanes.get('spec') == lanes.get('correctness') == 'pass' for lanes in initial):
+            first.append(True)
+    results = {'attempts': len(attempts), 'reruns': reruns, 'first_pass_tasks': len(first),
+               'first_pass_passed': sum(first), 'first_pass_rate': rate(sum(first), len(first)),
+               'first_pass_unavailable': len(root_runs) - len(first)}
+    for lane in ('spec', 'correctness'):
+        verdicts = [attempt[lane] for attempt in attempts if lane in attempt]
+        results[f'{lane}_fail_rate'] = rate(verdicts.count('fail'), len(verdicts))
+        results[f'{lane}_unavailable'] = len(attempts) - len(verdicts)
+    return results
+
+
+def task_stats(root_runs, members):
+    done = sum(run.get('status') == 'done' for run in root_runs)
+    finished = [run for run in root_runs if run.get('status') in END_STATES]
+    durations = [run.get('duration_seconds') for run in finished]
+    tests = [run['tests'] for run in members if isinstance(run.get('tests'), dict)]
+    passed = sum_known(test.get('passed') for test in tests)
+    failed = sum_known(test.get('failed') for test in tests)
+    test_rate = rate(passed, passed + failed) if passed is not None and failed is not None else None
+    acceptance = [run['acceptance'] for run in root_runs if run.get('acceptance') in ('pass', 'fail')]
+    summary = breakdown(members)
+    provider_totals = summary['tokens_by_harness']
+    per_task = {name: rate(usage['total_tokens'], done)
+                if not usage['missing_metrics']['total_tokens'] else None
+                for name, usage in provider_totals.items()}
+    known_children = {run['run_id'] for run in members if run.get('parent_run_id')}
+    declared_children = {child for run in members for child in run['child_run_ids']}
+    return {**summary, 'tasks': len(root_runs), 'completed_tasks': done,
+            'unknown_tasks': len(root_runs) - len(finished), 'completion_rate': rate(done, len(finished)),
+            'duration_seconds': sum_known(durations),
+            'unavailable_durations': sum(value is None for value in durations),
+            'agent_launches': max(len(known_children | declared_children),
+                                  sum_known(run.get('agent_launches') for run in members) or 0),
+            'acceptance_rate': rate(acceptance.count('pass'), len(acceptance)),
+            'tests': {'passed': passed, 'failed': failed, 'success_rate': test_rate},
+            'review_gate': review_stats(root_runs),
+            'total_tokens_per_completed_task_by_harness': per_task,
+            'total_tokens_per_completed_task': next(iter(per_task.values())) if len(per_task) == 1 else None}
+
+
+def bucket(runs, key, many=False, attributed=False):
+    groups = defaultdict(list)
+    for run in runs.values():
+        values = run.get(key, ()) if many else (run.get(key),)
+        for value in values:
+            if isinstance(value, str):
+                groups[value].append(run)
+    summaries = {}
+    for value, members in groups.items():
+        summary = breakdown(members, attributed)
+        if len(summary['tokens_by_harness']) == 1 and not attributed:
+            summary.pop('tokens_by_harness')
+        summaries[value] = summary
+    return summaries
+
+
+def default_events():
+    if override := os.environ.get('KATA_EVENTS'):
+        return override
+    root = Path(__file__).resolve().parent.parent
+    for path in (root / 'policies' / 'models.json', root / 'profiles.json'):
+        try:
+            config = json.loads(path.read_text(encoding='utf-8'))
+            if dest := config.get('measurement', {}).get('eventsFile'):
+                return dest
+        except (OSError, ValueError, AttributeError):
+            continue
+    return '~/.local/state/kata/events.jsonl'
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Aggregate kata measurement events.")
-    parser.add_argument("--events", action="append", default=[],
-                        help="events JSONL (repeatable, comma-separated allowed)")
-    parser.add_argument("--agent-runs", default=os.path.expanduser(
-        os.environ.get("KATA_AGENT_RUNS", "~/.local/state/agent-runs")))
-    parser.add_argument("--compare", help="comma-separated context modes or configs to compare")
-    parser.add_argument("--format", choices=["json", "text"], default="json")
+    parser = argparse.ArgumentParser(description='Aggregate Kata measurement events.')
+    parser.add_argument('--events', action='append', default=[], help='events JSONL (repeatable, comma-separated allowed)')
+    parser.add_argument('--agent-runs', default=os.environ.get('KATA_AGENT_RUNS') or str(
+        Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'agent-runs'))
+    parser.add_argument('--compare', help='comma-separated context modes or configs to compare')
+    parser.add_argument('--format', choices=('json', 'text'), default='json')
     args = parser.parse_args()
+    paths = [path for item in args.events for path in item.split(',') if path] or [default_events()]
+    events = [row for path in dict.fromkeys(paths) for row in read_events(Path(path).expanduser())]
+    runs = merge_runs(events, read_agent_runs(Path(args.agent_runs).expanduser()))
+    roots = roots_for_runs(runs)
+    runs_by_root = defaultdict(list)
+    for run_id, root_id in roots.items():
+        runs_by_root[root_id].append(runs[run_id])
+    tasks = defaultdict(list)
+    for root_id in runs_by_root:
+        tasks[runs[root_id]['task_id']].append(root_id)
 
-    paths = []
-    for item in args.events:
-        paths.extend(p for p in item.split(",") if p)
-    if not paths:
-        default_events = os.environ.get("KATA_EVENTS")
-        if not default_events:
-            here = os.path.dirname(os.path.abspath(__file__))
-            for rel in (os.path.join("..", "policies", "models.json"), os.path.join("..", "profiles.json")):
-                try:
-                    with open(os.path.normpath(os.path.join(here, rel)), encoding="utf-8") as fh:
-                        default_events = json.load(fh).get("measurement", {}).get("eventsFile")
-                    if default_events:
-                        break
-                except (OSError, ValueError):
-                    continue
-        paths = [os.path.expanduser(default_events or "~/.local/state/kata/events.jsonl")]
-    events = []
-    for path in paths:
-        events.extend(load_events(os.path.expanduser(path)))
-    # kata イベントと agent-runs の双方に残る同じ実行 (harness・時刻・使用量が完全一致) は片方だけ数える。
-    def run_key(ev):
-        usage = ev.get("usage") or {}
-        return (ev.get("harness"), ev.get("started_at"), ev.get("finished_at"),
-                ev.get("model") or ev.get("requested_model"),
-                usage.get("input_tokens"), usage.get("output_tokens"))
-    from collections import Counter
-    kata_keys = Counter(run_key(e) for e in events)
-    for rec in load_agent_runs(os.path.expanduser(args.agent_runs)):
-        key = run_key(rec)
-        if kata_keys.get(key, 0) > 0:
-            kata_keys[key] -= 1
-            continue
-        events.append(rec)
+    def summarize(root_ids):
+        root_runs = [runs[root_id] for root_id in root_ids]
+        members = [member for root_id in root_ids for member in runs_by_root[root_id]]
+        return task_stats(root_runs, members)
 
-    agg = aggregate(events)
-    notes = []
-    if not events:
-        notes.append("no events found (events files and agent-runs are empty or missing)")
-    agg["notes"] = notes
-    any_missing_reasoning = any(
-        field.get("reasoning_tokens") is None
-        for bucket_name in ("by_harness", "by_model", "by_context_mode")
-        for field in agg[bucket_name].values()
-    )
-    agg["unavailable"] = ["reasoning_tokens where no measured value exists"] if any_missing_reasoning else []
-
+    data = {'events': len(events), 'tasks': {}, 'usage_definitions': DEFINITIONS,
+            'notes': [] if runs else ['No Kata events or agent-run records found.']}
+    for task, root_ids in tasks.items():
+        summary = summarize(root_ids)
+        summary['tokens'] = {**{label: summary[key] for key, label in TOKEN_NAMES.items()},
+                             'source': summary['token_source'], 'unavailable_runs': summary['unavailable_runs']}
+        summary['statuses'] = sorted({runs[root_id]['status'] for root_id in root_ids if 'status' in runs[root_id]})
+        data['tasks'][task] = summary
+    for key, many, attributed in (
+        ('harness', False, False), ('model', False, False), ('context_mode', False, False),
+        ('skills', True, True), ('playbook', False, True), ('steps', True, True),
+        ('kata_version', False, False),
+    ):
+        label = {'skills': 'skill', 'steps': 'step'}.get(key, key)
+        data[f'by_{label}'] = bucket(runs, key, many=many, attributed=attributed)
     if args.compare:
-        modes = [m.strip() for m in args.compare.split(",") if m.strip()]
-        deduped = dedup([{**e, "usage": norm_usage(e.get("usage"))} for e in events])
-        comparisons = {}
-        for mode in modes:
-            evs = [e for e in deduped if e.get("context_mode") == mode or e.get("config") == mode]
-            totals, _, unavailable = token_totals(evs)
-            comparisons[mode] = {
-                "runs": len({e.get("run_id") for e in evs if e.get("run_id")}),
-                "input_tokens": totals["input_tokens"],
-                "output_tokens": totals["output_tokens"],
-                "reasoning_tokens": totals["reasoning_tokens"],
-                "total_tokens": totals["total_tokens"],
-                "unavailable_runs": unavailable,
-                "review_gate": review_stats(evs),
-            }
-        agg["comparisons"] = comparisons
-
-    if args.format == "text":
-        print(f"events: {agg['events']}")
-        for task_id, t in sorted(agg["tasks"].items()):
-            print(f"task {task_id}: runs={t['runs']} input={t['tokens']['input']} "
-                  f"review_first_pass={t['review_gate']['first_pass_rate']}")
-        for mode, comp in (agg.get("comparisons") or {}).items():
-            print(f"{mode}: runs={comp['runs']} input={comp['input_tokens']} "
-                  f"review_first_pass={comp['review_gate']['first_pass_rate']}")
-        for mode in agg["by_context_mode"]:
-            print(f"context {mode}: input={agg['by_context_mode'][mode]['input_tokens']}")
-        if notes:
-            print(f"notes: {notes[0]}")
-        return 0
-
-    print(json.dumps(agg, ensure_ascii=False, indent=2, sort_keys=True))
-    return 0
+        data['comparisons'] = {}
+        for mode in (value.strip() for value in args.compare.split(',')):
+            if mode:
+                data['comparisons'][mode] = summarize([root_id for root_id in runs_by_root
+                    if mode == (runs[root_id].get('config') or runs[root_id].get('context_mode'))])
+    if args.format == 'text':
+        print(f"Kata events: {data['events']}")
+        for label in ('tasks', 'comparisons'):
+            for name, stats in sorted(data.get(label, {}).items()):
+                print(f"{name}: {stats['completed_tasks']}/{stats['tasks']} completed, "
+                      f"{stats['duration_seconds']} s, {stats['retries']} retries, "
+                      f"first review pass rate {stats['review_gate']['first_pass_rate']}")
+                for harness, usage in sorted(stats['tokens_by_harness'].items()):
+                    per_task = stats['total_tokens_per_completed_task_by_harness'][harness]
+                    print(f"  {harness}: {usage['total_tokens']} total tokens, {per_task} per completion, "
+                          f"{usage['unavailable_runs']} unavailable runs")
+        for note in data['notes']:
+            print(note)
+    else:
+        print(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False))
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     sys.exit(main())

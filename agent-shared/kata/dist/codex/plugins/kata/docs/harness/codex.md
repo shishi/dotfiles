@@ -22,7 +22,7 @@ Pass `fork_turns: "none"` on every `spawn_agent` call for a kata brief, so the b
 | --- | --- |
 | `subagent_type: generalPurpose` | Omit `agent_type`. |
 | `poteto-agent`, `comment-sicko` | `agent_type: "kata-agent"`, `agent_type: "comment-sicko"`. |
-| The `model:` line in `kata-agent`'s file | It holds no slug. Pass `model` and `reasoning_effort` on every `spawn_agent` call that uses `kata-agent`, resolved from the Kata model profiles below, so no Cursor slug reaches the API. |
+| The `model:` line in `kata-agent`'s file | Resolve `model` and `reasoning_effort` from the kata profiles. Omit inherited arguments when spawning `kata-agent`. |
 | `readonly: true` | `agent_type: "explorer"`. The brief also says "do not edit files", and you check `git status` afterward. |
 | `readonly: false` | Omit `agent_type`, or keep the role the step names. |
 | `environment: "cloud"` | Tell the worker to create its own `git worktree` on the branch or commit it checks out, and to work only there. |
@@ -40,19 +40,14 @@ Resolve a model family to the current model name with `~/.agent-shared/bin/codex
 | --- | --- |
 | `claude-<family>-<version>-<effort>[-fast]`, such as `claude-opus-5-5-xhigh` | `opus` and `fable` are `astra`, `sonnet` is `sol`, `haiku` is `luna`. Pass the resolved `model` and `reasoning_effort: "<effort>"`. Drop `-fast`. |
 | `gpt-<version>-<family>[-<effort>]` | The resolved `model` for `<family>`, with `reasoning_effort: "<effort>"` when the slug names one. |
-| A `grok-*`, `gemini-*`, or other non-OpenAI slug | Omit `model` so the agent runs on the session model, and say so. |
+| A `grok-*`, `gemini-*`, or other unsupported slug | Report the model as unsupported on Codex. |
 | `auto` or `inherit-parent` | Omit `model`. |
 | The `pstack-models.mdc` rule, `~/.cursor/rules/pstack-models.mdc` | `~/.codex/kata-models.md`. Codex does not load it on its own, so read it before you pick a model for a role. If the file or the role's line is missing, use the role in `policies/models.json` (inherit when unset). |
 | A role value `<family> <effort>`, such as `astra high` | The resolved `model` for `<family>` and `reasoning_effort: "<effort>"`. |
 
 ## setup-kata
 
-Follow `setup-kata` with these changes:
-
-- Detect. The detected models are the families in the model list of the `spawn_agent` description, each with an effort from its reasoning efforts. Write a model as `<family> <effort>`, such as `astra xhigh`. The effort is the last token, so the budget step works as written.
-- Defaults. Setup writes `inherit-parent` for every role unless a detected model is confirmed for it; map a detected slug with the rows above when one is chosen.
-- Write. Write `~/.codex/kata-models.md` with no frontmatter, then the comment lines, the `# budget` line, and one line per role from step 5. Overwrite the whole file. Never put the role lines in `AGENTS.md`.
-- Drop the retired adversarial-reviewers line when an older rule file carries it.
+Read and write the role override in `~/.codex/kata-models.md`. Follow the installed `setup-kata` skill. The file may contain a JSON profile block and older per-playbook role lines. The JSON entry takes precedence for the same role. Leave an unrelated older choice intact.
 
 ## Paths
 
@@ -90,39 +85,22 @@ Arena stays, for design comparison only: architecture, API and interface shape, 
 
 Never use Arena to race the same implementation task, compete finished implementations, compete reviews, or hunt defects adversarially, and do not start it mechanically on small changes. Candidates produce a design artifact (types, signatures, boundaries, rationale, plus a limited prototype only when a design question needs one), never a full implementation. Grafting between candidates means the parent folds design decisions in by hand.
 
-## Kata: subagent context modes
+## Kata delegation
 
-`policies/models.json` sets `context.default` to `scoped`. Every kata subagent brief states its mode.
+Use [the shared workflow](workflow.md#start-a-delegate) for roles, model and effort, context modes, and brief contents. Use the native `spawn_agent` tool with `agent_type: "kata-agent"` and `fork_turns: "none"`. Give each writable slice its own worktree or working directory. Use `wait_agent` to collect results. Keep this role when omitting inherited model or effort arguments.
 
-- `scoped` (default): the brief carries the goal, scope, spec, acceptance criteria, the playbook step, the linked principles, project instructions, test requirements, constraints, and decisions already made. The subagent works from the brief and reads only the linked leaves. When it needs more, it reads the additional skill, playbook, principle, or project document itself and names what it added.
-- `full`: the subagent reads the `kata-mode` skill in full before working, as upstream `kata-agent` does. Use it to compare against scoped, or when the brief cannot carry what the task needs.
+For a delegate assigned to Claude, open the installed `agent-delegation` skill and use its `references/to-claude.md` procedure. Use the review-gate procedure for review; its coordinator chooses and runs the review lanes.
 
-Either way the parent owns the playbook and progress. A subagent does not start a new root kata run, and re-delegates only when its brief authorizes it, with the purpose and depth stated. The same rule binds a subagent reached through the other harness.
+Use [the shared principle settings](workflow.md#resolve-a-principle) and [code review procedure](workflow.md#review-a-finished-change) from any direct kata skill invocation.
 
-## Kata: spec before implementation
+## Monitoring
 
-Scale the written spec to the task: a small change needs the request and acceptance criteria; ordinary features need a spec and a short plan; complex work adds design and plan; important architecture goes through architect, with Arena only when independent designs are worth it. Freeze the request and acceptance criteria before implementation, because `review-gate` checks Spec against that frozen text. Do not rewrite them afterwards to fit the implementation. When the request legitimately changes, record the change explicitly and check against the new text.
+For a known event, use the CLI's existing watcher, such as `gh run watch`, and wait for its result. For other predicates, recheck on an interval in the current session. Use the host's scheduler only for a future run requested by the user. Keep the exit predicate and report the event or final check that satisfies it.
 
-## Kata: principle applicability
+## Authoring a skill
 
-`policies/principles.json` in the plugin root lists each principle's state (`enabled`, `adapted`, `disabled`, `inherit`) with per-stack overrides. Precedence, highest first: the target project's `.kata/principles.json`, the target stack's entry for the area being changed, the plugin's `policies/principles.json`, then the upstream default (apply the principle). A repository with several stacks picks per area, not per repository. With no setting anywhere, apply the principle as upstream writes it. Language-specific behavior belongs in the config, never as new fixed dependencies inside a principle's body.
+Use the installed skill-authoring skill when available. Otherwise follow the existing project layout for Agent Skills. Write a folder with a `SKILL.md`, a YAML `name` matching the folder and a `description` that states when to use it. Use references for supporting material, resolve links, and test the described task in the target CLI. Follow the project's existing validation, permission and review rules.
 
-## Kata: model profiles
+## Measurement
 
-`policies/models.json` gives each role (`architecture`, `implementation`, `research`, `verification`) a harness, a model, and a reasoning level, each `inherit` by default. `inherit` means the parent session's setting: omit `model` and `reasoning_effort` on the spawn. A concrete value names a harness-family model for that harness only; map it with the Models table above, and resolve the current model name with `~/.agent-shared/bin/codex-model <family>` when that script is present.
-
-- Precedence is: the role's line in `~/.codex/kata-models.md` (the user's setup choice), then the role in `policies/models.json`, then inherit the parent model. Skill defaults in kata name roles and profiles, never fixed model generations.
-- If a configured model is unavailable in the target harness, say so and omit `model` for that spawn. Never silently substitute a different model, and never raise a role to a costlier model on your own.
-- Arena candidates come from `models.arena.candidates`. The parent records which harness, model, and reasoning each candidate and each delegated run actually used.
-
-## Kata: calling Claude from a Codex kata run
-
-Use the other harness only when it helps: an independent Arena design candidate, a `review-gate` lane, a bounded investigation, or a slice of parallel work. The dotfiles skills `cross-cli-review` (review lanes) and `agent-delegation` (delegated work) define the exact forms; the shapes are:
-
-- Review lane: one `claude -p --model <model> --effort <effort> --permission-mode dontAsk --tools Read,Grep,Glob` run over a prepared input file, with no shell or edit tools. Record the run with `~/.agent-shared/bin/agent-run-record.sh` when present.
-- Delegated work: one non-interactive Claude run over a prompt file in its own work directory, returning the structured result the brief asks for. The coordinator checks the returned files and diff itself.
-- Every cross-harness brief names the task, the run's parent id, and the allowed depth. The delegatee does not start a kata run, does not run `review-gate` again, and does not delegate onward. That is the recursion guard, in both directions.
-
-## Kata: measurement
-
-`<kata>/tools/kata-record.py` appends one JSON line per run or review result to the events file (`policies/models.json` → `measurement.eventsFile`, default `~/.local/state/kata/events.jsonl`). `<kata>/tools/kata-usage.py` aggregates those events plus `~/.local/state/agent-runs` records by task, harness, model, context mode, skill, playbook, and kata version, and compares `scoped` against `full`. Token figures keep their provenance (`measured`, `estimated`, `unavailable`); cumulative and incremental usage are never summed together, and a parent and child are counted under their own run ids. Measurement never calls an LLM, and a measurement failure never blocks the work.
+Follow [Record the run](workflow.md#record-the-run) for task, delegate, review, and completion events. The CLI hooks collect available session data. Use the kata usage tool to inspect results without making a model request.

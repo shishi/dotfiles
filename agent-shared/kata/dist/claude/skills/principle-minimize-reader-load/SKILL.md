@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Minimize Reader Load
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 Reader load is the work a reader must do to understand code. It has two independent axes: layers to trace between the question and the answer, and hidden or mutable state to hold in their head. Guard both.
 
 - Collapse layers that only forward: wrappers with one caller, adapters with no second implementation, pass-through methods. Inline them.

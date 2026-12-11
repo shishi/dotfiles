@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Fix Root Causes
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 Fix the fault, not the place where it surfaced. The root cause is the first place the system did something it should not do, or failed to handle a state it should handle.
 
 - Reproduce first. Ask "why" until the answer is a wrong decision in the code. When stuck, instrument and read the actual state.

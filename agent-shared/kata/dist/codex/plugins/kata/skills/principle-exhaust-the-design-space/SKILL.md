@@ -6,4 +6,6 @@ disable-model-invocation: true
 
 # Exhaust the Design Space
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 It also applies to product design decisions where user experience depends on feel, not logic.

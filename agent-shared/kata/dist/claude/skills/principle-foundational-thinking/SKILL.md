@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Foundational Thinking
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 Get the data shape right before writing logic. Define core types early, trace every access pattern, and choose structures that match the dominant paths. DRY the structure, not every line.
 
 Before sharing state between actors, ask what happens if another actor modifies it concurrently. If the answer is not "nothing", isolate.

@@ -19,12 +19,12 @@ The Principles section below grounds every trigger. In your reply, name each pri
 The remaining triggers live only here:
 
 - First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
-- Starting any agent, whether a Task subagent or a Project worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `kata-agent`.
+- Starting any agent, whether a Task subagent or a Project worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Compose the rest of the kickoff using [Start a delegate](../../docs/harness/workflow.md#start-a-delegate), including the specified context and quality requirements.
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
 - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Design bakeoff → **arena** (designs only; see Arena below). Code review → **review-gate** (Spec and Correctness lanes; no adversarial panel).
 - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
 - Before commit → **deslop** when that skill is installed (it ships separately from kata); when it is absent, say so and continue. Before review → **no-comments**.
-- Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit` when those skills are installed; when they are absent, prove behavior with the project's own run method (see **prove-it-works**) and say so.
+- Shipping UI / IDE / CLI → use an installed `control-ui` or `control-cli` skill. When unavailable, prove behavior with the project's own verification driver (see **prove-it-works**) and report which driver ran.
 - A number you measured → **benchmark-checklist**.
 - PR status → the **Babysit** playbook, not Cursor's built-in babysit skill. Landing a green stack → the **Shipping** playbook.
 - Bot review comments → judge each on its merits.
@@ -41,9 +41,11 @@ Scale the written spec to the task before implementation:
 
 Freeze the request and acceptance criteria before implementation. **review-gate** checks its Spec lane against that frozen text, so do not rewrite the criteria afterwards to fit what was built. When the request legitimately changes, record the change and its reason, then check against the new text.
 
+After choosing the playbook, [record the run](../../docs/harness/workflow.md#record-the-run). Update the same record after review and when you finish. Record delegated work under its own run ID.
+
 ## Principles
 
-Read the leaf skill in full for any principle you apply. Before applying one, check its state in `policies/principles.json`, with the project's `.kata/principles.json` taking precedence: `disabled` means do not apply or cite it here; `adapted` means apply it in the form the project config describes for this stack; `inherit` and `enabled` mean apply it as written. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name.
+Before applying a principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle) and read the selected leaf in full. Each entry names when it applies. Each leaf is the **principle-<title>** skill, with the title in kebab case, hyphens kept and other punctuation dropped, unless the entry gives its name.
 
 **Core**
 
@@ -96,21 +98,9 @@ Read the leaf skill in full for any principle you apply. Before applying one, ch
 
 ## Subagents
 
-**Use `subagent_type: "kata-agent"` for any subagent you spawn directly inside a playbook step.** The chat that receives `/kata-mode` runs the playbook itself. Routed workflow skills (`arena`, `swarm`) set their own `subagent_type`. Respect it.
+Use [Start a delegate](../../docs/harness/workflow.md#start-a-delegate) to select the role, CLI, model, effort, context mode (`context: scoped` or `context: full`), and contents of the brief. Keep the dedicated kata agent when the model is inherited. Arena and Swarm determine the candidates or slices; route each one using the same procedure.
 
-**Defaults for every `Task` call.** `run_in_background: true`, agent mode (readonly strips MCP), file pointers not inlined context, and an explicit model per role, Project workers included. `/setup-kata` writes `~/.cursor/rules/kata-models.mdc`, whose per-role lines override the defaults below and the role models in the routed skills (`arena`, `swarm`). A role with no line keeps its default. A line of `inherit-parent` or `auto` runs the role on the parent model, so omit `model` and spawn `generalPurpose`, because `kata-agent` carries no model of its own. Each code playbook reads its own line (`feature, refactoring`, `bug-fix`, `perf-issue`, or `hillclimb`), prose and judgment read `judgment and prose`, and trivial mechanical edits read `swarm workers`. If the rule has no `# defaults: 3` line, an older setup wrote it. Keep honoring its lines, and tell the user once per session to rerun `/setup-kata`.
-
-- Code, prose, and judgment: the `implementation` role in `policies/models.json`, or its line in the `kata-models` rule when one exists. With neither, inherit the parent model.
-- Trivial mechanical edits: the `implementation` role one reasoning step below its profile value.
-- Design panels (Arena): the candidates in `policies/models.json`, by default one Claude seat and one Codex seat, model and reasoning inherited unless the profile names one.
-
-**A costlier model is an exception.** A model outside the profile runs only when the user named it for this task or two runs of the same brief at the profile's model failed its check. Say which. Difficulty alone never qualifies.
-
-**Match the model to the job.** Precedence is: the role's line in the `kata-models` rule when one exists, then the role in `policies/models.json`, then inherit the parent model. An `inherit` value means omit `model` and `effort` / `reasoning_effort`. Keep the role's family, panel seats keep their listed level, and adjust reasoning one step up for the hardest work and down for routine work, never above the harness maximum. Verification uses the `verification` role. If the tool rejects a model, never pass it again: fall back to the role's line, then the profile value, then omit `model`. Say so.
-
-You own every subagent's work. Review the diff and write your own summary. A second opinion is the same prompt on another vendor's model.
-
-**Context modes.** Every brief states `context: scoped` (default) or `context: full`. Scoped briefs carry the goal, scope, spec, acceptance criteria, the playbook step, the linked principles, project instructions, test requirements, constraints, and decisions already made; the subagent reads only those leaves and fetches more only when the brief lacks what the task needs. Full briefs make the subagent read this skill in full first, as upstream does. Either way the subagent does not start a new root run, and re-delegates only when its brief authorizes the purpose and depth. Record the mode with the run for measurement.
+You own the result. Read the output and diff, then verify against the brief. A second opinion uses the same question on the other CLI when the work warrants it.
 
 **Fresh subagents by default.** Give a fix round, a follow-up, a retry, or the next queue item to a fresh subagent with the original brief, every later directive, and the prior agent's report and branch. Resume an existing subagent only when the work needs state that lives in it and is costly to move: its checkout, its uncommitted changes, or a process it still runs.
 

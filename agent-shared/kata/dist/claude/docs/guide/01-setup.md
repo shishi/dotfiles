@@ -4,37 +4,26 @@ In this page you install the plugin, pick which models kata uses, and run your f
 
 ## Install the plugin
 
-In a Cursor chat, run:
+From the dotfiles checkout, run `setup.sh` for the normal installation. For an existing setup, install or refresh kata with the commands for the CLI you use:
 
-```text
-/add-plugin kata
+```sh
+bash agent-shared/bin/kata-claude-install.sh
+bash agent-shared/bin/kata-codex-install.sh
 ```
 
-Cursor confirms the plugin is installed.
+Claude Code registers `kata@kata-local`. Codex registers `kata@kata-codex` and uses the `kata-agent` already provided by dotfiles to its agent directory.
 
-In Claude Code, run `/plugin marketplace add cursor/plugins`, then `/plugin install kata@cursor-plugins`. Claude Code prefixes plugin commands, so each command in this guide takes a `kata:` prefix there, such as `/kata:setup-kata`, which writes its model rule to `~/.claude/rules/kata-models.md`. The [Claude Code adapter](../harness/claude-code.md) covers the other differences.
+In a fresh session run `/kata:kata-help` in Claude Code or `$kata:kata-help` in Codex. To collect Codex usage, open `/hooks` and review and trust the kata measurement hooks. Codex asks for review again after a bundled script changes.
 
 ## Pick your models
 
-Run:
-
-```text
-/setup-kata
-```
-
-[`/setup-kata`](../../skills/setup-kata/SKILL.md) detects the models you have access to, asks for a reasoning budget, shows you each role (code delegates, judgment, the review panels), and asks what you want. Answer the questions. It writes `~/.cursor/rules/kata-models.mdc`, a small rule every kata skill reads.
-
-The defaults inherit the parent model for every role (`policies/models.json`). Setup records the detected models you confirm, at the budget you pick: `large` keeps reasoning at the top level, `medium` lowers each role one level, and `small` lowers it two. A costlier model outside a panel runs only when you name it for a task or after two runs of the same brief at the profile model fail their check.
-
-You only override what you care about. A role with no line in the rule keeps its profile value, which is inherit unless `profiles.json` names one. To restore the profile value, delete that role's line. A rerun of `/setup-kata` keeps any role whose model you chose. When a profile default changes, a rule written before the change still pins the old choice until you run `/setup-kata` again. That run replaces the old defaults it recognizes, tells you which, and keeps your other choices. To drop a pin it does not recognize, delete that role's line or the file first.
-
-You might be wondering what happens if you use Auto. Set a role to `inherit-parent` or `auto` and kata omits the subagent `model` field, so the subagent inherits your parent chat model. Both values mean the same thing, and neither is a model slug. For a panel role the value is a list, and one subagent runs per entry, so the list length sets the panel size. Setup also configures `swarm workers`, the default model for every `/swarm` worker unless a measurement arm names a model for each arm.
+Open [setup-kata](../../skills/setup-kata/SKILL.md) to configure the CLI, model and reasoning for each role. [The delegation procedure](../harness/workflow.md#start-a-delegate) describes how settings are applied.
 
 ## Accept the verification offers, or don't
 
 At the end of setup, `/setup-kata` looks for a way to prove app behavior in your project, either a `verify-*` skill or an existing harness. If it finds neither, it offers once to generate one with [`/create-verification-skill`](../../skills/create-verification-skill/SKILL.md).
 
-Say yes and it writes `.cursor/skills/verify-<app>/`, a project-local skill that teaches agents to drive your app the way a user does. It proves the skill works once before handing it over. Say no and setup moves on. You can run `/create-verification-skill` yourself any time. [Verify and ship](./06-verify-and-ship.md#create-a-project-verification-skill) covers it in depth.
+If you accept, the skill creates a project-local verification skill using your CLI's project skill directory and proves it works. See [Verify and ship](./06-verify-and-ship.md#create-a-project-verification-skill) for when to create one.
 
 If you're new to kata, say yes. An agent that can check its own work keeps going until the check passes. An agent that can't hands every result back to you to check by hand. Of everything in this guide, the verification skill pays off the most.
 
@@ -44,23 +33,10 @@ After setup, start a new chat. The model rule applies to new sessions.
 
 ## Keep the cost in check
 
-kata spends extra tokens on subagents and review panels. That's the price of the rigor. To spend fewer:
-
-- Rerun `/setup-kata` and pick a smaller reasoning budget or cheaper models. A strong model in the main chat with cheaper, faster models in the code roles is a good split.
-- Set a role to `auto` or `inherit-parent` so it runs on the chat's own model.
-- Shorten a panel list. Each entry runs one subagent.
-- Save `/kata-mode` for work that needs rigor. A small, obvious edit doesn't.
+Use [setup-kata](../../skills/setup-kata/SKILL.md) to choose a model and reasoning level for a role, or inherit the CLI's defaults. Arena runs only for design decisions that benefit from independent proposals. The existing review-gate chooses its own reviewers when the finished change needs code review.
 
 ## Run your first task
 
-Pick something real but small, and describe it the way you'd describe it to a colleague:
-
-```text
-/kata-mode add a --json flag to this command. text output stays byte-identical. verify both.
-```
-
-Watch the todo list. Its first items are the matched playbook's steps copied in, the Feature playbook for this prompt.
-
-From here you can type normal follow-ups. To keep `/kata-mode` on for the whole chat, pick it from the `/` menu with Option+Enter (Mac) or Alt+Enter (Windows) instead of Enter. That makes it a [Custom Mode](https://cursor.com/docs/skills#using-a-skill-as-a-custom-mode), which stays in context on every turn until you exit it. Custom Modes are available in the Agents Window and the CLI. Plain Enter attaches the skill to one message, and it fades as the chat moves on.
+In Claude Code, send `/kata:kata-mode add a --json flag to this command and verify both output formats`. In Codex, attach `$kata:kata-mode` to the same request. kata selects a playbook, records the acceptance criteria and runs the work. Use the same skill again when a later request starts a separate task.
 
 Next: [Route work through `/kata-mode`](./02-kata-mode.md).

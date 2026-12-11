@@ -1,5 +1,7 @@
 # Route work through `/kata-mode`
 
+For a kata skill shown as `/name` in an example, use `/kata:name` in Claude Code or attach `$kata:name` in Codex. Keep the prompt after the skill name.
+
 `/kata-mode` is the front door. You give it a goal, it matches one of twenty-two playbooks, copies that playbook's steps into the todo list, and calls the other skills as the steps need them. In this page you learn what a good prompt looks like, and how little of one you actually need.
 
 ![A dispatcher pulls a switch lever to route robots on rail handcars toward lit gates, under a /kata-mode departure board listing BUG FIX, FEATURE, and INVESTIGATION.](./images/router.jpg)
@@ -98,7 +100,7 @@ continue
 keep going until done
 ```
 
-Short works because the playbook holds the structure, and a Custom Mode keeps `/kata-mode` in context on every turn. [Set up kata](./01-setup.md#run-your-first-task) shows how to start one. Your words carry the intent, and the skill carries the rigor.
+A short prompt works because the playbook holds the steps. See [Set up kata](./01-setup.md#run-your-first-task) for the entry point in each CLI.
 
 ## Switch tasks with "new task"
 
@@ -110,11 +112,9 @@ A long chat accumulates context from the last task. When you change subjects, sa
 
 "new task" tells `/kata-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. Without those two phrases, a mode mid-Feature tends to treat your question as the next feature step.
 
-## Give parallel work its own machine
+## Give parallel work separate directories
 
-If you run several agents against one repository on one computer, they will fight over the working tree, the ports, and the build output. The cleanest isolation is a [cloud subagent](https://cursor.com/docs/subagents#cloud-subagents). Each one gets its own VM and branch, so it can install dependencies, run your app, and record video of the result without touching your machine. Type `/in-cloud` before the task, or ask the parent chat to hand work to cloud subagents.
-
-When the work has to stay local, ask for a worktree up front:
+Give each worker its own worktree or isolated checkout. Assign separate ports and build output paths when workers run the same app. Use [the delegation procedure](../harness/workflow.md#start-a-delegate) for the worker's CLI and permissions.
 
 ```text
 /kata-mode new task. branch off <base> in a fresh worktree, then port the parser change there.

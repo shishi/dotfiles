@@ -1,5 +1,7 @@
 # Understand the code before changing it
 
+For a kata skill shown as `/name` in an example, use `/kata:name` in Claude Code or attach `$kata:name` in Codex. Keep the prompt after the skill name.
+
 Editing code you don't understand is how subtle regressions ship, and that's as true for the agent as for you. Agents usually fail in one of two ways. They misread what you want, or they don't have the context to do the work right. [What goes in a prompt](./02-kata-mode.md#what-goes-in-a-prompt) handles the first. This page handles the second.
 
 kata gives you four ways in. `/how` explains what the code does now. `/why` digs up the reasons it's shaped that way. `/teach` blends both into one explanation. `/recall` rebuilds your own recent context on a topic. Each one also makes the agent explain itself in words you can check. That's how you supervise an agent that may know the code better than you do.

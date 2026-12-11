@@ -55,6 +55,14 @@
 __pycache__/
 *.py[co]
 
+# 上流 statechart のテストが読み込む TLC 出力
+!/agent-shared/pstack/skills/statechart/scripts/test/corpus/**/*.out
+!/agent-shared/pstack/skills/statechart/scripts/test/grid/**/*.out
+!/agent-shared/kata/dist/claude/skills/statechart/scripts/test/corpus/**/*.out
+!/agent-shared/kata/dist/claude/skills/statechart/scripts/test/grid/**/*.out
+!/agent-shared/kata/dist/codex/plugins/kata/skills/statechart/scripts/test/corpus/**/*.out
+!/agent-shared/kata/dist/codex/plugins/kata/skills/statechart/scripts/test/grid/**/*.out
+
 # 作業用ディレクトリ
 /.worktrees/
 /docs/superpowers/*

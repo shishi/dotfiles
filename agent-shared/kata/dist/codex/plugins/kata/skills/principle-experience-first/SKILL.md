@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Experience First
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 When implementation convenience conflicts with user delight, choose delight.
 
 - Every feature, control, and option must be justified

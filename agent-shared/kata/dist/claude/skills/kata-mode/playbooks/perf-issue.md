@@ -22,4 +22,6 @@
 
 For sustained improvement against a metric rather than a one-off fix, use the Hillclimb playbook (`playbooks/hillclimb.md`).
 
+If you changed code, use [Review a finished change](../../../docs/harness/workflow.md#review-a-finished-change) before shipping or reporting the change as complete.
+
 **Reply:** baseline number, post-fix number, delta, artifact path.

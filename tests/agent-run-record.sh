@@ -21,7 +21,7 @@ start=$(date +%s)
 cat > "$fixture/codex.jsonl" <<'JSON'
 {"type":"thread.started","thread_id":"private-thread"}
 {"type":"item.completed","item":{"type":"agent_message","text":"PRIVATE_PROMPT_AND_RESPONSE"}}
-{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":90,"output_tokens":18}}
+{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":90,"cache_write_input_tokens":0,"output_tokens":18,"reasoning_output_tokens":6,"total_tokens":138}}
 JSON
 cat > "$fixture/claude.json" <<'JSON'
 {"type":"result","subtype":"success","is_error":false,"result":"PRIVATE_PROMPT_AND_RESPONSE","structured_output":{"status":"done"},"usage":{"input_tokens":11,"output_tokens":7,"cache_read_input_tokens":22,"cache_creation_input_tokens":3},"modelUsage":{"claude-actual":{"inputTokens":11,"outputTokens":7,"contextWindow":200000}},"total_cost_usd":0.04}
@@ -65,7 +65,7 @@ jq -e --argjson start "$start" '
   .actual_models == null and .effort == "high" and .role == "explore" and
   .started_at == $start and .finished_at >= $start and .duration_seconds >= 0 and
   .exit_code == 0 and .task_status == "done" and
-  .usage == {input_tokens:120,cached_input_tokens:90,output_tokens:18} and .rate_limits == null
+  .usage == {input_tokens:120,cached_input_tokens:90,cache_write_input_tokens:0,output_tokens:18,reasoning_tokens:6,total_tokens:138} and .rate_limits == null
 ' "$codex_record" >/dev/null
 jq -e '
   .provider == "claude" and .actual_models == ["claude-actual"] and

@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Make Operations Idempotent
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 Design every state-changing operation to converge to the correct state however many times it runs and wherever the previous run stopped.
 
 Derive each step from the state that exists, not from what the previous run meant to do. Read the current state, compare it to the goal, and apply only the difference.

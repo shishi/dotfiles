@@ -28,8 +28,11 @@ jq -cn --rawfile raw "$result" --arg provider "$provider" --arg model "$model" \
   --argjson started "$started" --argjson finished "$finished" --argjson exit_code "$exit_code" '
   def token_usage:
     if type != "object" then null else
+      (if $provider == "codex" and (.reasoning_output_tokens | type == "number") then
+        .reasoning_tokens = .reasoning_output_tokens else . end) |
       with_entries(select(.key | IN("input_tokens", "output_tokens", "cached_input_tokens",
-        "cache_read_input_tokens", "cache_creation_input_tokens"))) |
+        "cache_read_input_tokens", "cache_creation_input_tokens", "cache_write_input_tokens",
+        "reasoning_tokens", "total_tokens"))) |
       with_entries(select(.value | type == "number")) |
       if length == 0 then null else . end
     end;

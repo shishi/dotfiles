@@ -74,19 +74,20 @@
       "id": "automate-me",
       "upstreamPath": "skills/automate-me",
       "kind": "skill",
-      "strategy": "inherit",
+      "strategy": "adapt",
       "kataPath": "skills/automate-me",
-      "note": "公式の本文と起動条件を維持する。",
+      "note": "反復作業から Skill を作る機能を維持し、実行中 CLI の Skill 作成手順へ接続する。",
       "callers": [
         "user (manual invocation)",
         "kata-mode routing when a playbook names it"
       ],
       "callees": [
         "poteto-mode",
-        "unslop"
+        "unslop",
+        "native-skill-authoring"
       ],
       "dependencies": [
-        "Cursor built-in create-skill"
+        "Installed CLI skill authoring guidance"
       ],
       "autoTrigger": "manual only (disable-model-invocation)",
       "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
@@ -465,26 +466,27 @@
       "id": "make-bot-ui",
       "upstreamPath": "skills/make-bot-ui",
       "kind": "skill",
-      "strategy": "inherit",
-      "kataPath": "skills/make-bot-ui",
-      "note": "公式の本文と起動条件を維持する。",
+      "strategy": "exclude",
+      "kataPath": null,
+      "note": "Cursor Routines の作成とシークレット入力に依存するため、Claude Code・Codex には配布しない。",
       "callers": [
-        "user (manual invocation)",
-        "kata-mode routing when a playbook names it"
+        "poteto-help (upstream only)",
+        "user (upstream only)"
       ],
       "callees": [],
       "dependencies": [
-        "none beyond the kata harness adapters"
+        "Cursor routine creation API",
+        "Cursor secure secret entry"
       ],
-      "autoTrigger": "manual only (disable-model-invocation)",
-      "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
-      "harness": "claude+codex",
+      "autoTrigger": "none in kata",
+      "model": "n/a",
+      "harness": "cursor",
       "realization": {
-        "common": "common transform -> skills/make-bot-ui",
-        "claude": "dist/claude/skills/make-bot-ui",
-        "codex": "dist/codex/plugins/kata/skills/make-bot-ui"
+        "common": "excluded from generated plugins",
+        "claude": "not generated",
+        "codex": "not generated"
       },
-      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+      "verification": "kata validate rejects this path in either generated plugin"
     },
     {
       "id": "no-comments",
@@ -537,12 +539,10 @@
         "figure-it-out",
         "how",
         "in-your-own-words",
-        "interrogate",
         "ketchup",
         "ketchup-video",
         "maintain-formal-verification-skill",
         "maintain-verification-skill",
-        "make-bot-ui",
         "no-comments",
         "poteto-mode",
         "recall",
@@ -558,12 +558,13 @@
         "technical-writing",
         "typescript-best-practices",
         "unslop",
-        "why"
+        "why",
+        "review-gate-external"
       ],
       "dependencies": [
         "cursor-team-kit plugin (control-ui/control-cli/deslop)",
         "Lean/TLA toolchains (statechart)",
-        "Cursor built-in create-skill"
+        "Installed CLI skill authoring guidance"
       ],
       "autoTrigger": "manual only (disable-model-invocation)",
       "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
@@ -586,13 +587,34 @@
         "user (/kata-mode entry)"
       ],
       "callees": [
-        "figure-it-out"
+        "figure-it-out",
+        "playbook-authoring-a-skill",
+        "playbook-autonomous-run",
+        "playbook-autopilot-full",
+        "playbook-autopilot-stack",
+        "playbook-babysit",
+        "playbook-bug-fix",
+        "playbook-eval",
+        "playbook-feature",
+        "playbook-hillclimb",
+        "playbook-investigation",
+        "playbook-multi-phase-plan",
+        "playbook-opening-a-pr",
+        "playbook-pause-safely",
+        "playbook-perf-issue",
+        "playbook-prototype",
+        "playbook-refactoring",
+        "playbook-runtime-forensics",
+        "playbook-session-pickup",
+        "playbook-shipping",
+        "playbook-trace-forensics",
+        "playbook-visual-parity",
+        "playbook-worktree-cleanup"
       ],
       "dependencies": [
-        "bundled scripts under skills/poteto-mode/scripts",
-        "cursor-team-kit plugin (control-ui/control-cli/deslop)",
-        "gh CLI",
-        "Cursor built-in create-skill"
+        "GitHub CLI or Origin CLI",
+        "Installed CLI workflow adapter",
+        "Optional installed control-ui/control-cli/deslop skills"
       ],
       "autoTrigger": "manual only (disable-model-invocation)",
       "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
@@ -603,6 +625,1133 @@
         "codex": "dist/codex/plugins/kata/skills/kata-mode"
       },
       "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "playbook-authoring-a-skill",
+      "upstreamPath": "skills/poteto-mode/playbooks/authoring-a-skill.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/authoring-a-skill.md",
+      "note": "Creating or changing a reusable skill.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "native-skill-authoring",
+        "principle-encode-lessons-in-structure",
+        "playbook-opening-a-pr"
+      ],
+      "dependencies": [
+        "Installed CLI skill authoring guidance"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/authoring-a-skill.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/authoring-a-skill.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/authoring-a-skill.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-autonomous-run",
+      "upstreamPath": "skills/poteto-mode/playbooks/autonomous-run.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/autonomous-run.md",
+      "note": "Running until an explicit predicate is met.",
+      "callers": [
+        "poteto-mode",
+        "playbook-hillclimb"
+      ],
+      "callees": [
+        "show-me-your-work",
+        "principle-sequence-verifiable-units",
+        "poteto-mode"
+      ],
+      "dependencies": [
+        "Installed CLI scheduling or monitoring"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/autonomous-run.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/autonomous-run.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/autonomous-run.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-autopilot-full",
+      "upstreamPath": "skills/poteto-mode/playbooks/autopilot-full.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/autopilot-full.md",
+      "note": "Owning the verdicts across an authorized PR queue.",
+      "callers": [
+        "poteto-mode",
+        "playbook-autopilot-stack"
+      ],
+      "callees": [
+        "swarm",
+        "review-gate-external",
+        "playbook-opening-a-pr",
+        "playbook-babysit",
+        "playbook-shipping",
+        "show-me-your-work",
+        "ketchup",
+        "no-comments",
+        "deslop-external"
+      ],
+      "dependencies": [
+        "Git",
+        "GitHub CLI or Origin CLI",
+        "Installed CLI monitoring",
+        "Project verification driver or control skill"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/autopilot-full.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/autopilot-full.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/autopilot-full.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins; kata build checks the review-gate transformation"
+    },
+    {
+      "id": "playbook-autopilot-stack",
+      "upstreamPath": "skills/poteto-mode/playbooks/autopilot-stack.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/autopilot-stack.md",
+      "note": "Verifying a PR stack for handoff.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "playbook-autopilot-full",
+        "playbook-opening-a-pr"
+      ],
+      "dependencies": [
+        "Git patch-id",
+        "Installed CLI monitoring"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/autopilot-stack.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/autopilot-stack.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/autopilot-stack.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-babysit",
+      "upstreamPath": "skills/poteto-mode/playbooks/babysit.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/babysit.md",
+      "note": "Checking or driving PR status and review threads.",
+      "callers": [
+        "poteto-mode",
+        "playbook-autopilot-full"
+      ],
+      "callees": [
+        "script-watch-pr",
+        "playbook-opening-a-pr"
+      ],
+      "dependencies": [
+        "GitHub CLI or Origin CLI"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/babysit.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/babysit.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/babysit.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins; bun test watch-pr verifies GitHub watcher observations and verdicts"
+    },
+    {
+      "id": "playbook-bug-fix",
+      "upstreamPath": "skills/poteto-mode/playbooks/bug-fix.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/bug-fix.md",
+      "note": "Reproducing, isolating, fixing, and verifying a defect.",
+      "callers": [
+        "poteto-mode",
+        "playbook-runtime-forensics",
+        "playbook-trace-forensics"
+      ],
+      "callees": [
+        "architect",
+        "why",
+        "tdd",
+        "review-gate-external",
+        "principle-sequence-verifiable-units",
+        "playbook-opening-a-pr"
+      ],
+      "dependencies": [
+        "Project reproduction or control skill",
+        "Installed CLI monitoring for a long investigation"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/bug-fix.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/bug-fix.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/bug-fix.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins; kata build checks the review-gate transformation"
+    },
+    {
+      "id": "playbook-eval",
+      "upstreamPath": "skills/poteto-mode/playbooks/eval.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/eval.md",
+      "note": "Comparing a candidate with a blinded judge and verifying what the candidate read.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "poteto-mode"
+      ],
+      "dependencies": [
+        "Isolated candidate workspaces",
+        "Installed CLI transcripts"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/eval.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/eval.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/eval.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-feature",
+      "upstreamPath": "skills/poteto-mode/playbooks/feature.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/feature.md",
+      "note": "Implementing a feature against frozen acceptance criteria.",
+      "callers": [
+        "poteto-mode",
+        "playbook-prototype"
+      ],
+      "callees": [
+        "architect",
+        "arena",
+        "review-gate-external",
+        "principle-model-the-domain",
+        "principle-separate-before-serializing-shared-state",
+        "principle-sequence-verifiable-units",
+        "playbook-opening-a-pr"
+      ],
+      "dependencies": [
+        "Project verification driver or control skill"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/feature.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/feature.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/feature.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins; kata build checks the review-gate transformation"
+    },
+    {
+      "id": "playbook-hillclimb",
+      "upstreamPath": "skills/poteto-mode/playbooks/hillclimb.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/hillclimb.md",
+      "note": "Iterating against a frozen performance measurement.",
+      "callers": [
+        "poteto-mode",
+        "playbook-perf-issue"
+      ],
+      "callees": [
+        "benchmark-checklist",
+        "show-me-your-work",
+        "principle-build-the-lever",
+        "principle-guard-the-context-window",
+        "principle-laziness-protocol",
+        "principle-prove-it-works",
+        "principle-separate-before-serializing-shared-state",
+        "principle-sequence-verifiable-units",
+        "playbook-autonomous-run",
+        "playbook-perf-issue"
+      ],
+      "dependencies": [
+        "Local decision.tsv",
+        "Git",
+        "Project performance probe"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/hillclimb.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/hillclimb.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/hillclimb.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-investigation",
+      "upstreamPath": "skills/poteto-mode/playbooks/investigation.md",
+      "kind": "playbook",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/playbooks/investigation.md",
+      "note": "Investigating a disputed mechanism or design.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "architect",
+        "why",
+        "unslop"
+      ],
+      "dependencies": [
+        "Runtime or source evidence"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/investigation.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/investigation.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/investigation.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-multi-phase-plan",
+      "upstreamPath": "skills/poteto-mode/playbooks/multi-phase-plan.md",
+      "kind": "playbook",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/playbooks/multi-phase-plan.md",
+      "note": "Planning a multi-phase or multi-PR change.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "playbook-prototype",
+        "principle-sequence-verifiable-units"
+      ],
+      "dependencies": [
+        "Plan document and verification per phase"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/multi-phase-plan.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/multi-phase-plan.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/multi-phase-plan.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-opening-a-pr",
+      "upstreamPath": "skills/poteto-mode/playbooks/opening-a-pr.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/opening-a-pr.md",
+      "note": "Opening a ready PR after local verification and review.",
+      "callers": [
+        "poteto-mode",
+        "playbook-authoring-a-skill",
+        "playbook-autopilot-full",
+        "playbook-autopilot-stack",
+        "playbook-babysit",
+        "playbook-bug-fix",
+        "playbook-feature",
+        "playbook-refactoring"
+      ],
+      "callees": [
+        "deslop-external",
+        "review-gate-external"
+      ],
+      "dependencies": [
+        "Git",
+        "GitHub CLI or Origin CLI",
+        "Project checks"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/opening-a-pr.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/opening-a-pr.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/opening-a-pr.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-pause-safely",
+      "upstreamPath": "skills/poteto-mode/playbooks/pause-safely.md",
+      "kind": "playbook",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/playbooks/pause-safely.md",
+      "note": "Pausing a run at a recoverable checkpoint on request.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [],
+      "dependencies": [
+        "Git",
+        "Local resume note"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/pause-safely.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/pause-safely.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/pause-safely.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-perf-issue",
+      "upstreamPath": "skills/poteto-mode/playbooks/perf-issue.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/perf-issue.md",
+      "note": "Measuring and fixing a performance problem.",
+      "callers": [
+        "poteto-mode",
+        "playbook-hillclimb",
+        "playbook-runtime-forensics",
+        "playbook-trace-forensics"
+      ],
+      "callees": [
+        "architect",
+        "benchmark-checklist",
+        "principle-sequence-verifiable-units",
+        "playbook-hillclimb"
+      ],
+      "dependencies": [
+        "Project performance probe",
+        "Runtime traces",
+        "SQLite or artifact diff"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/perf-issue.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/perf-issue.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/perf-issue.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-prototype",
+      "upstreamPath": "skills/poteto-mode/playbooks/prototype.md",
+      "kind": "playbook",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/playbooks/prototype.md",
+      "note": "Proving a disputed design with an isolated prototype.",
+      "callers": [
+        "poteto-mode",
+        "playbook-multi-phase-plan"
+      ],
+      "callees": [
+        "architect",
+        "playbook-feature",
+        "principle-exhaust-the-design-space"
+      ],
+      "dependencies": [
+        "Isolated working directory",
+        "Project driver or control skill"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/prototype.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/prototype.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/prototype.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-refactoring",
+      "upstreamPath": "skills/poteto-mode/playbooks/refactoring.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/refactoring.md",
+      "note": "Preserving an observable contract through a structural change.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "architect",
+        "figure-it-out",
+        "principle-foundational-thinking",
+        "principle-laziness-protocol",
+        "principle-migrate-callers-then-delete-legacy-apis",
+        "principle-minimize-reader-load",
+        "principle-model-the-domain",
+        "principle-prove-it-works",
+        "principle-redesign-from-first-principles",
+        "principle-subtract-before-you-add",
+        "principle-sequence-verifiable-units",
+        "playbook-opening-a-pr"
+      ],
+      "dependencies": [
+        "Project characterization or equivalence check"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/refactoring.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/refactoring.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/refactoring.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-runtime-forensics",
+      "upstreamPath": "skills/poteto-mode/playbooks/runtime-forensics.md",
+      "kind": "playbook",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/playbooks/runtime-forensics.md",
+      "note": "Capturing a live signal and proving the cause.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "principle-guard-the-context-window",
+        "playbook-bug-fix",
+        "playbook-perf-issue"
+      ],
+      "dependencies": [
+        "Project runtime instrumentation or control skill"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/runtime-forensics.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/runtime-forensics.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/runtime-forensics.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-session-pickup",
+      "upstreamPath": "skills/poteto-mode/playbooks/session-pickup.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/session-pickup.md",
+      "note": "Reconstructing state and checking the inherited result.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "principle-guard-the-context-window",
+        "principle-prove-it-works"
+      ],
+      "dependencies": [
+        "Git",
+        "Prior decisions and installed CLI transcripts"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/session-pickup.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/session-pickup.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/session-pickup.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-shipping",
+      "upstreamPath": "skills/poteto-mode/playbooks/shipping.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/shipping.md",
+      "note": "Landing only verified PR patches in stack order.",
+      "callers": [
+        "poteto-mode",
+        "playbook-autopilot-full"
+      ],
+      "callees": [
+        "script-watch-pr",
+        "review-gate-external"
+      ],
+      "dependencies": [
+        "Git and GitHub CLI or Origin CLI",
+        "Installed CLI monitoring",
+        "Project verification driver or control skill"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/shipping.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/shipping.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/shipping.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins; bun test watch-pr verifies GitHub watcher observations and verdicts; kata build checks the review-gate transformation"
+    },
+    {
+      "id": "playbook-trace-forensics",
+      "upstreamPath": "skills/poteto-mode/playbooks/trace-forensics.md",
+      "kind": "playbook",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/playbooks/trace-forensics.md",
+      "note": "Reading a fixed trace to locate the expensive or failing mechanism.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "principle-guard-the-context-window",
+        "playbook-bug-fix",
+        "playbook-perf-issue"
+      ],
+      "dependencies": [
+        "Captured trace and a format-compatible parser or SQLite"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/trace-forensics.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/trace-forensics.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/trace-forensics.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-visual-parity",
+      "upstreamPath": "skills/poteto-mode/playbooks/visual-parity.md",
+      "kind": "playbook",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/playbooks/visual-parity.md",
+      "note": "Checking a visual result against a fixed pixel baseline.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "principle-separate-before-serializing-shared-state"
+      ],
+      "dependencies": [
+        "Visual capture driver",
+        "Pixel diff",
+        "Installed CLI monitoring"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/visual-parity.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/visual-parity.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/visual-parity.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "playbook-worktree-cleanup",
+      "upstreamPath": "skills/poteto-mode/playbooks/worktree-cleanup.md",
+      "kind": "playbook",
+      "strategy": "adapt",
+      "kataPath": "skills/kata-mode/playbooks/worktree-cleanup.md",
+      "note": "Auditing then cleaning up user-approved worktrees.",
+      "callers": [
+        "poteto-mode"
+      ],
+      "callees": [
+        "script-worktree-audit.sh",
+        "principle-build-the-lever",
+        "principle-encode-lessons-in-structure",
+        "principle-guard-the-context-window",
+        "principle-prove-it-works"
+      ],
+      "dependencies": [
+        "Git",
+        "Shell and filesystem tools",
+        "Optional xcrun simulator tools on macOS"
+      ],
+      "autoTrigger": "Kata mode routes the described task or a calling playbook opens this step.",
+      "model": "Kata role profile when the playbook delegates",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/playbooks/worktree-cleanup.md",
+        "claude": "dist/claude/skills/kata-mode/playbooks/worktree-cleanup.md",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/playbooks/worktree-cleanup.md"
+      },
+      "verification": "kata validate checks this playbook in both plugins"
+    },
+    {
+      "id": "script-bootstrap.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/bootstrap.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/bootstrap.ts",
+      "note": "Install the watcher dependencies when its lock changes.",
+      "callers": [
+        "script-watch-pr"
+      ],
+      "callees": [
+        "script-bun.lock",
+        "script-package.json"
+      ],
+      "dependencies": [
+        "Bun and Node compatibility libraries"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/bootstrap.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/bootstrap.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/bootstrap.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-bun.lock",
+      "upstreamPath": "skills/poteto-mode/scripts/bun.lock",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/bun.lock",
+      "note": "Pin exact dependencies for the watcher installation.",
+      "callers": [
+        "script-bootstrap.ts"
+      ],
+      "callees": [],
+      "dependencies": [
+        "Bun lockfile format"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/bun.lock",
+        "claude": "dist/claude/skills/kata-mode/scripts/bun.lock",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/bun.lock"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-package.json",
+      "upstreamPath": "skills/poteto-mode/scripts/package.json",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/package.json",
+      "note": "Declare watcher dependencies and its test and typecheck commands.",
+      "callers": [
+        "script-bootstrap.ts"
+      ],
+      "callees": [
+        "script-tsconfig.json",
+        "script-cli.test.ts",
+        "script-github.test.ts",
+        "script-policy.test.ts"
+      ],
+      "dependencies": [
+        "Bun",
+        "Commander",
+        "bun-types",
+        "TypeScript"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/package.json",
+        "claude": "dist/claude/skills/kata-mode/scripts/package.json",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/package.json"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-cli.test.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/cli.test.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/cli.test.ts",
+      "note": "Exercise polling, arguments and watcher output with fake observations.",
+      "callers": [
+        "script-package.json"
+      ],
+      "callees": [
+        "script-cli.ts",
+        "script-fakes.test-helper.ts",
+        "script-render.ts",
+        "script-types.ts"
+      ],
+      "dependencies": [
+        "Bun test"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/cli.test.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/cli.test.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/cli.test.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-cli.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/cli.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/cli.ts",
+      "note": "Parse watcher arguments and drive one poll or the requested watch loop.",
+      "callers": [
+        "script-cli.test.ts",
+        "script-watch-pr"
+      ],
+      "callees": [
+        "script-github.ts",
+        "script-policy.ts",
+        "script-render.ts",
+        "script-types.ts"
+      ],
+      "dependencies": [
+        "Bun",
+        "Commander",
+        "Node timers"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/cli.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/cli.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/cli.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-fakes.test-helper.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/fakes.test-helper.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/fakes.test-helper.ts",
+      "note": "Build fixed GitHub observations for watcher tests.",
+      "callers": [
+        "script-cli.test.ts",
+        "script-github.test.ts",
+        "script-policy.test.ts"
+      ],
+      "callees": [
+        "script-types.ts"
+      ],
+      "dependencies": [
+        "Bun test"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/fakes.test-helper.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/fakes.test-helper.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/fakes.test-helper.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-github.test.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/github.test.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/github.test.ts",
+      "note": "Check GitHub reads and pagination with controlled command inputs.",
+      "callers": [
+        "script-package.json"
+      ],
+      "callees": [
+        "script-github.ts",
+        "script-fakes.test-helper.ts",
+        "script-types.ts"
+      ],
+      "dependencies": [
+        "Bun test",
+        "Node child processes",
+        "Temporary files"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/github.test.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/github.test.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/github.test.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-github.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/github.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/github.ts",
+      "note": "Read PR, CI, and review state through the GitHub CLI.",
+      "callers": [
+        "script-cli.ts",
+        "script-github.test.ts",
+        "script-policy.test.ts",
+        "script-policy.ts"
+      ],
+      "callees": [
+        "script-types.ts"
+      ],
+      "dependencies": [
+        "GitHub CLI",
+        "Git",
+        "Node child processes"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/github.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/github.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/github.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-policy.test.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/policy.test.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/policy.test.ts",
+      "note": "Check the watcher policy against fixed PR and CI states.",
+      "callers": [
+        "script-package.json"
+      ],
+      "callees": [
+        "script-github.ts",
+        "script-policy.ts",
+        "script-fakes.test-helper.ts",
+        "script-types.ts"
+      ],
+      "dependencies": [
+        "Bun test"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/policy.test.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/policy.test.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/policy.test.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-policy.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/policy.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/policy.ts",
+      "note": "Decide whether a PR or queue has reached a terminal state.",
+      "callers": [
+        "script-cli.ts",
+        "script-policy.test.ts"
+      ],
+      "callees": [
+        "script-github.ts",
+        "script-types.ts"
+      ],
+      "dependencies": [
+        "GitHub observations from github.ts"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/policy.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/policy.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/policy.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-render.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/render.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/render.ts",
+      "note": "Render watcher verdicts for users and automation.",
+      "callers": [
+        "script-cli.test.ts",
+        "script-cli.ts"
+      ],
+      "callees": [
+        "script-types.ts"
+      ],
+      "dependencies": [],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/render.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/render.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/render.ts"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-tsconfig.json",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/tsconfig.json",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/tsconfig.json",
+      "note": "Configure the watcher typecheck.",
+      "callers": [
+        "script-package.json"
+      ],
+      "callees": [
+        "script-types.compile.ts"
+      ],
+      "dependencies": [
+        "TypeScript",
+        "bun-types"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/tsconfig.json",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/tsconfig.json",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/tsconfig.json"
+      },
+      "verification": "bun run typecheck; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-types.compile.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/types.compile.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/types.compile.ts",
+      "note": "Check the watcher type contracts during compilation.",
+      "callers": [
+        "script-tsconfig.json"
+      ],
+      "callees": [
+        "script-types.ts"
+      ],
+      "dependencies": [
+        "TypeScript"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/types.compile.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/types.compile.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/types.compile.ts"
+      },
+      "verification": "bun run typecheck; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-types.ts",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/types.ts",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/types.ts",
+      "note": "Define and validate the watcher input and result types.",
+      "callers": [
+        "script-cli.test.ts",
+        "script-cli.ts",
+        "script-fakes.test-helper.ts",
+        "script-github.test.ts",
+        "script-github.ts",
+        "script-policy.test.ts",
+        "script-policy.ts",
+        "script-render.ts",
+        "script-types.compile.ts"
+      ],
+      "callees": [],
+      "dependencies": [],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/types.ts",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/types.ts",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/types.ts"
+      },
+      "verification": "bun run typecheck; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-watch-pr",
+      "upstreamPath": "skills/poteto-mode/scripts/watch-pr/watch-pr",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/watch-pr/watch-pr",
+      "note": "Start the watcher after checking its local dependencies.",
+      "callers": [
+        "playbook-babysit",
+        "playbook-shipping"
+      ],
+      "callees": [
+        "script-bootstrap.ts",
+        "script-cli.ts"
+      ],
+      "dependencies": [
+        "Bun"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/watch-pr/watch-pr",
+        "claude": "dist/claude/skills/kata-mode/scripts/watch-pr/watch-pr",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/watch-pr/watch-pr"
+      },
+      "verification": "bun test watch-pr; kata validate checks the distributed path"
+    },
+    {
+      "id": "script-worktree-audit.sh",
+      "upstreamPath": "skills/poteto-mode/scripts/worktree-audit.sh",
+      "kind": "script",
+      "strategy": "inherit",
+      "kataPath": "skills/kata-mode/scripts/worktree-audit.sh",
+      "note": "List and categorize worktrees without deleting them.",
+      "callers": [
+        "playbook-worktree-cleanup"
+      ],
+      "callees": [],
+      "dependencies": [
+        "Bash",
+        "Git",
+        "awk, stat, du, sort",
+        "GitHub CLI or Origin CLI when available"
+      ],
+      "autoTrigger": "Runs when its listed caller invokes it.",
+      "model": "n/a",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skills/kata-mode/scripts/worktree-audit.sh",
+        "claude": "dist/claude/skills/kata-mode/scripts/worktree-audit.sh",
+        "codex": "dist/codex/plugins/kata/skills/kata-mode/scripts/worktree-audit.sh"
+      },
+      "verification": "bash -n scripts/worktree-audit.sh; kata validate checks the distributed path"
     },
     {
       "id": "principle-attack-the-premise",
@@ -1355,7 +2504,8 @@
       "callees": [],
       "dependencies": [
         "bundled scripts under skills/statechart/scripts",
-        "Lean/TLA toolchains (statechart)"
+        "Lean/TLA toolchains (statechart)",
+        "Pinned TLC output under scripts/test/corpus and scripts/test/grid"
       ],
       "autoTrigger": "manual only (disable-model-invocation)",
       "model": "kata-models role line, else profiles role, else inherit parent (policies/models.json)",
@@ -1365,7 +2515,7 @@
         "claude": "dist/claude/skills/statechart",
         "codex": "dist/codex/plugins/kata/skills/statechart"
       },
-      "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check; bundled upstream corpus tests are not executed by kata tests (*.out fixtures excluded, see README constraints)"
+      "verification": "tests/kata.sh runs the upstream messages and chart tests in the adopted source and both plugins; kata validate checks all distributed paths"
     },
     {
       "id": "swarm",
@@ -2153,6 +3303,32 @@
         "codex": "not bundled (dotfiles review-gate skill, codex deployment)"
       },
       "verification": "tests/kata.sh: kata validate (inventory coverage, frontmatter, links, residual names) + build --check"
+    },
+    {
+      "id": "native-skill-authoring",
+      "upstreamPath": null,
+      "kind": "external-skill",
+      "strategy": "inherit",
+      "kataPath": null,
+      "note": "利用中の CLI で Skill を作成する。作成用 Skill を導入済みなら使い、なければ既存プロジェクトの書式と検証手順に従う。",
+      "callers": [
+        "playbook-authoring-a-skill",
+        "automate-me"
+      ],
+      "callees": [],
+      "dependencies": [
+        "Optional installed skill-authoring skill",
+        "Agent Skills frontmatter and project validation"
+      ],
+      "autoTrigger": "The authoring playbook or automate-me reaches its authoring step.",
+      "model": "Parent session model",
+      "harness": "claude+codex",
+      "realization": {
+        "common": "skill-authoring entry in the installed CLI adapter",
+        "claude": "dist/claude/docs/harness/claude-code.md",
+        "codex": "dist/codex/plugins/kata/docs/harness/codex.md"
+      },
+      "verification": "kata build checks the authoring references in both plugins"
     },
     {
       "id": "deslop-external",

@@ -8,6 +8,7 @@ const SKILLS = join(PSTACK, "skills");
 const GUIDE = "docs/guide";
 const GITHUB = "https://github.com/cursor/plugins";
 const LINK = /\]\(([^)\s]+)\)/g;
+export const isStatechartFixture = (path) => /^skills\/statechart\/scripts\/test\/(?:corpus|grid)\/.+\.out$/.test(path);
 
 const upstream = readFileSync(join(PSTACK, "UPSTREAM"), "utf8");
 export const SHA = upstream.match(/\/tree\/([0-9a-f]{40})\/pstack/)?.[1];
@@ -65,17 +66,16 @@ export function frontmatter(text) {
   return { fields, body: match ? lf(text).slice(match[0].length) : lf(text) };
 }
 
-const skills = readdirSync(SKILLS).filter((name) => existsSync(join(SKILLS, name, "SKILL.md")));
-
-function classify(skill) {
+function classify(skill, skills, includeUpstream) {
   const dir = join(SKILLS, skill);
-  const others = skills.filter((name) => name !== skill).join("|");
+  const others = skills.filter((name) => name !== skill && SKILL_NAME.test(name)).join("|");
   const route = new RegExp(`the \\*\\*(?<bold>${others})\\*\\* skill|\`/(?<command>${others})\``, "g");
   const linksToSkill = (line, name) => line.includes(`(../${name}/`);
   const namesBareSkill = (line) =>
     [...line.matchAll(route)].some(({ groups }) => !linksToSkill(line, groups.bold ?? groups.command));
   const usesCursorNames = new Set();
   for (const path of walk(dir).filter((path) => path.endsWith(".md"))) {
+    if (!includeUpstream(posixPath(relative(PSTACK, path)))) continue;
     const text = lf(readFileSync(path, "utf8"));
     for (const term of TERMS) if (term.re.test(text)) usesCursorNames.add(term.key);
     if (text.split("\n").some(namesBareSkill)) usesCursorNames.add(ROUTE_KEY);
@@ -85,8 +85,6 @@ function classify(skill) {
   const { fields } = frontmatter(text);
   return { usesCursorNames, wrap, manualOnly: fields["disable-model-invocation"] === "true", name: fields.name };
 }
-
-export const classes = new Map(skills.map((skill) => [skill, classify(skill)]));
 
 // The pstack-relative path that a relative link in `from` points at, if that path exists upstream or in the plugin.
 function resolve(from, href, files) {
@@ -104,13 +102,16 @@ export function text(content) {
   return Buffer.from(content);
 }
 
-export function renderPlugin(harness, adaptFiles, generatedAdapter) {
+export function renderPlugin(harness, adaptFiles, generatedAdapter, { includeUpstream = (path) => !isStatechartFixture(path) } = {}) {
   const slug = harness.toLowerCase().replace(/\s+/g, "-");
   const adapterPath = `docs/harness/${slug}.md`;
   const adapter = generatedAdapter ?? lf(readFileSync(join(ROOT, "agent-shared", `pstack-${slug}`, `${slug}.md`), "utf8"));
   const problems = [];
   const users = new Map();
-  for (const [skill, { usesCursorNames, wrap, name }] of classes) {
+  const skills = readdirSync(SKILLS).filter((name) =>
+    includeUpstream(`skills/${name}/SKILL.md`) && existsSync(join(SKILLS, name, "SKILL.md")));
+  const includedClasses = new Map(skills.map((skill) => [skill, classify(skill, skills, includeUpstream)]));
+  for (const [skill, { usesCursorNames, wrap, name }] of includedClasses) {
     if (usesCursorNames.size > 0 && !wrap) problems.push(`skills/${skill}/SKILL.md uses Cursor names but has no H1`);
     for (const key of usesCursorNames) users.set(key, [...(users.get(key) ?? []), skill]);
     if (name !== skill) problems.push(`skills/${skill}/SKILL.md has name ${JSON.stringify(name ?? "")}, not its folder name ${skill}`);
@@ -130,16 +131,20 @@ export function renderPlugin(harness, adaptFiles, generatedAdapter) {
     join(PSTACK, "README.md"),
     join(PSTACK, "LICENSE"),
   ];
-  const files = new Map(copies.map((path) => [posixPath(relative(PSTACK, path)), readFileSync(path)]));
+  const files = new Map();
+  for (const path of copies) {
+    const rel = posixPath(relative(PSTACK, path));
+    if (includeUpstream(rel)) files.set(rel, readFileSync(path));
+  }
   files.set(adapterPath, text(adapter));
   const line =
     `In ${harness}, read [the ${harness} adapter](../../${adapterPath}) once per session before you follow this skill. ` +
     `It maps the Cursor names in pstack skills to ${harness}.`;
-  for (const [skill, { wrap }] of classes) {
+  for (const [skill, { wrap }] of includedClasses) {
     const path = `skills/${skill}/SKILL.md`;
     if (wrap) files.set(path, text(lf(files.get(path).toString("utf8")).replace(/^(# .*)\n+/m, `$1\n\n${line}\n\n`)));
   }
-  adaptFiles(files, JSON.parse(readFileSync(join(PSTACK, "plugin.json"), "utf8")));
+  adaptFiles(files, JSON.parse(readFileSync(join(PSTACK, "plugin.json"), "utf8")), includedClasses);
   for (const [path, bytes] of files) {
     if (!path.endsWith(".md")) continue;
     const rewritten = bytes.toString("utf8").replace(LINK, (link, href) => {
@@ -202,6 +207,7 @@ export function syncGenerated(harness, dir, plugin, { prefix = "", support = new
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, bytes, { mode: executable.has(path) ? 0o755 : 0o644 });
     }
-    console.log(`Generated ${harness} pstack with ${classes.size} skills.`);
+    const skillCount = [...plugin.keys()].filter((path) => /^skills\/[^/]+\/SKILL\.md$/.test(path)).length;
+    console.log(`Generated ${harness} pstack with ${skillCount} skills.`);
   }
 }

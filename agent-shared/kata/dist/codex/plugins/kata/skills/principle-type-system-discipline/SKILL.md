@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Type System Discipline
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 In Codex, read [the Codex adapter](../../docs/harness/codex.md) once per session before you follow this skill. It maps the Cursor names in kata skills to Codex.
 
 Make the compiler reject impossible states, mismatched primitives, and unhandled variants.

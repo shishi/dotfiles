@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Migrate Callers Then Delete Legacy APIs
 
+Before applying this principle, [resolve its project and stack settings](../../docs/harness/workflow.md#resolve-a-principle).
+
 - Update tests to assert the new contract, and delete tests that only protect pre-refactor implementation details
 
 **When this applies:**
