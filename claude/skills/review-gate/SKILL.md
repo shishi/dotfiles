@@ -50,11 +50,11 @@ repo 内の設計・移行手順・計測・関連記憶、global・project の 
 
 | 司令塔 | spec-scope | correctness の担当 | 同じ対象を確認するもう一方の担当 |
 |---|---|---|---|
-| Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`codex-review`、Sol / high) |
-| Codex | Codex の新規観点 agent | Sol の新規観点 agent / high | Claude CLI(`cross-cli-review`、Opus / high) |
+| Claude Code | Claude の新規観点 agent | Opus の新規観点 agent / high(司令塔が Fable でも同じ) | Codex CLI(`cross-cli-review` の Claude から Codex への節、Sol / high) |
+| Codex | Codex の新規観点 agent | Sol の新規観点 agent / high | Claude CLI(`cross-cli-review` の Codex から Claude への節、Opus / high) |
 | Antigravity (agy) | Claude CLI と Codex CLI の両方 | Claude CLI (Opus / high) | Codex CLI (Sol / high) |
 
-Antigravity が司令塔なら、初回は spec-scope・correctness の両観点を両 CLI に依頼します。各依頼には、配備済みの `~/.claude/agents/<観点>-reviewer.md` の frontmatter を除いた本文と、固定した入力を渡します。起動には `~/.codex/skills/cross-cli-review/SKILL.md` の Claude 用と `~/.claude/skills/codex-review/SKILL.md` の Codex 用の読み取り専用コマンドを使い、依頼文の委譲元に Antigravity、`PERSPECTIVE` に実際の観点を指定します。
+Antigravity が司令塔なら、初回は spec-scope・correctness の両観点を両 CLI に依頼します。各依頼には、配備済みの `~/.claude/agents/<観点>-reviewer.md` の frontmatter を除いた本文と、固定した入力を渡します。起動には `~/.claude/skills/cross-cli-review/SKILL.md` の「Codex から Claude へ」と「Claude から Codex へ」の読み取り専用コマンドを使い、依頼文の委譲元に Antigravity、`PERSPECTIVE` に実際の観点を指定します。
 
 曜日による制限はありません。両系統に同じ基準 commit・逐語要件・既存保証・総差分・新規本文・検証結果を渡します。観点の分担や自己点検だけでは同一対象の独立確認を満たしません。
 
@@ -126,7 +126,7 @@ Git 管理外に、原因・版・条件・破る要件・証拠・採否の理�
 
 ### 一つの観点だけを実行する
 
-spec-scope など一つの観点だけを任意の時点で確かめる依頼や、`codex-review` / `cross-cli-review` を名指しした依頼もこの skill に従います。入力の組成・引用の照合・採否・反復・報告はこの skill の手順で行い、指定された観点・エンジンのレーンだけを dispatch します。外部 CLI へ送る場合は手順 3 の secrets-scan を先に実行します。手順 7 の条件をそのレーンについて満たした場合だけ clean とし、ゲートの通過とは扱いません。
+spec-scope など一つの観点だけを任意の時点で確かめる依頼や、`cross-cli-review`（旧 `codex-review` を含む）を名指しした依頼もこの skill に従います。入力の組成・引用の照合・採否・反復・報告はこの skill の手順で行い、指定された観点・エンジンのレーンだけを dispatch します。外部 CLI へ送る場合は手順 3 の secrets-scan を先に実行します。手順 7 の条件をそのレーンについて満たした場合だけ clean とし、ゲートの通過とは扱いません。
 
 ## 実績への追記
 

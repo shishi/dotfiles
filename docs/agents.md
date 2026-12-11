@@ -19,7 +19,7 @@ bash setup.sh
 | 作業別の手順 | `claude/skills/`、`codex/skills/`（共有分は codex 側を claude 側への相対リンクとし、編集は 1 か所に行う） |
 | 外部から取り込んだ skill・ファイル・節を表示 | `python3 agent-shared/bin/skill-sources.py` |
 | モデル間の委譲 | [agent-delegation](../codex/skills/agent-delegation/SKILL.md) |
-| 独立レビュー | [review-gate](../codex/skills/review-gate/SKILL.md)、[codex-review](../claude/skills/codex-review/SKILL.md)、[cross-cli-review](../codex/skills/cross-cli-review/SKILL.md) |
+| 独立レビュー | [review-gate](../codex/skills/review-gate/SKILL.md)、[cross-cli-review](../claude/skills/cross-cli-review/SKILL.md) |
 
 ## Antigravity CLI
 

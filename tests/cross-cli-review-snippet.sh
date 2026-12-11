@@ -3,12 +3,12 @@
 # 使い方: bash tests/cross-cli-review-snippet.sh
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
-skill=$root/codex/skills/cross-cli-review/SKILL.md
+skill=$root/claude/skills/cross-cli-review/SKILL.md
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/cross-cli-review snippet.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fail=0
 
-awk '/^## 起動して結果を受け取る/ { want = 1; next }
+awk '/^### 起動して結果を受け取る/ { want = 1; next }
      want && /^```sh/ { inside = 1; next }
      inside && /^```/ { exit }
      inside { print }' "$skill" > "$tmp/snippet"

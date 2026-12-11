@@ -93,7 +93,7 @@ Codex のイベントと最終 JSON は別のファイルです。CLI が失敗�
 
 ## 長い実行を追う
 
-Core では同じ子端末を待ちます。Core を使わない場合は起動元の timeout と background の仕様を確かめ、必要なら最初から background で起動します。background では `codex-review` のパイプラインと同じように標準エラーを `run.log` へ、イベントを `tee` で `events.jsonl` へ書き、`jq` で完了項目を 1 行ずつ報告します。codex と tee の終了コードをそれぞれ確かめます。進捗をすべてファイルへ送ると監視 hook が進行を判定できません。停止と再試行は[同じ実行を追跡する手順](cli-task.md#起動から結果を受け取るまで)に従います。
+Core では同じ子端末を待ちます。Core を使わない場合は起動元の timeout と background の仕様を確かめ、必要なら最初から background で起動します。background では `cross-cli-review` の Claude から Codex への節のパイプラインと同じように標準エラーを `run.log` へ、イベントを `tee` で `events.jsonl` へ書き、`jq` で完了項目を 1 行ずつ報告します。codex と tee の終了コードをそれぞれ確かめます。進捗をすべてファイルへ送ると監視 hook が進行を判定できません。停止と再試行は[同じ実行を追跡する手順](cli-task.md#起動から結果を受け取るまで)に従います。
 
 ## 送信範囲と拒否を確認する
 

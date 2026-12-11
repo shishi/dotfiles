@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# codex-review の手順 3 のコード片を、bash と zsh の両方で実際に走らせて確かめる。
+# cross-cli-review (Claude から Codex への節) のコード片を、bash と zsh の両方で実際に走らせて確かめる。
 # Claude Code の Bash ツールや Codex は利用者のシェル (zsh など) でコマンドを実行するため、
 # bash だけで動く書き方だと codex の終了コードが空になり、実行記録が残らない。
 # codex と codex-model は偽物に差し替え、記録は一時の XDG_STATE_HOME に書かせる。
 # 使い方: bash tests/codex-review-snippet.sh
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
-skill=$root/claude/skills/codex-review/SKILL.md
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/codex-review snippet.XXXXXX") || exit 1
+skill=$root/claude/skills/cross-cli-review/SKILL.md
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/cross-cli-review snippet.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fail=0
 
