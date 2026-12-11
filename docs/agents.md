@@ -128,7 +128,7 @@ CLI が入っていない端末では何もしません。手引きを取得で�
 
 Antigravity の非公開の接続先と認証情報は、端末ローカルの `~/.gemini/config/mcp_config.json` に置きます。`setup.sh` の再実行後もこのファイルを使えます。dotfiles で管理するのは公開できる MCP サーバーだけです。必要に応じて plugin の `mcp_config.json` で配布します。
 
-Claude Code の MCP サーバーは `claude/skills/private-mcp/` のローカル plugin で宣言します。`claude/skills/<plugin 名>/.claude-plugin/plugin.json` があるディレクトリは、Claude Code が `<plugin 名>@skills-dir` として自動で読み込むため、marketplace の登録も `claude/settings.json` への追加も要りません。`claude plugin marketplace add` は使いません。このコマンドは端末ごとの絶対パスを `claude/settings.json` に書き込み、公開 repo に残します。
+Claude Code の MCP サーバーは `claude/skills/private-mcp/` のローカル plugin で宣言します。`codex/skills/private-mcp` は同じ定義へのリンクで、定義は1か所で管理します（Codex はこの plugin を読み込まないため、Codex で MCP を使う場合は別途そちらの設定が要ります）。`claude/skills/<plugin 名>/.claude-plugin/plugin.json` があるディレクトリは、Claude Code が `<plugin 名>@skills-dir` として自動で読み込むため、marketplace の登録も `claude/settings.json` への追加も要りません。`claude plugin marketplace add` は使いません。このコマンドは端末ごとの絶対パスを `claude/settings.json` に書き込み、公開 repo に残します。
 
 サーバーを足すときは、`claude/skills/private-mcp/.mcp.json` の `mcpServers` に 1 つ追加します。接続先を公開できない場合は、`plugin.json` の `userConfig` にキーを 1 つ足し、`sensitive: true` を付けます。この指定を外すと、Claude Code は値を `claude/settings.json` の `pluginConfigs` に書き込みます。このファイルは公開 repo の実ファイルです。
 
