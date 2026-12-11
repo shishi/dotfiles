@@ -1,12 +1,28 @@
 #!/bin/bash
 
 link_config_dir() {
-  local source_path="$1" target_path="$2"
+  local source_path="$1" target_path="$2" backup n
 
-  if [ ! -L "$target_path" ] && [ -d "$target_path" ]; then
-    rm -rf "$target_path"
+  if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then return 0; fi
+  if [ -e "$target_path" ] || [ -L "$target_path" ]; then
+    backup="$target_path.back"
+    n=1
+    while [ -e "$backup" ] || [ -L "$backup" ]; do
+      backup="$target_path.back.$n"
+      n=$((n + 1))
+    done
+    mv "$target_path" "$backup" || {
+      echo "setup.sh: could not move $target_path; skip"
+      return 1
+    }
+    echo "setup.sh: moved $target_path to $backup"
   fi
-  ln -sfn "$source_path" "$target_path"
+  mkdir -p "$(dirname "$target_path")" || return 1
+  mkdir -p "$(dirname "$target_path")" || return 1
+  ln -sfn "$source_path" "$target_path" || {
+    echo "setup.sh: could not link $target_path"
+    return 1
+  }
 }
 
 # Preserve existing agent settings and history before installing a link.
@@ -31,6 +47,7 @@ link_agent_path() {
     }
     echo "setup.sh: moved $target_path to $backup"
   fi
+  mkdir -p "$(dirname "$target_path")" || return 1
   ln -sfn "$source_path" "$target_path" || {
     echo "setup.sh: could not link $target_path"
     return 1
@@ -125,8 +142,8 @@ if [ -L "$XDG_CONFIG_HOME/nushell" ]; then
   rm "$XDG_CONFIG_HOME/nushell"
 fi
 mkdir -p "$XDG_CONFIG_HOME/nushell"
-ln -sfn "$DOTDIR/nushell/config.nu" "$XDG_CONFIG_HOME/nushell/config.nu"
-ln -sfn "$DOTDIR/nushell/env.nu" "$XDG_CONFIG_HOME/nushell/env.nu"
+link_agent_path "$DOTDIR/nushell/config.nu" "$XDG_CONFIG_HOME/nushell/config.nu" -f || exit 1
+link_agent_path "$DOTDIR/nushell/env.nu" "$XDG_CONFIG_HOME/nushell/env.nu" -f || exit 1
 
 # Editors
 for dir in nvim helix; do
@@ -134,7 +151,7 @@ for dir in nvim helix; do
 done
 
 for file in .vimrc .gvimrc; do
-  ln -sfn "$DOTDIR/$file" "$HOME/$file"
+  link_agent_path "$DOTDIR/$file" "$HOME/$file" -f || exit 1
 done
 
 if [ "${REMOTE_CONTAINERS:-}" != true ]; then
@@ -157,8 +174,8 @@ if [ "${REMOTE_CONTAINERS:-}" != true ]; then
     noctty_config_dir="$(cygpath -u "$LOCALAPPDATA")/noctty"
     [ ! -L "$noctty_config_dir" ] || rm "$noctty_config_dir"
     mkdir -p "$noctty_config_dir"
-    ln -sfn "$DOTDIR/ghostty/config.windows.ghostty" "$noctty_config_dir/config.ghostty"
-    ln -sfn "$DOTDIR/ghostty/config.shared.ghostty" "$noctty_config_dir/config.shared.ghostty"
+    link_agent_path "$DOTDIR/ghostty/config.windows.ghostty" "$noctty_config_dir/config.ghostty" -f || exit 1
+    link_agent_path "$DOTDIR/ghostty/config.shared.ghostty" "$noctty_config_dir/config.shared.ghostty" -f || exit 1
     ;;
   esac
 fi
@@ -175,14 +192,14 @@ MINGW* | MSYS*)
   ;;
 esac
 mkdir -p "$herdr_config_root/herdr-core"
-ln -sfn "$DOTDIR/herdr-core/config.$herdr_config_os.toml" "$herdr_config_root/herdr-core/config.toml"
+link_agent_path "$DOTDIR/herdr-core/config.$herdr_config_os.toml" "$herdr_config_root/herdr-core/config.toml" -f || exit 1
 
 # On Linux the core runs as a transient user unit named hc-serve-<id>; systemd
 # applies a drop-in for that name prefix to each of them.
 if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
   herdr_serve_dropin="$XDG_CONFIG_HOME/systemd/user/hc-serve-.service.d"
   mkdir -p "$herdr_serve_dropin"
-  ln -sfn "$DOTDIR/herdr-core/hc-serve.herdr-env.conf" "$herdr_serve_dropin/herdr-env.conf"
+  link_agent_path "$DOTDIR/herdr-core/hc-serve.herdr-env.conf" "$herdr_serve_dropin/herdr-env.conf" -f || exit 1
   systemctl --user daemon-reload ||
     echo "setup.sh: systemd user manager not reloaded; the Herdr Core drop-in applies after the next login"
 fi
@@ -249,8 +266,8 @@ if [ "$(uname -s)" = Darwin ]; then
   herdr_skk_kana_src="$DOTDIR/herdr-app/mods/skk-kana"
   herdr_skk_kana="$herdr_app_home/mods/skk-kana"
   mkdir -p "$herdr_skk_kana"
-  ln -sfn "$herdr_skk_kana_src/main.js" "$herdr_skk_kana/main.js"
-  ln -sfn "$herdr_skk_kana_src/mod.json" "$herdr_skk_kana/mod.json"
+  link_agent_path "$herdr_skk_kana_src/main.js" "$herdr_skk_kana/main.js" -f || exit 1
+  link_agent_path "$herdr_skk_kana_src/mod.json" "$herdr_skk_kana/mod.json" -f || exit 1
   if [ ! -x "$herdr_skk_kana/select-input-source" ] ||
     [ "$herdr_skk_kana_src/select-input-source.swift" -nt "$herdr_skk_kana/select-input-source" ]; then
     if command -v swiftc >/dev/null 2>&1; then
@@ -263,22 +280,22 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 mkdir -p "$XDG_CONFIG_HOME/hunk"
-ln -sfn "$DOTDIR/hunk/config.toml" "$XDG_CONFIG_HOME/hunk/config.toml"
+link_agent_path "$DOTDIR/hunk/config.toml" "$XDG_CONFIG_HOME/hunk/config.toml" -f || exit 1
 
 # Git and package tools
 case "$(uname -s)" in
 Darwin)
-  ln -sfn "$DOTDIR/.gitconfig.mac" "$HOME/.gitconfig"
-  ln -sfn "$DOTDIR/Brewfile" "$HOME/Brewfile"
+  link_agent_path "$DOTDIR/.gitconfig.mac" "$HOME/.gitconfig" -f || exit 1
+  link_agent_path "$DOTDIR/Brewfile" "$HOME/Brewfile" -f || exit 1
   ;;
-Linux) ln -sfn "$DOTDIR/.gitconfig.linux" "$HOME/.gitconfig" ;;
-MINGW* | MSYS*) ln -sfn "$DOTDIR/.gitconfig.win" "$HOME/.gitconfig" ;;
+Linux) link_agent_path "$DOTDIR/.gitconfig.linux" "$HOME/.gitconfig" -f || exit 1 ;;
+MINGW* | MSYS*) link_agent_path "$DOTDIR/.gitconfig.win" "$HOME/.gitconfig" -f || exit 1 ;;
 esac
 
-ln -sfn "$DOTDIR/.gitignore.global" "$HOME/.gitignore"
+link_agent_path "$DOTDIR/.gitignore.global" "$HOME/.gitignore" -f || exit 1
 
 for file in .gemrc .rspec .pryrc .npmrc; do
-  ln -sfn "$DOTDIR/$file" "$HOME/$file"
+  link_agent_path "$DOTDIR/$file" "$HOME/$file" -f || exit 1
 done
 
 # Agent homes and shared memory

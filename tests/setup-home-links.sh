@@ -90,10 +90,15 @@ printf 'runtime\n' >"$HOME_DIR/.agent-shared/skills/local.txt"
 for gitconfig in .gitconfig.mac .gitconfig.linux .gitconfig.win .gitignore.global; do
   printf '' >"$DOTFILES/$gitconfig"
 done
+for dotfile in .vimrc .gvimrc .gemrc .rspec .pryrc .npmrc; do
+  printf '' >"$DOTFILES/$dotfile"
+done
+printf '' >"$DOTFILES/hunk/config.toml"
 printf '' >"$DOTFILES/nushell/config.nu"
 printf '' >"$DOTFILES/nushell/env.nu"
 printf '' >"$DOTFILES/herdr-core/config.unix.toml"
 printf '' >"$DOTFILES/herdr-core/config.windows.toml"
+printf '' >"$DOTFILES/herdr-core/hc-serve.herdr-env.conf"
 cp "$REPO/herdr-app"/keys.*.json "$DOTFILES/herdr-app/"
 cp -R "$REPO/herdr-app/mods" "$DOTFILES/herdr-app/"
 app_home="$TMP/herdr-app-home"
@@ -288,10 +293,30 @@ assert "setup does not claim the existing permission" jq -e '.memoryRule == null
 assert "setup rechecks the repository after migration" run_setup "$other"
 assert "the original user permission survives" jq -e --arg dir "$memory_path" '.permissions.allow | index("write_file(" + $dir + ")") != null' "$agy_cli/settings.json"
 
+# 既存の実ディレクトリ・誤ったリンク・壊れたリンクがあっても正しく配備できる。
+rm -rf "$CONFIG_DIR/fish"
+mkdir -p "$CONFIG_DIR/fish"
+printf 'fish-state\n' >"$CONFIG_DIR/fish/state"
+rm "$HOME_DIR/.claude/skills"
+ln -s /tmp "$HOME_DIR/.claude/skills"
+rm "$HOME_DIR/.claude/settings.json"
+printf 'user-edited-settings\n' >"$HOME_DIR/.claude/settings.json"
+rm "$HOME_DIR/.codex/config.toml"
+ln -s /nonexistent-codex-config.toml "$HOME_DIR/.codex/config.toml"
+run_setup
+assert "real fish directory is backed up before linking" test -f "$CONFIG_DIR/fish.back/state"
+assert "fish dir is linked after backup" resolves_to "$CONFIG_DIR/fish" "$DOTFILES/fish"
+assert "wrong skills symlink is replaced" resolves_to "$HOME_DIR/.claude/skills" "$DOTFILES/claude/skills"
+assert "wrong skills symlink is preserved as backup" test -L "$HOME_DIR/.claude/skills.back"
+assert "real settings file is backed up before linking" grep -qx user-edited-settings "$HOME_DIR/.claude/settings.json.back"
+assert "settings are linked after backup" resolves_to "$HOME_DIR/.claude/settings.json" "$DOTFILES/claude/settings.json"
+assert "dangling codex config link is repaired" resolves_to "$HOME_DIR/.codex/config.toml" "$DOTFILES/codex/config.toml"
+
 rm "$app_home/keys.json"
 mkdir "$app_home/keys.json"
 if run_setup; then ng "Herdr link failure stops setup"; else ok "Herdr link failure stops setup"; fi
 assert "Herdr link failure identifies the destination" grep -Fq "$app_home/keys.json" "$TMP/setup.log"
+
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
