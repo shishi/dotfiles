@@ -1,1 +1,1 @@
-SKILL.md	「赤 → 緑 → 整理」の各段階と成否の確認、「期待値とモック」のうち、モック自体を検証する誤り、副作用・応答の欠落、テスト専用メソッド、過度なモックを避ける方法（test-driven-development）	https://github.com/obra/superpowers
+../../claude/skills/test-red-first.skill-source
