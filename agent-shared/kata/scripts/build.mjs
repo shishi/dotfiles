@@ -2,12 +2,12 @@
 // kata の Claude Code 版と Codex 版を生成する。
 // 上流 pstack の生成規則 (agent-shared/bin/pstack-plugin.mjs) で両プラグインの骨格を作り、
 // kata-transform.mjs の共通変換を適用してから policies/ と tools/ を添える。
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PSTACK, frontmatter, isStatechartFixture, renderPlugin, syncGenerated, text } from "../../bin/pstack-plugin.mjs";
-import { applyCommonTransform, renamePath } from "./kata-transform.mjs";
-import { matchComponent } from "./sync.mjs";
+import { frontmatter, renderPlugin, syncGenerated, text } from "../../bin/pstack-plugin.mjs";
+import { applyCommonTransform } from "./kata-transform.mjs";
+import { addKataFiles, createKataContext, kataManifest } from "./kata-files.mjs";
 
 const KATA = join(dirname(fileURLToPath(import.meta.url)), "..");
 const COMMAND = "node agent-shared/kata/scripts/build.mjs";
@@ -27,73 +27,16 @@ const DIST = distArg >= 0 ? resolve(process.argv[distArg + 1]) : join(KATA, "dis
   }
 }
 
-const profiles = JSON.parse(readFileSync(join(KATA, "profiles.json"), "utf8"));
-const upstream = JSON.parse(readFileSync(join(KATA, "upstream.json"), "utf8"));
-const inventory = JSON.parse(readFileSync(join(KATA, "inventory.json"), "utf8"));
-const includeUpstream = (path) => !["exclude", "replace"].includes(matchComponent(path, inventory)?.strategy);
-const renderOptions = { includeUpstream: (path) => !isStatechartFixture(path) && includeUpstream(path) };
+const ctx = createKataContext();
+const { fixtures, executable } = ctx;
+const renderOptions = ctx.renderOptions;
 const workflow = readFileSync(join(KATA, "adapters", "workflow.md"));
-const kataVersion = upstream.kataVersion;
-const description = `kata: rigorous agent workflows you can parallelize with confidence. Derived from the upstream plugin at commit ${upstream.commit} (version ${upstream.version}; see policies/upstream.json).`;
-
-function walk(dir) {
-  return readdirSync(dir).flatMap((name) => {
-    if (name === ".DS_Store" || name === "node_modules") return [];
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? walk(path) : [path];
-  });
-}
-
-// 名前変更で上流パスから外れるファイルも実行ビットを保つ。
-const executable = new Set();
-const fixtures = new Map();
-for (const root of ["skills", "agents", "docs/guide"]) {
-  for (const path of walk(join(PSTACK, root))) {
-    const upstreamPath = relative(PSTACK, path).split("\\").join("/");
-    if (!includeUpstream(upstreamPath)) continue;
-    if (isStatechartFixture(upstreamPath)) fixtures.set(upstreamPath, readFileSync(path));
-    if (statSync(path).mode & 0o111) executable.add(renamePath(upstreamPath));
-  }
-}
-
-function addKataFiles(files, harness) {
-  for (const [path, bytes] of fixtures) files.set(path, bytes);
-  files.set("README.md", text(`# kata\n\n${description}\n\n- [Set up and run a task](docs/guide/01-setup.md)\n- [Choose the kata playbook](docs/guide/02-kata-mode.md)\n`));
-  files.set("policies/models.json", text(`${JSON.stringify({
-    context: profiles.context,
-    models: profiles.models,
-    measurement: profiles.measurement,
-  }, null, 2)}\n`));
-  files.set("policies/principles.json", text(`${JSON.stringify(profiles.principles, null, 2)}\n`));
-  files.set("policies/upstream.json", text(`${JSON.stringify(upstream, null, 2)}\n`));
-  for (const tool of ["kata-record.py", "kata-usage.py"]) {
-    files.set(`tools/${tool}`, text(readFileSync(join(KATA, "scripts", tool), "utf8")));
-  }
-  const rootVariable = harness === "claude" ? "CLAUDE_PLUGIN_ROOT" : "PLUGIN_ROOT";
-  const events = ["Stop", "SubagentStart", "SubagentStop"];
-  const handlers = [{ hooks: [{ type: "command", command: `python3 "\${${rootVariable}}/tools/kata-record.py" --hook ${harness}` }] }];
-  files.set("hooks/hooks.json", text(`${JSON.stringify({ hooks: Object.fromEntries(events.map((event) => [event, handlers])) }, null, 2)}\n`));
-  return files;
-}
-
-function kataManifest(manifest) {
-  return {
-    name: "kata",
-    version: kataVersion,
-    description: manifest.description ? `kata: ${manifest.description.replace(/^pstack[^:]*:\s*/, "")} Derived from the upstream plugin at commit ${upstream.commit} (version ${upstream.version}; see policies/upstream.json).` : description,
-    author: manifest.author,
-    homepage: manifest.homepage,
-    repository: manifest.repository,
-    license: manifest.license,
-    keywords: [...new Set([...(manifest.keywords ?? []).filter((k) => k !== "pstack"), "kata"])],
-  };
-}
 
 // Claude Code 版
 const claudeAdapter = readFileSync(join(KATA, "adapters", "claude.md"), "utf8");
 const claudePlugin = applyCommonTransform(renderPlugin("Claude Code", (files, manifest) => {
   files.set("docs/harness/workflow.md", workflow);
-  const m = kataManifest(manifest);
+  const m = kataManifest(manifest, ctx);
   files.set("plugin.json", text(`${JSON.stringify(m, null, 2)}\n`));
   files.set(".claude-plugin/plugin.json", text(`${JSON.stringify(m, null, 2)}\n`));
   // dist/claude 自体をローカル marketplace にできる形にする (plugin はルートにある)。
@@ -103,7 +46,7 @@ const claudePlugin = applyCommonTransform(renderPlugin("Claude Code", (files, ma
     plugins: [{ name: "kata", source: "./", description: m.description }],
   }, null, 2)}\n`));
 }, claudeAdapter, renderOptions));
-addKataFiles(claudePlugin, "claude");
+addKataFiles(claudePlugin, "claude", ctx);
 // 書き込みは両プラグインのレンダーと変換が済んでからまとめて行う (片方だけ新しくなる混在を避ける)。
 
 // Codex 版
@@ -115,7 +58,7 @@ const codexPlugin = applyCommonTransform(renderPlugin("Codex", (files, manifest,
       files.set(`skills/${skill}/agents/openai.yaml`, text(`policy:\n  allow_implicit_invocation: false\n`));
     }
   }
-  const m = kataManifest(manifest);
+  const m = kataManifest(manifest, ctx);
   files.set(".codex-plugin/plugin.json", text(`${JSON.stringify({
     ...m,
     skills: "./skills/",
@@ -127,7 +70,7 @@ const codexPlugin = applyCommonTransform(renderPlugin("Codex", (files, manifest,
     },
   }, null, 2)}\n`));
 }, codexAdapter, renderOptions));
-addKataFiles(codexPlugin, "codex");
+addKataFiles(codexPlugin, "codex", ctx);
 
 function tomlString(value) {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
