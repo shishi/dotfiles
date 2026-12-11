@@ -1,8 +1,7 @@
 """codex/hooks.json の各イベントで、何番目のグループにどの hook があるかを固定する。使い方: python3 tests/codex-hooks-order.py
 
-Codex は hook の信頼を登録の位置 (hooks.json:<イベント>:<グループ>:<handler>) で覚える。グループの位置がずれると、
-利用者が /hooks で既存の hook を信頼し直すまで動かない。herdr のインストーラーは空のグループを消し、herdr の組を
-末尾以外に置くことがあるので、取り込んだ後もこの並びを保つ (docs/agents.md「旧 Herdr の連携 hook」)。
+Codex は hook の信頼を登録の位置 (hooks.json:<イベント>:<グループ>:<handler>) で覚える。空のグループを消すなどして
+hook の位置がずれると、利用者が /hooks でその hook を信頼し直すまで動かない。
 意図して並びを変えたときは、信頼し直しが要ることを利用者に伝え、EXPECTED を直す。
 """
 import json
@@ -16,7 +15,7 @@ EXPECTED = {
                     ["task-monitor-codex.sh"], ["task-monitor-codex.sh"]],
     "PreToolUse": [["task-monitor-codex.sh"], ["task-monitor-codex.sh"]],
     "SessionStart": [["inject-memory.sh"], ["herdr-skill-nudge.sh"], [], ["codex-review-policy.sh"],
-                     ["compaction-recovery.sh"], ["herdr-agent-state.sh"]],
+                     ["compaction-recovery.sh"]],
     "Stop": [["task-monitor-codex.sh"]],
     "SubagentStart": [["task-monitor-codex.sh"]],
     "SubagentStop": [["task-monitor-codex.sh"]],

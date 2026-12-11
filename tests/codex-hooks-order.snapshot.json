@@ -106,15 +106,6 @@
      "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.agent-shared/hooks/compaction-recovery.sh codex'"
     ]
    ]
-  ],
-  [
-   null,
-   [
-    [
-     "bash ~/.codex/herdr-agent-state.sh session",
-     "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.codex/herdr-agent-state.sh session'"
-    ]
-   ]
   ]
  ],
  "Stop": [

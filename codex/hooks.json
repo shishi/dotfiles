@@ -130,16 +130,6 @@
           }
         ],
         "matcher": "compact"
-      },
-      {
-        "hooks": [
-          {
-            "command": "bash ~/.codex/herdr-agent-state.sh session",
-            "commandWindows": "& (Join-Path $HOME '.agent-shared/bin/invoke-git-bash-hook.ps1') '~/.codex/herdr-agent-state.sh session'",
-            "timeout": 10,
-            "type": "command"
-          }
-        ]
       }
     ],
     "Stop": [
