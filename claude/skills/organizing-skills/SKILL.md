@@ -1,6 +1,6 @@
 ---
 name: organizing-skills
-description: 自作 skill の価値を評価し、全体を棚卸しします。統合・分割・廃止候補の判断と、記憶からの手順抽出も行います。
+description: 自作 skill の価値を評価し、全体を棚卸しします。統合・分割・廃止候補の判断と、記憶からの手順抽出も行います（旧 assessing-skills）。
 ---
 
 # 自作 skill を整理する
