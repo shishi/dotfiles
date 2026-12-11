@@ -128,7 +128,7 @@ CLI が入っていない端末では何もしません。手引きを取得で�
 
 Antigravity の非公開の接続先と認証情報は、端末ローカルの `~/.gemini/config/mcp_config.json` に置きます。`setup.sh` の再実行後もこのファイルを使えます。dotfiles で管理するのは公開できる MCP サーバーだけです。必要に応じて plugin の `mcp_config.json` で配布します。
 
-Claude Code の MCP サーバーは `agent-shared/private-mcp/` のローカル plugin で宣言します。`setup.sh` の `private-mcp-install.sh` がこのディレクトリをローカル marketplace（`private-mcp-local`）として登録し、`private-mcp@private-mcp-local` を入れます。marketplace のパスは端末ごとの絶対パスになるため、`claude/settings.json` へはコミットせず、この脚本で登録します。Codex はこの plugin を読み込まないため、Codex で MCP を使う場合は別途そちらの設定が要ります。
+Claude Code の MCP サーバーは `agent-shared/private-mcp/` のローカル plugin で宣言します。`setup.sh` の `private-mcp-install.sh` がこのディレクトリをローカル marketplace（`private-mcp-local`）として登録し、`private-mcp@private-mcp-local` を入れます。登録後は marketplace のパスを相対表記へ寄せます（`relativize-claude-marketplaces.py`）。設定ファイルには相対パスのまま記録でき、絶対パスは可搬性検査で拒否されます。Codex はこの plugin を読み込まないため、Codex で MCP を使う場合は別途そちらの設定が要ります。
 
 サーバーを足すときは、`agent-shared/private-mcp/.mcp.json` の `mcpServers` に 1 つ追加します。接続先を公開できない場合は、`plugin.json` の `userConfig` にキーを 1 つ足し、`sensitive: true` を付けます。この指定を外すと、Claude Code は値を `claude/settings.json` の `pluginConfigs` に書き込みます。このファイルは公開 repo の実ファイルです。
 

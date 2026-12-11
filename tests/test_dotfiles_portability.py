@@ -34,6 +34,9 @@ class PortabilityTest(unittest.TestCase):
                      'agent-shared/bin/install-dotfiles-hooks.sh',
                      'agent-shared/git-hooks/refresh-skill-sources',
                      'agent-shared/git-hooks/pre-commit',
+                     'agent-shared/bin/apply-action-policy',
+                     'agent-shared/policy/action-policy.json',
+                     'codex/config.toml',
                      'tests/skills-sync.sh',
                      'tests/skill-lint.py',
                      'tests/reviewer-agents-sync.sh']:
@@ -125,6 +128,26 @@ class PortabilityTest(unittest.TestCase):
             handler['command'] = portable
         self.write(path, json.dumps(config))
         self.git('add', path)
+        result = self.commit()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_absolute_marketplace_path_is_rejected(self):
+        self.install()
+        self.write('claude/settings.json', json.dumps({'extraKnownMarketplaces': {
+            'kata-local': {'source': {'source': 'directory',
+                                      'path': '/home/example/dev/dotfiles/agent-shared/kata/dist/claude'}}}}))
+        self.git('add', 'claude/settings.json')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn('claude/settings.json', result.stderr)
+        self.assertIn('kata-local', result.stderr)
+
+    def test_relative_marketplace_path_is_accepted(self):
+        self.install()
+        self.write('claude/settings.json', json.dumps({'extraKnownMarketplaces': {
+            'kata-local': {'source': {'source': 'directory',
+                                      'path': '../agent-shared/kata/dist/claude'}}}}))
+        self.git('add', 'claude/settings.json')
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
 

@@ -91,6 +91,11 @@ def main():
                 for field, command in hook_commands(current, path) - old_commands:
                     if any(absolute_arguments(command, field == 'commandWindows')):
                         errors.append(f'{path}: {field} contains a literal absolute path; resolve it from the environment')
+                if path == 'claude/settings.json':
+                    for name, entry in (current.get('extraKnownMarketplaces') or {}).items():
+                        source = entry.get('source') or {}
+                        if source.get('source') == 'directory' and absolute(source.get('path') or ''):
+                            errors.append(f"{path}: marketplace {name} source path is absolute; use a repository-relative path")
             except (ValueError, TypeError, AttributeError) as error:
                 errors.append(f'{path}: invalid hook configuration: {error}')
     if errors:

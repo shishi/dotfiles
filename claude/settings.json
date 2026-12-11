@@ -277,6 +277,25 @@
         "repo": "anthropics/claude-plugins-official"
       },
       "autoUpdate": true
+    },
+    "kata-local": {
+      "source": {
+        "source": "directory",
+        "path": "../agent-shared/kata/dist/claude"
+      }
+    },
+    "private-mcp-local": {
+      "source": {
+        "source": "directory",
+        "path": "../agent-shared/private-mcp"
+      }
+    },
+    "teachme-web-lsp": {
+      "source": {
+        "source": "directory",
+        "path": "../../../StudistCorporation/teachme_web_duvel/.claude/lsp-marketplace"
+      },
+      "autoUpdate": true
     }
   },
   "language": "日本語",

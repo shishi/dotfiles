@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dotfiles にある Claude Code 用の kata plugin を登録し、入れ直す。
-# kata の build.mjs で生成し直した後にも実行する。ローカル marketplace のパスは
-# マシンごとの絶対パスになるため、登録はここで行う。
+# kata の build.mjs で生成し直した後にも実行する。登録後に marketplace のパスを
+# 相対表記へ寄せ、設定ファイルを可搬に保つ。
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -15,3 +15,8 @@ command -v claude >/dev/null 2>&1 || { echo "kata-claude-install: claude CLI not
 
 claude plugin marketplace add "$MARKETPLACE" || exit 1
 claude plugin install kata@kata-local
+
+if command -v python3 >/dev/null 2>&1; then
+  python3 "$REPO/agent-shared/bin/relativize-claude-marketplaces.py" || \
+    echo "kata-claude-install: marketplace path normalization failed" >&2
+fi
