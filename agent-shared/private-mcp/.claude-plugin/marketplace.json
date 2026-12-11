@@ -1,0 +1,13 @@
+{
+  "name": "private-mcp-local",
+  "owner": {
+    "name": "Shigenobu Nishikawa"
+  },
+  "plugins": [
+    {
+      "name": "private-mcp",
+      "source": "./",
+      "description": "接続先を公開 repo に書けない MCP サーバーをまとめて宣言するローカル plugin です。"
+    }
+  ]
+}

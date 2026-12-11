@@ -318,6 +318,8 @@ bash "$DOTDIR/agent-shared/bin/herdr-skills.sh" sync ||
   echo "setup.sh: Herdr skill generation failed"
 bash "$DOTDIR/agent-shared/bin/kata-claude-install.sh" ||
   echo "setup.sh: Claude kata plugin install failed"
+bash "$DOTDIR/agent-shared/bin/private-mcp-install.sh" ||
+  echo "setup.sh: Claude private-mcp plugin install failed"
 bash "$DOTDIR/agent-shared/bin/kata-codex-install.sh" ||
   echo "setup.sh: Codex kata plugin install failed"
 
