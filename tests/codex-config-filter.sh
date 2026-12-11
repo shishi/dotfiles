@@ -44,6 +44,9 @@ enabled = true
 [mcp_servers.cloudflare-api]
 url = "https://mcp.cloudflare.com/mcp"
 
+[mcp_servers.slate]
+url = "https://example.invalid/slate-mcp"
+
 [mcp_servers.node_repl]
 command = "/Applications/ChatGPT.app/node_repl"
 
@@ -122,6 +125,9 @@ trust_level = "trusted"
 
 [hooks.state."/home/example/.codex/hooks.json:session_start:0:0"]
 trusted_hash = "sha256:00"
+
+[mcp_servers.slate]
+url = "https://example.invalid/slate-mcp"
 TOML
 { cat "$TMP/updated-expected.toml"; echo; cat "$TMP/trust.toml"; } >"$TMP/repo/codex/config.toml"
 export CODEX_HOME="$TMP/repo/codex"
@@ -135,6 +141,7 @@ rm "$TMP/repo/codex/config.toml"
 git -C "$TMP/repo" checkout -- codex/config.toml
 grep -qF "[projects.'c:\users\example\work']" "$TMP/repo/codex/config.toml"
 grep -qF '[hooks.state."/home/example/.codex/hooks.json:session_start:0:0"]' "$TMP/repo/codex/config.toml"
+grep -qF '[mcp_servers.slate]' "$TMP/repo/codex/config.toml"
 [ -z "$(git -C "$TMP/repo" status --porcelain codex/config.toml)" ]
 echo "ok: path-keyed trust tables stay out of Git and survive checkout on the live config"
 
