@@ -1,58 +1,99 @@
 #!/bin/bash
 
-link_config_dir() {
-  local source_path="$1" target_path="$2" backup n
-
-  if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then return 0; fi
-  if [ -e "$target_path" ] || [ -L "$target_path" ]; then
-    backup="$target_path.back"
-    n=1
-    while [ -e "$backup" ] || [ -L "$backup" ]; do
-      backup="$target_path.back.$n"
-      n=$((n + 1))
-    done
-    mv "$target_path" "$backup" || {
-      echo "setup.sh: could not move $target_path; skip"
-      return 1
-    }
-    echo "setup.sh: moved $target_path to $backup"
-  fi
-  mkdir -p "$(dirname "$target_path")" || return 1
-  mkdir -p "$(dirname "$target_path")" || return 1
-  ln -sfn "$source_path" "$target_path" || {
-    echo "setup.sh: could not link $target_path"
-    return 1
-  }
+backup_path() {
+  local target="$1" base="${2:-$1.back}" backup n=1
+  backup="$base"
+  while [ -e "$backup" ] || [ -L "$backup" ]; do
+    backup="$base.$n"
+    n=$((n + 1))
+  done
+  mv "$target" "$backup" || return 1
+  echo "setup.sh: moved $target to $backup" >&2
+  printf '%s\n' "$backup"
 }
 
-# Preserve existing agent settings and history before installing a link.
 link_agent_path() {
-  local source_path="$1" target_path="$2" source_type="${3:--d}" backup_base="${4:-$2.back}" backup n
+  local source_path="$1" target_path="$2" source_type="${3:--d}" backup
 
   if ! test "$source_type" "$source_path"; then
-    echo "setup.sh: missing $source_path; skip"
+    echo "setup.sh: missing $source_path" >&2
     return 1
   fi
   if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then return 0; fi
-  if [ -e "$target_path" ] || [ -L "$target_path" ]; then
-    backup="$backup_base"
-    n=1
-    while [ -e "$backup" ] || [ -L "$backup" ]; do
-      backup="${backup_base}.${n}"
-      n=$((n + 1))
-    done
-    mv "$target_path" "$backup" || {
-      echo "setup.sh: could not move $target_path; skip"
-      return 1
-    }
-    echo "setup.sh: moved $target_path to $backup"
+  if [ "${source_path##*/}" = "${target_path##*/}" ] &&
+    [ "${source_path%/*}" -ef "${target_path%/*}" ]; then
+    echo "setup.sh: source and destination are the same path: $target_path" >&2
+    return 1
   fi
   mkdir -p "$(dirname "$target_path")" || return 1
-  ln -sfn "$source_path" "$target_path" || {
-    echo "setup.sh: could not link $target_path"
+  if [ -e "$target_path" ] || [ -L "$target_path" ]; then
+    backup=$(backup_path "$target_path" "${4:-}") || return 1
+  fi
+  if ! ln -sn "$source_path" "$target_path"; then
+    if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then return 0; fi
+    if [ -n "${backup:-}" ] && [ ! -e "$target_path" ] && [ ! -L "$target_path" ]; then
+      mv "$backup" "$target_path"
+    fi
+    echo "setup.sh: could not link $target_path to $source_path" >&2
     return 1
-  }
+  fi
 }
+
+prepare_config_home() (
+  local target="$1" entry backup stage managed original link relative destination
+  shift
+  if [ ! -L "$target" ]; then
+    if [ -d "$target" ]; then return 0; fi
+    if [ ! -e "$target" ]; then mkdir -p "$target"; return; fi
+  fi
+
+  stage=$(mktemp -d "$target.setup.XXXXXX") || return 1
+  trap 'rm -rf -- "$stage"' EXIT
+  shopt -s dotglob nullglob
+  if [ -d "$target" ]; then
+    original=$(realpath "$target") || return 1
+    for entry in "$target"/*; do
+      for managed in "$@"; do
+        [ "${entry##*/}" = "$managed" ] && continue 2
+      done
+      cp -a -- "$entry" "$stage/" || return 1
+    done
+    while IFS= read -r -d '' link; do
+      destination=$(readlink "$link") || return 1
+      case "$destination" in /* | [A-Za-z]:*) continue ;; esac
+      relative=${link#"$stage"/}
+      destination=$(realpath "$original/$relative") || continue
+      case "$destination" in "$original" | "$original"/*) continue ;; esac
+      rm -- "$link" && ln -s -- "$destination" "$link" || return 1
+    done < <(find "$stage" -type l -print0)
+  fi
+  backup=$(backup_path "$target") || return 1
+  if ! mv "$stage" "$target"; then
+    mv "$backup" "$target"
+    return 1
+  fi
+)
+
+repair_windows_checkout_links() (
+  set -o pipefail
+  cd "$DOTDIR" || return 1
+  git ls-files --stage -z -- codex claude opencode |
+    while IFS= read -r -d '' record; do
+      case "$record" in 120000\ *\ 0$'\t'*) ;; *) continue ;; esac
+      path=${record#*$'\t'}
+      oid=${record#* }
+      oid=${oid%% *}
+      [ -f "$path" ] && [ ! -L "$path" ] || continue
+      [ "$(git hash-object --no-filters -- "$path")" = "$oid" ] || continue
+      target=$(cat -- "$path") || return 1
+      temporary="$path.setup-link.$$"
+      ln -s -- "$target" "$temporary" || return 1
+      if ! mv -fT -- "$temporary" "$path"; then
+        rm -- "$temporary"
+        return 1
+      fi
+    done
+)
 
 configure_codex_config_filter() {
   if ! git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
@@ -119,16 +160,21 @@ if [ -d /.jbdevcontainer ]; then
 elif [ -z "${XDG_CONFIG_HOME:-}" ]; then
   XDG_CONFIG_HOME="$HOME/.config"
 fi
-mkdir -p "$XDG_CONFIG_HOME"
+[ -d "$XDG_CONFIG_HOME" ] || prepare_config_home "$XDG_CONFIG_HOME" || exit 1
 
 DOTDIR="$(cd "$(dirname "$0")" && pwd -P)"
+case "$(uname -s)" in
+MINGW* | MSYS*)
+  if [ -e "$DOTDIR/.git" ]; then repair_windows_checkout_links || exit 1; fi
+  ;;
+esac
 export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-new}"
 
 # Shells
-link_config_dir "$DOTDIR/fish" "$XDG_CONFIG_HOME/fish"
+link_agent_path "$DOTDIR/fish" "$XDG_CONFIG_HOME/fish" || exit 1
 
 # OpenCode (設定ファイルと kata の入口だけをリンクし、端末ローカルな状態は実ディレクトリに残す)
-mkdir -p "$XDG_CONFIG_HOME/opencode"
+prepare_config_home "$XDG_CONFIG_HOME/opencode" opencode.json skills agent kata AGENTS.md commands plugin themes || exit 1
 link_agent_path "$DOTDIR/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json" -f || exit 1
 link_agent_path "$DOTDIR/opencode/skills" "$XDG_CONFIG_HOME/opencode/skills" -d || exit 1
 link_agent_path "$DOTDIR/opencode/agent" "$XDG_CONFIG_HOME/opencode/agent" -d || exit 1
@@ -138,16 +184,13 @@ link_agent_path "$DOTDIR/opencode/commands" "$XDG_CONFIG_HOME/opencode/commands"
 link_agent_path "$DOTDIR/opencode/plugin" "$XDG_CONFIG_HOME/opencode/plugin" -d || exit 1
 link_agent_path "$DOTDIR/opencode/themes" "$XDG_CONFIG_HOME/opencode/themes" -d || exit 1
 
-if [ -L "$XDG_CONFIG_HOME/nushell" ]; then
-  rm "$XDG_CONFIG_HOME/nushell"
-fi
-mkdir -p "$XDG_CONFIG_HOME/nushell"
+prepare_config_home "$XDG_CONFIG_HOME/nushell" config.nu env.nu || exit 1
 link_agent_path "$DOTDIR/nushell/config.nu" "$XDG_CONFIG_HOME/nushell/config.nu" -f || exit 1
 link_agent_path "$DOTDIR/nushell/env.nu" "$XDG_CONFIG_HOME/nushell/env.nu" -f || exit 1
 
 # Editors
 for dir in nvim helix; do
-  link_config_dir "$DOTDIR/$dir" "$XDG_CONFIG_HOME/$dir"
+  link_agent_path "$DOTDIR/$dir" "$XDG_CONFIG_HOME/$dir" || exit 1
 done
 
 for file in .vimrc .gvimrc; do
@@ -161,19 +204,18 @@ if [ "${REMOTE_CONTAINERS:-}" != true ]; then
       echo "setup.sh: could not clone emacs; rerun setup.sh"
   fi
   if git -C "$emacs_dir" rev-parse --verify HEAD >/dev/null 2>&1; then
-    link_config_dir "$emacs_dir" "$HOME/.emacs.d"
+    link_agent_path "$emacs_dir" "$HOME/.emacs.d" || exit 1
   fi
 fi
 
 # Terminals
 if [ "${REMOTE_CONTAINERS:-}" != true ]; then
-  link_config_dir "$DOTDIR/wezterm" "$XDG_CONFIG_HOME/wezterm"
+  link_agent_path "$DOTDIR/wezterm" "$XDG_CONFIG_HOME/wezterm" || exit 1
   case "$(uname -s)" in
-  Darwin | Linux) link_config_dir "$DOTDIR/ghostty" "$XDG_CONFIG_HOME/ghostty" ;;
+  Darwin | Linux) link_agent_path "$DOTDIR/ghostty" "$XDG_CONFIG_HOME/ghostty" || exit 1 ;;
   MINGW* | MSYS*)
     noctty_config_dir="$(cygpath -u "$LOCALAPPDATA")/noctty"
-    [ ! -L "$noctty_config_dir" ] || rm "$noctty_config_dir"
-    mkdir -p "$noctty_config_dir"
+    prepare_config_home "$noctty_config_dir" config.ghostty config.shared.ghostty || exit 1
     link_agent_path "$DOTDIR/ghostty/config.windows.ghostty" "$noctty_config_dir/config.ghostty" -f || exit 1
     link_agent_path "$DOTDIR/ghostty/config.shared.ghostty" "$noctty_config_dir/config.shared.ghostty" -f || exit 1
     ;;
@@ -191,7 +233,7 @@ MINGW* | MSYS*)
   herdr_config_os=unix
   ;;
 esac
-mkdir -p "$herdr_config_root/herdr-core"
+[ -d "$herdr_config_root/herdr-core" ] || prepare_config_home "$herdr_config_root/herdr-core" || exit 1
 link_agent_path "$DOTDIR/herdr-core/config.$herdr_config_os.toml" "$herdr_config_root/herdr-core/config.toml" -f || exit 1
 
 # On Linux the core runs as a transient user unit named hc-serve-<id>; systemd
@@ -221,27 +263,18 @@ if [ -n "${HERDR_APP_HOME:-}" ]; then
 else
   herdr_app_home="$XDG_CONFIG_HOME/herdr-app"
 fi
-link_herdr_app_file() {
-  local src="$1" dst="$2"
-  if [ -f "$src" ] && [ ! -d "$dst" ] &&
-    ln -sfn "$src" "$dst" && [ -L "$dst" ] && [ "$src" -ef "$dst" ]; then
-    return 0
-  fi
-  echo "setup.sh: could not link $dst to $src" >&2
-  return 1
-}
-
 install_herdr_app_files() {
   local dest="$1" mod
-  mkdir -p "$dest" || return 1
+  [ -d "$dest" ] || prepare_config_home "$dest" || return 1
   if [ "$herdr_config_os" = windows ]; then
+    [ -d "$dest/mods" ] || prepare_config_home "$dest/mods" || return 1
     for mod in launch-codex launch-claude launch-agy; do
-      mkdir -p "$dest/mods/$mod" || return 1
-      link_herdr_app_file "$DOTDIR/herdr-app/mods/launch-agent.js" "$dest/mods/$mod/main.js" || return 1
-      link_herdr_app_file "$DOTDIR/herdr-app/mods/$mod/mod.json" "$dest/mods/$mod/mod.json" || return 1
+      [ -d "$dest/mods/$mod" ] || prepare_config_home "$dest/mods/$mod" || return 1
+      link_agent_path "$DOTDIR/herdr-app/mods/launch-agent.js" "$dest/mods/$mod/main.js" -f || return 1
+      link_agent_path "$DOTDIR/herdr-app/mods/$mod/mod.json" "$dest/mods/$mod/mod.json" -f || return 1
     done
   fi
-  link_herdr_app_file "$herdr_app_keys" "$dest/keys.json"
+  link_agent_path "$herdr_app_keys" "$dest/keys.json" -f
 }
 
 install_herdr_app_files "$herdr_app_home" || exit 1
@@ -279,7 +312,7 @@ if [ "$(uname -s)" = Darwin ]; then
   fi
 fi
 
-mkdir -p "$XDG_CONFIG_HOME/hunk"
+prepare_config_home "$XDG_CONFIG_HOME/hunk" config.toml || exit 1
 link_agent_path "$DOTDIR/hunk/config.toml" "$XDG_CONFIG_HOME/hunk/config.toml" -f || exit 1
 
 # Git and package tools
@@ -301,16 +334,23 @@ done
 # Agent homes and shared memory
 # Claude は設定ファイルと管理対象ディレクトリだけを個別にリンクし、実行時状態は実ディレクトリに残す。
 # マウントされた ~/.claude の中にも同じリンクを張れる。
-mkdir -p "$HOME/.claude"
+claude_files=(CLAUDE.md settings.json statusline.sh keybindings.json)
+claude_dirs=(agents hooks rules skills commands output-styles)
+codex_files=(AGENTS.md config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml)
+codex_dirs=(agents skills)
+prepare_config_home "$HOME/.claude" "${claude_files[@]}" "${claude_dirs[@]}" || exit 1
+# 稼働中の Codex が使うロックと一時ファイルは新しいホームで作り直される。
+prepare_config_home "$HOME/.codex" "${codex_files[@]}" "${codex_dirs[@]}" \
+  .sqlite-maintenance.lock thread-writer-locks tmp || exit 1
 link_agent_path "$DOTDIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md" -f || exit 1
 link_agent_path "$DOTDIR/claude/settings.json" "$HOME/.claude/settings.json" -f || exit 1
 link_agent_path "$DOTDIR/claude/statusline.sh" "$HOME/.claude/statusline.sh" -f || exit 1
 link_agent_path "$DOTDIR/claude/keybindings.json" "$HOME/.claude/keybindings.json" -f || exit 1
-for dir in agents hooks rules skills commands output-styles; do
+for dir in "${claude_dirs[@]}"; do
   link_agent_path "$DOTDIR/claude/$dir" "$HOME/.claude/$dir" -d || exit 1
 done
 
-mkdir -p "$HOME/.agent-shared"
+prepare_config_home "$HOME/.agent-shared" skills bin hooks || exit 1
 agy_memory=
 memory_dir="$(bash "$DOTDIR/agent-shared/bin/resolve-memory-dir.sh")" || memory_dir=
 if [ -n "$memory_dir" ]; then
@@ -344,24 +384,24 @@ if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
     exit 1
   }
 fi
-mkdir -p "$HOME/.codex"
-for file in AGENTS.md config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml; do
+for file in "${codex_files[@]}"; do
   link_agent_path "$DOTDIR/codex/$file" "$HOME/.codex/$file" -f || exit 1
 done
-for dir in agents skills; do
+for dir in "${codex_dirs[@]}"; do
   link_agent_path "$DOTDIR/codex/$dir" "$HOME/.codex/$dir" -d || exit 1
 done
-link_agent_path "$DOTDIR/codex/skills" "$HOME/.agent-shared/skills"
-link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin"
-link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks"
+link_agent_path "$DOTDIR/codex/skills" "$HOME/.agent-shared/skills" || exit 1
+link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin" || exit 1
+link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks" || exit 1
 
-# 旧名 ~/.agents(実ディレクトリ + 個別 link)は互換 symlink に置き換える。
-# pull 済みで setup 未実行のセッションが旧 path の hook 参照で壊れないようにする
+# 旧 path の hook 参照を維持し、実ディレクトリにある他のエントリーを残す。
 if [ -d "$HOME/.agents" ] && [ ! -L "$HOME/.agents" ]; then
-  rm -f "$HOME/.agents/bin" "$HOME/.agents/hooks" "$HOME/.agents/skills"
-  rmdir "$HOME/.agents" 2>/dev/null || echo "setup.sh: ~/.agents is not empty; skip compat link"
+  for dir in bin hooks skills; do
+    link_agent_path "$HOME/.agent-shared/$dir" "$HOME/.agents/$dir" || exit 1
+  done
+else
+  link_agent_path "$HOME/.agent-shared" "$HOME/.agents" || exit 1
 fi
-[ -e "$HOME/.agents" ] || ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
 
 bash "$DOTDIR/agent-shared/bin/managed-skills.sh" sync ||
   echo "setup.sh: managed skill sync failed"
@@ -381,7 +421,9 @@ if ! git -c hook.dotfiles-probe.command=true -c hook.dotfiles-probe.event=commit
 fi
 
 agy_config="$HOME/.gemini/config"
-mkdir -p "$agy_config/plugins" || exit 1
+[ -d "$HOME/.gemini" ] || prepare_config_home "$HOME/.gemini" || exit 1
+prepare_config_home "$agy_config" AGENTS.md GEMINI.md skills.json || exit 1
+[ -d "$agy_config/plugins" ] || prepare_config_home "$agy_config/plugins" || exit 1
 for py_bin in python3 python; do
   if command -v "$py_bin" >/dev/null 2>&1 && "$py_bin" -c '' >/dev/null 2>&1; then break; fi
   py_bin=
@@ -390,7 +432,7 @@ if [ -n "$py_bin" ]; then
   if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
     configure_antigravity_settings_filter || exit 1
   fi
-  mkdir -p "$HOME/.gemini/antigravity-cli" || exit 1
+  prepare_config_home "$HOME/.gemini/antigravity-cli" || exit 1
   (cd "$DOTDIR" && "$py_bin" agent-shared/bin/antigravity-settings-filter.py install "$agy_memory") || exit 1
   link_agent_path "$DOTDIR/antigravity/settings.json" "$HOME/.gemini/antigravity-cli/settings.json" -f || exit 1
   link_agent_path "$DOTDIR/antigravity/hooks.json" "$agy_config/hooks.json" -f || exit 1

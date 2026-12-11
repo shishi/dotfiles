@@ -32,7 +32,7 @@ mkdir -p \
   "$DOTFILES/nushell" "$DOTFILES/herdr-core" \
   "$DOTFILES/herdr-app" "$DOTFILES/hunk" \
   "$HOME_DIR/.claude" "$HOME_DIR/.codex" "$HOME_DIR/.agent-shared/skills" \
-  "$CONFIG_DIR/hunk" "$TMP/appdata" "$TMP/herdr-app-home" "$MEMORY_DIR" "$TMP/bin"
+  "$CONFIG_DIR/hunk" "$TMP/appdata" "$TMP/localappdata" "$TMP/herdr-app-home" "$MEMORY_DIR" "$TMP/bin"
 
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
@@ -66,9 +66,20 @@ mkdir -p "$agy_cli/brain"
 echo history >"$agy_cli/brain/state"
 printf '{"agentMode":null,"toolPermission":"future-mode","trustedWorkspaces":["local"],"model":"example","permissions":{"deny":["command(local)"],"allow":["command(inspect)"]}}\n' >"$TMP/previous-settings"
 cp "$TMP/previous-settings" "$agy_cli/settings.json"
+git -C "$DOTFILES" init -q || exit 1
 for skill in agent-delegation review-gate; do
-  mkdir -p "$DOTFILES/codex/skills/$skill"
-  cp "$REPO/codex/skills/$skill/SKILL.md" "$DOTFILES/codex/skills/$skill/"
+  mkdir -p "$DOTFILES/claude/skills/$skill"
+  cp "$REPO/claude/skills/$skill/SKILL.md" "$DOTFILES/claude/skills/$skill/" || exit 1
+  path="codex/skills/$skill"
+  target="../../claude/skills/$skill"
+  case "$(uname -s)" in
+    MINGW* | MSYS*)
+      printf %s "$target" >"$DOTFILES/$path"
+      oid=$(git -C "$DOTFILES" hash-object -w -- "$path") || exit 1
+      git -C "$DOTFILES" update-index --add --cacheinfo "120000,$oid,$path" || exit 1
+      ;;
+    *) ln -s "$target" "$DOTFILES/$path" || exit 1 ;;
+  esac
 done
 printf '{"mcpServers":{"local":{"command":"example"}}}\n' >"$TMP/mcp-original"
 cp "$TMP/mcp-original" "$agy_config/mcp_config.json"
@@ -82,7 +93,6 @@ cp "$REPO/agent-shared/bin/install-dotfiles-hooks.sh" "$DOTFILES/agent-shared/bi
 cp "$REPO/agent-shared/bin/check-dotfiles-portability.py" "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/bin/skill-sources.py" "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/git-hooks/"* "$DOTFILES/agent-shared/git-hooks/"
-git -C "$DOTFILES" init -q
 printf 'runtime\n' >"$HOME_DIR/.claude/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.codex/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.agent-shared/skills/local.txt"
@@ -131,6 +141,11 @@ export FAKE_GH_CALLS="$TMP/gh-calls"
 
 case "$(uname -s)" in
   MINGW* | MSYS*)
+    mkdir -p "$DOTFILES/wezterm" "$DOTFILES/ghostty" "$TMP/emacs"
+    git -C "$TMP/emacs" init -q || exit 1
+    git -C "$TMP/emacs" -c user.name=test -c user.email=test@example.invalid \
+      -c commit.gpgSign=false commit --allow-empty -qm init || exit 1
+    touch "$DOTFILES/ghostty/config.windows.ghostty" "$DOTFILES/ghostty/config.shared.ghostty"
     HERDR_CORE_CONFIG="$TMP/appdata/herdr-core/config.toml"
     HERDR_CORE_SOURCE="$DOTFILES/herdr-core/config.windows.toml"
     app_home="$TMP/scoop/apps/herdr-app/current/data"
@@ -152,8 +167,8 @@ esac
 
 run_setup() {
   HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$CONFIG_DIR" XDG_STATE_HOME="$TMP/state" APPDATA="$TMP/appdata" \
-    HERDR_APP_HOME="$app_home" \
-    REMOTE_CONTAINERS=true AGENT_MEMORY_DIR="${1:-$MEMORY_DIR}" \
+    HERDR_APP_HOME="$app_home" LOCALAPPDATA="$TMP/localappdata" \
+    REMOTE_CONTAINERS="${2:-true}" AGENT_MEMORY_DIR="${1:-$MEMORY_DIR}" \
     BASH_ENV="$TMP/hide-optional.sh" bash "$DOTFILES/setup.sh" \
     >"$TMP/setup.log" 2>&1
 }
@@ -314,8 +329,52 @@ assert "dangling codex config link is repaired" resolves_to "$HOME_DIR/.codex/co
 
 rm "$app_home/keys.json"
 mkdir "$app_home/keys.json"
-if run_setup; then ng "Herdr link failure stops setup"; else ok "Herdr link failure stops setup"; fi
-assert "Herdr link failure identifies the destination" grep -Fq "$app_home/keys.json" "$TMP/setup.log"
+echo local >"$app_home/keys.json/state"
+mv "$HOME_DIR/.claude" "$TMP/previous-claude"
+ln -s "$TMP/previous-claude" "$HOME_DIR/.claude"
+echo external >"$TMP/external-history"
+ln -s ../external-history "$TMP/previous-claude/external-history"
+mv "$HOME_DIR/.codex" "$TMP/previous-codex"
+echo local >"$HOME_DIR/.codex"
+mv "$CONFIG_DIR/opencode" "$TMP/previous-opencode"
+ln -s "$DOTFILES/opencode" "$CONFIG_DIR/opencode"
+echo history >"$DOTFILES/opencode/history"
+assert "setup succeeds with old home links and a file where a home belongs" run_setup
+assert "Claude home becomes a real directory" test ! -L "$HOME_DIR/.claude"
+assert "Claude runtime is available in the new home" grep -qx runtime "$HOME_DIR/.claude/history.jsonl"
+assert "Claude runtime links still reach data outside the previous home" grep -qx external "$HOME_DIR/.claude/external-history"
+assert "Claude settings resolve from the new home" resolves_to "$HOME_DIR/.claude/settings.json" "$DOTFILES/claude/settings.json"
+assert "Codex home file is backed up" grep -qx local "$HOME_DIR/.codex.back"
+assert "Codex config resolves from the new home" resolves_to "$HOME_DIR/.codex/config.toml" "$DOTFILES/codex/config.toml"
+assert "OpenCode home becomes a real directory" test ! -L "$CONFIG_DIR/opencode"
+assert "OpenCode history is available in the new home" grep -qx history "$CONFIG_DIR/opencode/history"
+assert "OpenCode config resolves from the new home" resolves_to "$CONFIG_DIR/opencode/opencode.json" "$DOTFILES/opencode/opencode.json"
+assert "Herdr backs up a directory at the keymap path" grep -qx local "$app_home/keys.json.back.2/state"
+assert "Herdr keymap resolves after backing up the directory" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+mv "$HOME_DIR/.codex" "$TMP/installed-codex"
+ln -s "$DOTFILES/codex" "$HOME_DIR/.codex"
+echo runtime >"$DOTFILES/codex/history.jsonl"
+touch "$DOTFILES/codex/.sqlite-maintenance.lock"
+mkdir "$DOTFILES/codex/thread-writer-locks" "$DOTFILES/codex/tmp"
+touch "$DOTFILES/codex/tmp/old-run"
+assert "setup succeeds after migrating the old homes" run_setup
+assert "rerun leaves the Claude home backup alone" test ! -e "$HOME_DIR/.claude.back.1"
+assert "Codex home becomes a real directory" test ! -L "$HOME_DIR/.codex"
+assert "Codex runtime remains available after migrating an old checkout link" grep -qx runtime "$HOME_DIR/.codex/history.jsonl"
+assert "Codex maintenance lock stays in the old home" test ! -e "$HOME_DIR/.codex/.sqlite-maintenance.lock"
+assert "Codex thread writer locks stay in the old home" test ! -e "$HOME_DIR/.codex/thread-writer-locks"
+assert "Codex temporary files stay in the old home" test ! -e "$HOME_DIR/.codex/tmp/old-run"
+assert "Codex uses the checkout config after migrating the old link" resolves_to "$HOME_DIR/.codex/config.toml" "$DOTFILES/codex/config.toml"
+if [ -n "$persist_home" ]; then
+  app_home="$TMP/previous-herdr-home"
+  echo previous >"$app_home"
+  echo previous >"$TMP/localappdata/noctty"
+  assert "normal Windows setup handles files at the Noctty and Herdr homes" run_setup "$MEMORY_DIR" false
+  assert "Noctty's previous home is backed up" grep -qx previous "$TMP/localappdata/noctty.back"
+  assert "Noctty can read the Windows configuration" resolves_to "$TMP/localappdata/noctty/config.ghostty" "$DOTFILES/ghostty/config.windows.ghostty"
+  assert "Herdr's previous home is backed up" grep -qx previous "$app_home.back"
+  assert "Herdr can read the Windows keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+fi
 
 
 echo "PASS=$PASS FAIL=$FAIL"
