@@ -318,8 +318,10 @@ devenv.local.nix
 # pre-commit
 .pre-commit-config.yaml
 
-# agent 作業ドキュメント (kata の作業メモ、superpowers spec/plan/brainstorm, handoff)
+# agent 作業ドキュメント (kata の作業メモ、superpowers spec/plan/brainstorm, handoff, show-me-your-work の判断ログ)
 docs/kata/
+.audit/
+decisions.tsv
 .worktrees/
 .handoff.md
 doc/superpowers/
