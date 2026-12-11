@@ -12,6 +12,7 @@ export XDG_STATE_HOME="$TMP/state" CODEX_HOME="$TMP/no-live-config"
 
 cat >"$TMP/input.toml" <<'EOF'
 model = "gpt-5.6-sol"
+model_reasoning_effort = "high"
 
 notify = ["/Applications/ChatGPT.app/notify", "turn-ended"]
 
@@ -61,8 +62,6 @@ generate_memories = false
 EOF
 
 cat >"$TMP/expected.toml" <<'EOF'
-model = "gpt-5.6-sol"
-
 [features]
 hooks = true
 
@@ -120,6 +119,10 @@ export XDG_STATE_HOME="$TMP/state"
 # パスを鍵にする表 (プロジェクトと hook の信頼) はマシンごとの状態なので Git に入れない。
 # 稼働中の設定 (CODEX_HOME の config.toml) の表はマシンに控え、checkout で書き直しても戻す。
 cat >"$TMP/trust.toml" <<'TOML'
+# __dotfiles_top_level__
+model = "gpt-6-astra"
+model_reasoning_effort = "xhigh"
+
 [projects.'c:\users\example\work']
 trust_level = "trusted"
 
@@ -129,7 +132,18 @@ trusted_hash = "sha256:00"
 [mcp_servers.slate]
 url = "https://example.invalid/slate-mcp"
 TOML
-{ cat "$TMP/updated-expected.toml"; echo; cat "$TMP/trust.toml"; } >"$TMP/repo/codex/config.toml"
+
+# 控えの先頭にあるトップレベル項目 (モデルの指定) を先頭へ戻して組み立てる。
+assemble_live_config() { # $1=base $2=trust $3=out
+  awk -v top="$TMP/top-block" -v rest="$TMP/rest-block" '
+    /^# __dotfiles_top_level__$/ { in_top = 1; next }
+    in_top && /^\[/ { in_top = 0 }
+    in_top { print > top; next }
+    { print > rest }
+  ' "$2"
+  { cat "$TMP/top-block"; cat "$1"; echo; cat "$TMP/rest-block"; } > "$3"
+}
+assemble_live_config "$TMP/updated-expected.toml" "$TMP/trust.toml" "$TMP/repo/codex/config.toml"
 export CODEX_HOME="$TMP/repo/codex"
 git -C "$TMP/repo" add codex/config.toml
 git -C "$TMP/repo" show :codex/config.toml >"$TMP/staged.toml"
@@ -142,12 +156,14 @@ git -C "$TMP/repo" checkout -- codex/config.toml
 grep -qF "[projects.'c:\users\example\work']" "$TMP/repo/codex/config.toml"
 grep -qF '[hooks.state."/home/example/.codex/hooks.json:session_start:0:0"]' "$TMP/repo/codex/config.toml"
 grep -qF '[mcp_servers.slate]' "$TMP/repo/codex/config.toml"
+[ "$(grep -c '^model = ' "$TMP/repo/codex/config.toml")" = 1 ]
+grep -q '^model = "gpt-6-astra"$' "$TMP/repo/codex/config.toml"
 [ -z "$(git -C "$TMP/repo" status --porcelain codex/config.toml)" ]
 echo "ok: path-keyed trust tables stay out of Git and survive checkout on the live config"
 
 # 表を追跡していた版を書き出しても、入力の表と控えの表が二重にならない。
 rm -rf "$XDG_STATE_HOME/codex-config"
-{ cat "$TMP/updated-expected.toml"; echo; cat "$TMP/trust.toml"; } >"$TMP/repo/codex/config.toml"
+assemble_live_config "$TMP/updated-expected.toml" "$TMP/trust.toml" "$TMP/repo/codex/config.toml"
 git -C "$TMP/repo" -c filter.codex-config.clean=cat add codex/config.toml
 git -C "$TMP/repo" -c user.name=t -c user.email=t@example.invalid commit -q -m tracked-trust
 rm "$TMP/repo/codex/config.toml"
@@ -178,7 +194,7 @@ printf 'codex/config.toml filter=codex-config\n' >"$TMP/up/.gitattributes"
 for f in clean-codex-config.sh smudge-codex-config.sh; do
   printf '#!/usr/bin/env bash\nexec cat\n' >"$TMP/up/agent-shared/bin/$f"
 done
-{ cat "$TMP/updated-expected.toml"; echo; cat "$TMP/trust.toml"; } >"$TMP/up/codex/config.toml"
+assemble_live_config "$TMP/updated-expected.toml" "$TMP/trust.toml" "$TMP/up/codex/config.toml"
 git -C "$TMP/up" -c filter.codex-config.clean=cat add -A
 git -C "$TMP/up" -c user.name=t -c user.email=t@example.invalid commit -q -m old
 cp "$REPO/agent-shared/bin/clean-codex-config.sh" "$REPO/agent-shared/bin/smudge-codex-config.sh" "$TMP/up/agent-shared/bin/"

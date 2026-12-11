@@ -2,7 +2,8 @@
 set -eu
 
 # プロジェクトと hook の信頼の表と、dotfiles 内の kata の marketplace の表と slate MCP の表は、値が
-# マシンごと (または端末だけの秘密) なので追跡しない。
+# マシンごと (または端末だけの秘密) なので追跡しない。モデルの指定 (model と model_reasoning_effort) も
+# 端末ごとの選択として控えへ移し、コミットからは落とす。
 # Codex が実際に読む設定 (CODEX_HOME の config.toml) を clean するときだけ、その表をマシンに控える。
 # smudge-codex-config.sh が checkout のたびに控えを書き戻す。控えは clean が走ったときに更新されるので、
 # Codex が表を足した直後に clean を通らない書き直し (reset --hard など) をすると、その追加分は失われる。
@@ -30,12 +31,25 @@ function emit(line) {
 }
 
 /^[[:space:]]*\[/ {
+  in_table = 1
   keep_table = ($0 ~ /^[[:space:]]*\[(projects|hooks\.state)\./ || $0 ~ /^[[:space:]]*\[marketplaces\.kata-codex\][[:space:]]*$/ || $0 ~ /^[[:space:]]*\[mcp_servers\.slate\][[:space:]]*$/)
   skip_table = keep_table || ($0 ~ /^[[:space:]]*\[(tui\.model_availability_nux|marketplaces\.openai-bundled|marketplaces\.openai-primary-runtime|mcp_servers\.node_repl(\..*)?|mcp_servers\.cua_repl)\][[:space:]]*$/)
 }
 
 skip_table {
   if (keep_table && ENVIRON["snapshot"] != "") print > ENVIRON["snapshot"]
+  next
+}
+
+# 表の外にあるモデルの指定は端末ごとの選択なので控えへ移す。
+!in_table && /^[[:space:]]*(model|model_reasoning_effort)[[:space:]]*=/ {
+  if (ENVIRON["snapshot"] != "") {
+    if (!top_level_marked) {
+      print "# __dotfiles_top_level__" > ENVIRON["snapshot"]
+      top_level_marked = 1
+    }
+    print > ENVIRON["snapshot"]
+  }
   next
 }
 

@@ -22,16 +22,32 @@ drop_known_tables() {
   fi
   awk '
     FNR == NR {
+      if ($0 ~ /^# __dotfiles_top_level__$/) { in_top = 1; next }
+      if (in_top && $0 ~ /^[[:space:]]*\[/) in_top = 0
+      if (in_top) {
+        key = $0; sub(/^[[:space:]]*/, "", key); sub(/[[:space:]]*=.*/, "", key)
+        if (key ~ /^[A-Za-z_]+$/) top_keys[key] = 1
+        next
+      }
       if ($0 ~ /^[[:space:]]*\[/) known[$0] = 1
       next
+    }
+    /^[[:space:]]*\[/ { in_table = 1 }
+    !in_table {
+      key = $0; sub(/^[[:space:]]*/, "", key); sub(/[[:space:]]*=.*/, "", key)
+      if ($0 ~ /^[[:space:]]*[A-Za-z_]+[[:space:]]*=/ && (key in top_keys)) next
     }
     /^[[:space:]]*\[/ { skip = ($0 in known) }
     !skip
   ' "$store" -
 }
 
+# 控えの先頭にあるトップレベル項目 (モデルの指定) は表の前に戻す。
+if [ -s "$store" ]; then
+  awk '/^# __dotfiles_top_level__$/ { in_top = 1; next } in_top && /^[[:space:]]*\[/ { exit } in_top { print }' "$store"
+fi
 drop_known_tables || exit
 if [ -s "$store" ]; then
   printf '\n'
-  cat "$store"
+  awk '/^# __dotfiles_top_level__$/ { in_top = 1; next } in_top && /^[[:space:]]*\[/ { in_top = 0 } !in_top { print }' "$store"
 fi
