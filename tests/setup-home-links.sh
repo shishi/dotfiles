@@ -27,7 +27,7 @@ CONFIG_DIR="$TMP/config"
 MEMORY_DIR="$TMP/agent-memory"
 mkdir -p \
   "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" "$DOTFILES/agent-shared/git-hooks" \
-  "$DOTFILES/claude" "$DOTFILES/codex/skills" \
+  "$DOTFILES/claude/agents" "$DOTFILES/claude/hooks" "$DOTFILES/claude/rules" "$DOTFILES/claude/skills" "$DOTFILES/codex/skills" \
   "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/opencode/kata" "$DOTFILES/opencode/commands" \
   "$DOTFILES/nushell" "$DOTFILES/herdr-core" \
   "$DOTFILES/herdr-app" "$DOTFILES/hunk" \
@@ -37,6 +37,9 @@ mkdir -p \
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
 printf 'agents\n' >"$DOTFILES/opencode/AGENTS.md"
+printf 'claude\n' >"$DOTFILES/claude/CLAUDE.md"
+printf '{}\n' >"$DOTFILES/claude/settings.json"
+printf '#!/bin/sh\n' >"$DOTFILES/claude/statusline.sh"
 cp "$SETUP" "$DOTFILES/setup.sh"
 cp "$REPO/.gitattributes" "$DOTFILES/"
 agy_config="$HOME_DIR/.gemini/config"
@@ -183,14 +186,16 @@ if [ -n "${persist_home:-}" ]; then
     assert "Scoop persist has $mod manifest" resolves_to "$persist_home/mods/$mod/mod.json" "$DOTFILES/herdr-app/mods/$mod/mod.json"
   done
 fi
-assert "Claude home is linked" resolves_to "$HOME_DIR/.claude" "$DOTFILES/claude"
+assert "Claude CLAUDE.md is linked" resolves_to "$HOME_DIR/.claude/CLAUDE.md" "$DOTFILES/claude/CLAUDE.md"
+assert "Claude settings are linked" resolves_to "$HOME_DIR/.claude/settings.json" "$DOTFILES/claude/settings.json"
+assert "Claude skills are linked" resolves_to "$HOME_DIR/.claude/skills" "$DOTFILES/claude/skills"
 assert "Codex home is linked" resolves_to "$HOME_DIR/.codex" "$DOTFILES/codex"
 assert "personal skills are linked" resolves_to "$HOME_DIR/.agent-shared/skills" "$DOTFILES/codex/skills"
-assert "Claude runtime is preserved in backup" test -f "$HOME_DIR/.claude.back/history.jsonl"
+assert "Claude runtime stays in the real home directory" test -f "$HOME_DIR/.claude/history.jsonl"
 assert "Codex runtime is preserved in backup" test -f "$HOME_DIR/.codex.back/history.jsonl"
 assert "personal skill runtime is preserved in backup" test -f "$HOME_DIR/.agent-shared/skills.back/local.txt"
-assert "Claude memory uses the canonical private repo" resolves_to "$DOTFILES/claude/memory" "$MEMORY_DIR"
-assert "Codex memory uses the canonical private repo" resolves_to "$DOTFILES/codex/memory" "$MEMORY_DIR"
+assert "Claude memory uses the canonical private repo" resolves_to "$HOME_DIR/.claude/memory" "$MEMORY_DIR"
+assert "Codex memory uses the canonical private repo" resolves_to "$HOME_DIR/.codex/memory" "$MEMORY_DIR"
 assert "shared memory uses the canonical private repo" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
 assert "compatibility link resolves to shared tools" resolves_to "$HOME_DIR/.agents" "$HOME_DIR/.agent-shared"
 assert "Antigravity uses shared instructions" resolves_to "$agy_config/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
@@ -233,14 +238,14 @@ git clone -q "$MEMORY_DIR" "$other" || exit 1
 git -C "$other" remote set-url origin https://github.com/example/agent-memory.git
 assert "setup handles an unrelated repository override" run_setup "$other"
 assert "unrelated repository gets no managed write grant" jq -e 'all(.permissions.allow[]; startswith("write_file(") | not)' "$agy_cli/settings.json"
-for target in "$DOTFILES/claude/memory" "$DOTFILES/codex/memory" "$HOME_DIR/.agent-shared/memory"; do
+for target in "$HOME_DIR/.claude/memory" "$HOME_DIR/.codex/memory" "$HOME_DIR/.agent-shared/memory"; do
   assert "unrelated origin preserves the existing link at $target" resolves_to "$target" "$MEMORY_DIR"
 done
 git -C "$other" remote set-url origin https://github.com/shishi/agent-memory.git
 git -C "$other" remote set-url --add --push origin git@github.com:shishi/agent-memory.git
 git -C "$other" remote set-url --add --push origin https://github.com/example/agent-memory.git
 assert "setup handles a second, unrelated push destination" run_setup "$other"
-for target in "$DOTFILES/claude/memory" "$DOTFILES/codex/memory" "$HOME_DIR/.agent-shared/memory"; do
+for target in "$HOME_DIR/.claude/memory" "$HOME_DIR/.codex/memory" "$HOME_DIR/.agent-shared/memory"; do
   assert "unrelated push URL preserves the existing link at $target" resolves_to "$target" "$MEMORY_DIR"
 done
 assert "unrelated push destination gets no managed write grant" jq -e 'all(.permissions.allow[]; startswith("write_file(") | not)' "$agy_cli/settings.json"

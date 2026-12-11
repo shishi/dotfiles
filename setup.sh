@@ -280,14 +280,15 @@ for file in .gemrc .rspec .pryrc .npmrc; do
 done
 
 # Agent homes and shared memory
-# A devcontainer may provide ~/.claude as a mount rather than a link.
-if [ ! -L "$HOME/.claude" ] &&
-  { mountpoint -q "$HOME/.claude" 2>/dev/null ||
-    grep -qE "[[:space:]]$HOME/\.claude[[:space:]]" /proc/mounts 2>/dev/null; }; then
-  echo "setup.sh: ~/.claude is a mount point; skip"
-else
-  link_agent_path "$DOTDIR/claude" "$HOME/.claude"
-fi
+# Claude は設定ファイルと管理対象ディレクトリだけを個別にリンクし、実行時状態は実ディレクトリに残す。
+# マウントされた ~/.claude の中にも同じリンクを張れる。
+mkdir -p "$HOME/.claude"
+link_agent_path "$DOTDIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md" -f || exit 1
+link_agent_path "$DOTDIR/claude/settings.json" "$HOME/.claude/settings.json" -f || exit 1
+link_agent_path "$DOTDIR/claude/statusline.sh" "$HOME/.claude/statusline.sh" -f || exit 1
+for dir in agents hooks rules skills; do
+  link_agent_path "$DOTDIR/claude/$dir" "$HOME/.claude/$dir" -d || exit 1
+done
 
 mkdir -p "$HOME/.agent-shared"
 agy_memory=
@@ -300,7 +301,7 @@ if [ -n "$memory_dir" ]; then
       echo "setup.sh: could not clone agent-memory"
   fi
   if approved_memory_repo "$memory_dir"; then
-    for target in "$DOTDIR/claude/memory" "$DOTDIR/codex/memory" "$HOME/.agent-shared/memory"; do
+    for target in "$HOME/.claude/memory" "$HOME/.codex/memory" "$HOME/.agent-shared/memory"; do
       if [ -e "$target" ] && [ ! -L "$target" ]; then
         echo "setup.sh: $target is a real path; skip"
       elif [ ! "$target" -ef "$memory_dir" ]; then
