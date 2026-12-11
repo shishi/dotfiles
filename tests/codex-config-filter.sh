@@ -214,3 +214,14 @@ git -C "$TMP/live" merge -q --ff-only origin/HEAD
 [ "$(grep -cF '[hooks.state.' "$TMP/live/codex/config.toml")" = 1 ]
 [ -z "$(git -C "$TMP/live" status --porcelain)" ]
 echo "ok: pulling the change into a live checkout keeps its trust tables"
+
+# ~/.codex の個別リンク経由でも控えを取る (CODEX_HOME 未設定時)。
+mkdir -p "$TMP/linkhome/.codex"
+ln -s "$TMP/repo/codex/config.toml" "$TMP/linkhome/.codex/config.toml"
+{ printf 'model = "gpt-6-astra"\n'; cat "$TMP/repo/codex/config.toml"; } >"$TMP/with-model.toml"
+mv "$TMP/with-model.toml" "$TMP/repo/codex/config.toml"
+rm -rf "$XDG_STATE_HOME/codex-config"
+(cd "$TMP/repo" && env -u CODEX_HOME HOME="$TMP/linkhome" git add codex/config.toml)
+grep -q 'gpt-6-astra' "$XDG_STATE_HOME/codex-config/trust.toml"
+if git -C "$TMP/repo" show :codex/config.toml | grep -q '^model = '; then exit 1; fi
+echo "ok: per-entry link home snapshots the model selection without CODEX_HOME"
