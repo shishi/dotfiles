@@ -28,7 +28,7 @@ MEMORY_DIR="$TMP/agent-memory"
 mkdir -p \
   "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" "$DOTFILES/agent-shared/git-hooks" \
   "$DOTFILES/claude" "$DOTFILES/codex/skills" \
-  "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" \
+  "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/opencode" \
   "$DOTFILES/nushell" "$DOTFILES/herdr-core" \
   "$DOTFILES/herdr-app" "$DOTFILES/hunk" \
   "$HOME_DIR/.claude" "$HOME_DIR/.codex" "$HOME_DIR/.agent-shared/skills" \
@@ -37,15 +37,15 @@ mkdir -p \
 cp "$SETUP" "$DOTFILES/setup.sh"
 cp "$REPO/.gitattributes" "$DOTFILES/"
 agy_config="$HOME_DIR/.gemini/config"
-mkdir -p "$agy_config/projects" "$agy_config/plugins/pstack" "$agy_config/plugins/local"
-echo previous >"$agy_config/plugins/pstack/state"
-echo previous-backup >"$agy_config/pstack.back"
+mkdir -p "$agy_config/projects" "$agy_config/plugins/kata" "$agy_config/plugins/local"
+echo previous >"$agy_config/plugins/kata/state"
+echo previous-backup >"$agy_config/kata.back"
 echo local >"$agy_config/plugins/local/state"
 cp -R "$REPO/antigravity" "$DOTFILES/"
 (cd "$TMP" && HOME="$HOME_DIR" bash "$REPO/agent-shared/bin/clean-antigravity-settings.sh" <"$DOTFILES/antigravity/settings.json") >"$TMP/public-settings.json" || exit 1
 cp "$TMP/public-settings.json" "$DOTFILES/antigravity/settings.json"
-mkdir -p "$DOTFILES/agent-shared/pstack-antigravity"
-cp -R "$REPO/agent-shared/pstack-antigravity/plugin" "$DOTFILES/agent-shared/pstack-antigravity/"
+mkdir -p "$DOTFILES/agent-shared/kata/dist"
+cp -R "$REPO/agent-shared/kata/dist/antigravity" "$DOTFILES/agent-shared/kata/dist/"
 cp "$REPO/codex/AGENTS.md" "$DOTFILES/codex/"
 for file in AGENTS.md GEMINI.md skills.json hooks.json; do
   echo original >"$agy_config/$file"
@@ -215,10 +215,10 @@ public_blob=$(HOME="$HOME_DIR" XDG_STATE_HOME="$TMP/state" git -C "$DOTFILES" ha
 assert "installed Git filter excludes the memory path" test "$public_blob" = "$(git hash-object --no-filters "$TMP/public-settings.json")"
 assert "Antigravity config stays local" grep -qx runtime "$agy_config/config.json"
 assert "Antigravity project state stays local" grep -qx state "$agy_config/projects/state"
-assert "Antigravity links the generated pstack plugin" resolves_to "$agy_config/plugins/pstack" "$DOTFILES/agent-shared/pstack-antigravity/plugin"
-assert "setup backs up pstack outside plugin discovery" grep -qx previous "$agy_config/pstack.back.1/state"
-assert "setup preserves the earlier pstack backup" grep -qx previous-backup "$agy_config/pstack.back"
-assert "the linked plugin exposes the workflow entry point" test -f "$agy_config/plugins/pstack/skills/poteto-mode/SKILL.md"
+assert "Antigravity links the generated kata plugin" resolves_to "$agy_config/plugins/kata" "$DOTFILES/agent-shared/kata/dist/antigravity"
+assert "setup backs up kata outside plugin discovery" grep -qx previous "$agy_config/kata.back.1/state"
+assert "setup preserves the earlier kata backup" grep -qx previous-backup "$agy_config/kata.back"
+assert "the linked plugin exposes the workflow entry point" test -f "$agy_config/plugins/kata/skills/kata-mode/SKILL.md"
 assert "setup preserves other Antigravity plugins" grep -qx local "$agy_config/plugins/local/state"
 assert "setup synchronizes managed external skills" grep -q '^skill --help$' "$FAKE_GH_CALLS"
 
@@ -252,7 +252,7 @@ assert "rerun removes the old grant when the memory link is replaced" jq -e --ar
 assert "rerun preserves CLI history" grep -qx history "$agy_cli/brain/state"
 assert "rerun keeps the CLI settings backup" test ! -e "$agy_cli/settings.json.back.1"
 assert "rerun keeps correct Antigravity links without extra backups" test ! -e "$agy_config/hooks.json.back.2"
-assert "rerun keeps the installed pstack link without another backup" test ! -e "$agy_config/pstack.back.2"
+assert "rerun keeps the installed kata link without another backup" test ! -e "$agy_config/kata.back.2"
 assert "rerun preserves real shared memory directory" grep -qx local "$HOME_DIR/.agent-shared/memory/keep"
 assert "setup reports skipped memory link" grep -Fq "$HOME_DIR/.agent-shared/memory is a real path; skip" "$TMP/setup.log"
 assert "rerun repairs a dangling keymap link" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"

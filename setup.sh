@@ -110,6 +110,9 @@ export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-n
 # Shells
 link_config_dir "$DOTDIR/fish" "$XDG_CONFIG_HOME/fish"
 
+# OpenCode (設定ファイルと kata の入口を配備する)
+link_config_dir "$DOTDIR/opencode" "$XDG_CONFIG_HOME/opencode"
+
 if [ -L "$XDG_CONFIG_HOME/nushell" ]; then
   rm "$XDG_CONFIG_HOME/nushell"
 fi
@@ -335,8 +338,6 @@ bash "$DOTDIR/agent-shared/bin/kata-claude-install.sh" ||
   echo "setup.sh: Claude kata plugin install failed"
 bash "$DOTDIR/agent-shared/bin/private-mcp-install.sh" ||
   echo "setup.sh: Claude private-mcp plugin install failed"
-bash "$DOTDIR/agent-shared/bin/kata-opencode-install.sh" ||
-  echo "setup.sh: OpenCode kata install failed"
 bash "$DOTDIR/agent-shared/bin/kata-codex-install.sh" ||
   echo "setup.sh: Codex kata plugin install failed"
 
