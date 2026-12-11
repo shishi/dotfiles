@@ -277,23 +277,6 @@
         "repo": "anthropics/claude-plugins-official"
       },
       "autoUpdate": true
-    },
-    "teachme-web-lsp": {
-      "source": {
-        "source": "directory",
-        "path": "/Users/shigenobu.407/dev/src/github.com/StudistCorporation/teachme_web_duvel/.claude/lsp-marketplace"
-      },
-      "autoUpdate": true
-    },
-    "cursor-plugins": {
-      "source": {
-        "source": "github",
-        "repo": "cursor/plugins",
-        "sparsePaths": [
-          ".claude-plugin",
-          "harness/pstack"
-        ]
-      }
     }
   },
   "language": "日本語",
