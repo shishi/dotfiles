@@ -27,7 +27,7 @@ CONFIG_DIR="$TMP/config"
 MEMORY_DIR="$TMP/agent-memory"
 mkdir -p \
   "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" "$DOTFILES/agent-shared/git-hooks" \
-  "$DOTFILES/claude/agents" "$DOTFILES/claude/hooks" "$DOTFILES/claude/rules" "$DOTFILES/claude/skills" "$DOTFILES/codex/skills" \
+  "$DOTFILES/claude/agents" "$DOTFILES/claude/hooks" "$DOTFILES/claude/rules" "$DOTFILES/claude/skills" "$DOTFILES/codex/agents" "$DOTFILES/codex/skills" \
   "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/opencode/kata" "$DOTFILES/opencode/commands" \
   "$DOTFILES/nushell" "$DOTFILES/herdr-core" \
   "$DOTFILES/herdr-app" "$DOTFILES/hunk" \
@@ -53,6 +53,9 @@ cp "$TMP/public-settings.json" "$DOTFILES/antigravity/settings.json"
 mkdir -p "$DOTFILES/agent-shared/kata/dist"
 cp -R "$REPO/agent-shared/kata/dist/antigravity" "$DOTFILES/agent-shared/kata/dist/"
 cp "$REPO/codex/AGENTS.md" "$DOTFILES/codex/"
+for file in config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml; do
+  printf '' >"$DOTFILES/codex/$file"
+done
 for file in AGENTS.md GEMINI.md skills.json hooks.json; do
   echo original >"$agy_config/$file"
 done
@@ -189,10 +192,12 @@ fi
 assert "Claude CLAUDE.md is linked" resolves_to "$HOME_DIR/.claude/CLAUDE.md" "$DOTFILES/claude/CLAUDE.md"
 assert "Claude settings are linked" resolves_to "$HOME_DIR/.claude/settings.json" "$DOTFILES/claude/settings.json"
 assert "Claude skills are linked" resolves_to "$HOME_DIR/.claude/skills" "$DOTFILES/claude/skills"
-assert "Codex home is linked" resolves_to "$HOME_DIR/.codex" "$DOTFILES/codex"
+assert "Codex AGENTS.md is linked" resolves_to "$HOME_DIR/.codex/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
+assert "Codex config is linked" resolves_to "$HOME_DIR/.codex/config.toml" "$DOTFILES/codex/config.toml"
+assert "Codex skills are linked" resolves_to "$HOME_DIR/.codex/skills" "$DOTFILES/codex/skills"
 assert "personal skills are linked" resolves_to "$HOME_DIR/.agent-shared/skills" "$DOTFILES/codex/skills"
 assert "Claude runtime stays in the real home directory" test -f "$HOME_DIR/.claude/history.jsonl"
-assert "Codex runtime is preserved in backup" test -f "$HOME_DIR/.codex.back/history.jsonl"
+assert "Codex runtime stays in the real home directory" test -f "$HOME_DIR/.codex/history.jsonl"
 assert "personal skill runtime is preserved in backup" test -f "$HOME_DIR/.agent-shared/skills.back/local.txt"
 assert "Claude memory uses the canonical private repo" resolves_to "$HOME_DIR/.claude/memory" "$MEMORY_DIR"
 assert "Codex memory uses the canonical private repo" resolves_to "$HOME_DIR/.codex/memory" "$MEMORY_DIR"

@@ -324,7 +324,13 @@ if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
     exit 1
   }
 fi
-link_agent_path "$DOTDIR/codex" "$HOME/.codex"
+mkdir -p "$HOME/.codex"
+for file in AGENTS.md config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml; do
+  link_agent_path "$DOTDIR/codex/$file" "$HOME/.codex/$file" -f || exit 1
+done
+for dir in agents skills; do
+  link_agent_path "$DOTDIR/codex/$dir" "$HOME/.codex/$dir" -d || exit 1
+done
 link_agent_path "$DOTDIR/codex/skills" "$HOME/.agent-shared/skills"
 link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin"
 link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks"
