@@ -368,6 +368,6 @@ for file in GEMINI.md skills.json; do
   link_agent_path "$DOTDIR/antigravity/$file" "$agy_config/$file" -f || exit 1
 done
 if [ -L "$agy_config/plugins/pstack" ]; then rm -f "$agy_config/plugins/pstack"; fi
-link_agent_path "$DOTDIR/agent-shared/kata-antigravity/plugin" "$agy_config/plugins/kata" -d "$agy_config/kata.back" || exit 1
+link_agent_path "$DOTDIR/agent-shared/kata/dist/antigravity" "$agy_config/plugins/kata" -d "$agy_config/kata.back" || exit 1
 
 echo "please reload shell"

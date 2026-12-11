@@ -376,7 +376,7 @@ try {
 
 // Antigravity 版 (存在するとき)。
 {
-  const agyPlugin = join(KATA, "..", "kata-antigravity", "plugin");
+  const agyPlugin = join(DIST, "antigravity");
   if (existsSync(agyPlugin)) {
     try {
       const m = JSON.parse(readFileSync(join(agyPlugin, "plugin.json"), "utf8"));

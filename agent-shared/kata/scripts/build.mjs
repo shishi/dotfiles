@@ -2,10 +2,10 @@
 // kata の Claude Code 版と Codex 版を生成する。
 // 上流 pstack の生成規則 (agent-shared/bin/pstack-plugin.mjs) で両プラグインの骨格を作り、
 // kata-transform.mjs の共通変換を適用してから policies/ と tools/ を添える。
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { frontmatter, renderPlugin, syncGenerated, text } from "../../bin/pstack-plugin.mjs";
+import { PSTACK, SHA, frontmatter, renderPlugin, syncGenerated, text } from "../../bin/pstack-plugin.mjs";
 import { applyCommonTransform } from "./kata-transform.mjs";
 import { addKataFiles, createKataContext, kataManifest } from "./kata-files.mjs";
 
@@ -71,6 +71,35 @@ const codexPlugin = applyCommonTransform(renderPlugin("Codex", (files, manifest,
   }, null, 2)}\n`));
 }, codexAdapter, renderOptions));
 addKataFiles(codexPlugin, "codex", ctx);
+
+// Antigravity 版
+function buildAntigravityAdapter() {
+  const { title, intro, upstream, sections } = JSON.parse(readFileSync(join(KATA, "adapters", "antigravity.json"), "utf8"));
+  if (!statSync(join(PSTACK, upstream.path)).isFile()) throw new Error(upstream.path);
+  const link = `[${upstream.label}](https://github.com/cursor/plugins/blob/${SHA}/pstack/${upstream.path})`;
+  const blocks = [`# ${title}`, intro.replace("{upstream}", link)];
+  for (const { heading, paragraphs = [], columns, rows } of sections) {
+    blocks.push(`## ${heading}`, ...paragraphs);
+    if (columns) {
+      const row = (cells) => `| ${cells.join(" | ")} |`;
+      blocks.push([row(columns), "|---|---|", ...rows.map(row)].join("\n"));
+    }
+  }
+  return blocks.join("\n\n") + "\n";
+}
+const antigravityAdapter = buildAntigravityAdapter();
+const antigravityPlugin = applyCommonTransform(renderPlugin("Antigravity", (files, manifest) => {
+  files.set("docs/harness/workflow.md", workflow);
+  const m = kataManifest(manifest, ctx);
+  files.set("plugin.json", text(`${JSON.stringify({ name: m.name, version: m.version, description: m.description }, null, 2)}\n`));
+}, antigravityAdapter, renderOptions));
+// agy は Cursor のモデル名を含む agent 定義を読み飛ばすため、変換後の定義を Antigravity 形式へ寄せる。
+for (const [path, bytes] of antigravityPlugin) {
+  if (!path.startsWith("agents/") || !path.endsWith(".md")) continue;
+  const { fields, body } = frontmatter(bytes.toString("utf8"));
+  antigravityPlugin.set(path, text(`---\nname: ${fields.name}\ndescription: ${JSON.stringify(fields.description)}\nmainAgent: false\n---\n${body}`));
+}
+addKataFiles(antigravityPlugin, "antigravity", ctx);
 
 // OpenCode 版
 const opencodeAdapter = readFileSync(join(KATA, "adapters", "opencode.md"), "utf8");
@@ -142,3 +171,9 @@ syncGenerated("Kata Codex", join(DIST, "codex"), codexPlugin, {
   executable,
 });
 syncGenerated("Kata OpenCode", join(DIST, "opencode"), opencodePlugin, { command: COMMAND, executable });
+syncGenerated("Kata Antigravity", join(DIST, "antigravity"), antigravityPlugin, {
+  exact: true,
+  command: COMMAND,
+  executable,
+  external: new Map([[join(DIST, "antigravity.md"), text(antigravityAdapter)]]),
+});

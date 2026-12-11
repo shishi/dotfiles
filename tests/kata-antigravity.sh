@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# kata の Antigravity 版が、変換と読み替え表から決定的に生成され、agy が検証できることを確かめる。
+# kata の Antigravity 版が kata 本体の生成から決定的に生まれ、agy が検証できることを確かめる。
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-plugin="$repo/agent-shared/kata-antigravity/plugin"
+plugin="$repo/agent-shared/kata/dist/antigravity"
 
-node "$repo/agent-shared/bin/kata-antigravity.mjs" --check
+node "$repo/agent-shared/kata/scripts/build.mjs" --check >/dev/null
 jq -e '.name == "kata"' "$plugin/plugin.json" >/dev/null
-cmp "$repo/agent-shared/kata-antigravity/antigravity.md" "$plugin/docs/harness/antigravity.md"
+cmp "$repo/agent-shared/kata/dist/antigravity.md" "$plugin/docs/harness/antigravity.md"
 for skill in "$plugin"/skills/*/SKILL.md; do test -f "$skill"; done
 grep -Fq '../../docs/harness/antigravity.md' "$plugin/skills/kata-mode/SKILL.md"
 if grep -rIn "interrogate" "$plugin" >/dev/null; then
@@ -23,13 +23,13 @@ mkdir -p "$shared/bin"
 cp -R "$repo/agent-shared/pstack" "$shared/"
 cp -R "$repo/agent-shared/kata" "$shared/"
 rm -rf "$shared/kata/dist"
-cp "$repo/agent-shared/bin/pstack-plugin.mjs" "$repo/agent-shared/bin/kata-antigravity.mjs" "$shared/bin/"
-cp -R "$repo/agent-shared/kata-antigravity" "$shared/"
-node "$shared/bin/kata-antigravity.mjs"
-cmp "$repo/agent-shared/kata-antigravity/antigravity.md" "$shared/kata-antigravity/antigravity.md"
-echo drift >>"$shared/kata-antigravity/antigravity.md"
-if node "$shared/bin/kata-antigravity.mjs" --check >"$test_home/check.log"; then exit 1; fi
-grep -Fxq agent-shared/kata-antigravity/antigravity.md "$test_home/check.log"
+cp "$repo/agent-shared/bin/pstack-plugin.mjs" "$shared/bin/"
+node "$shared/kata/scripts/build.mjs" >/dev/null
+diff -qr "$plugin" "$shared/kata/dist/antigravity" >/dev/null
+cmp "$repo/agent-shared/kata/dist/antigravity.md" "$shared/kata/dist/antigravity.md"
+echo drift >>"$shared/kata/dist/antigravity.md"
+if node "$shared/kata/scripts/build.mjs" --check >"$test_home/check.log" 2>&1; then exit 1; fi
+grep -Fq "agent-shared/kata/dist/antigravity.md" "$test_home/check.log"
 echo "PASS: fixture regeneration and drift detection"
 
 if command -v agy >/dev/null; then
