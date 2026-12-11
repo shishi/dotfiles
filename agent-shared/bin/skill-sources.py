@@ -14,26 +14,27 @@ SUFFIX = ".skill-source"
 HEADER = "# skill 相対パス\t取り込んだ範囲\t出典 URL\t配備先\n"
 
 
-def is_local_file(skill, parts):
+def is_local_file(skill, parts, root):
     path = skill
     for part in parts:
         path = path / part
-        if path.is_symlink():
-            raise ValueError(f"{path} はシンボリックリンクです")
-    if path.is_file():
+    resolved = path.resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"{path} はリポジトリ外を指すシンボリックリンクです")
+    if resolved.is_file():
         return True
-    if path.exists():
+    if path.exists() or resolved.exists():
         raise ValueError(f"{path} は通常ファイルではありません")
     return False
 
 
 def read_rows(manifest, name, root):
-    skill = manifest.parent / name
-    if manifest.is_symlink() or not manifest.is_file():
+    skill = (manifest.parent / name).resolve()
+    if not manifest.is_file():
         raise ValueError(f"{manifest} は通常ファイルではありません")
-    if skill.is_symlink():
-        raise ValueError(f"{skill} はシンボリックリンクです")
-    has_skill = is_local_file(skill, ["SKILL.md"])
+    if not skill.is_relative_to(root):
+        raise ValueError(f"{manifest.parent / name} はリポジトリ外を指すシンボリックリンクです")
+    has_skill = is_local_file(skill, ["SKILL.md"], root)
     with manifest.open(encoding="utf-8") as stream:
         for number, line in enumerate(stream, start=1):
             line = line.rstrip("\n")
@@ -57,7 +58,7 @@ def read_rows(manifest, name, root):
                 if ("\\" in relative or PureWindowsPath(relative).drive
                         or any(p in ("", ".", "..") for p in parts)):
                     raise ValueError(f"対象には skill 内の相対ファイル名を指定してください: {target!r}")
-                if is_local_file(skill, parts) and has_skill:
+                if is_local_file(skill, parts, root) and has_skill:
                     yield f"{name}/{relative}", scope, source
             except ValueError as exc:
                 raise ValueError(f"{manifest.relative_to(root).as_posix()}:{number}: {exc}") from exc

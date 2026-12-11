@@ -2,6 +2,7 @@
 set -eu
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+REPO="$(pwd -P)"
 fail() { echo "NG: $*" >&2; exit 1; }
 
 python3 agent-shared/bin/skill-sources.py >/dev/null
@@ -11,8 +12,9 @@ for agent in claude codex; do
     skill_dir=${source_file%.skill-source}
     while IFS=$'\t' read -r target scope url || [[ -n "$target" ]]; do
       case "$target" in '' | \#*) continue ;; ./) target=SKILL.md ;; esac
+      resolved_target="$(realpath -m "$skill_dir/$target")"
       [[ -f "$skill_dir/$target" ]] &&
-        git ls-files --error-unmatch -- "$skill_dir/$target" >/dev/null 2>&1 ||
+        git ls-files --error-unmatch -- "${resolved_target#"$REPO"/}" >/dev/null 2>&1 ||
         fail "$source_file: missing tracked target $target"
     done <"$source_file"
   done
