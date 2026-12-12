@@ -1,0 +1,20 @@
+{
+  "config": "hooks.json",
+  "features": {
+    "startup": ["SessionStart:startup|resume|clear|compact ~/.codex/memory"],
+    "lookup": ["UserPromptSubmit ~/.codex/memory lookup"],
+    "skill": ["UserPromptSubmit codex"],
+    "herdr": ["SessionStart"],
+    "compact": ["SessionStart:compact codex"],
+    "before": ["PreToolUse:Bash codex"],
+    "readback": ["PostToolUse:Bash"],
+    "monitor": [
+      "Stop codex stop", "SubagentStart codex subagent-start", "SubagentStop codex subagent-stop",
+      "PostToolUse:Bash codex post-bash",
+      "PreToolUse:collaborationwait_agent codex pre-wait",
+      "PostToolUse:collaborationwait_agent codex post-wait",
+      "PostToolUse:collaborationfollowup_task codex post-followup",
+      "PostToolUse:collaborationclose_agent|collaborationinterrupt_agent codex post-close"
+    ]
+  }
+}

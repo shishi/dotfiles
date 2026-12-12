@@ -145,7 +145,9 @@ for mode in clean smudge; do
   (cd "$tmp/other" && PATH="$tmp/bin:$PATH" bash "$repo/agent-shared/bin/$mode-antigravity-settings.sh" <"$tmp/expected") |
     jq -es --slurpfile expected "$tmp/expected" '.[0] == $expected[0]' >/dev/null
 done
-printf '{}' | PATH="$tmp/bin:$PATH" bash "$repo/agent-shared/hooks/antigravity-hook.sh" outward-readback-emit |
+mkdir -p "$HOME/.agent-shared"
+ln -s "$repo/agent-shared/hooks" "$HOME/.agent-shared/hooks"
+printf '{}' | PATH="$tmp/bin:$PATH" bash "$repo/antigravity/hooks/antigravity-hook.sh" outward-readback-emit |
   jq -es '. == [{}]' >/dev/null
 # 共通設定から外した sudo の拒否を旧端末の稼働設定から取り除き、端末固有の拒否は残す。
 rm -f "$live"

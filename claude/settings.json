@@ -148,7 +148,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.agent-shared/hooks/pre-tool-use.sh claude",
+            "command": "bash ~/.agent-shared/hooks/pre-tool-use.sh claude ~/.claude/hooks/lib",
             "timeout": 10,
             "statusMessage": "gh の呼び出し形を確認中..."
           }
@@ -230,7 +230,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.agent-shared/hooks/task-monitor.sh claude stop",
+            "command": "bash ~/.agent-shared/hooks/task-monitor.sh claude stop ~/.claude/hooks/lib",
             "timeout": 86400,
             "asyncRewake": true
           }

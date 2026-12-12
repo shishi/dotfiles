@@ -86,7 +86,10 @@ gitleaks git --staged --no-banner --redact --log-level warn . >&2 ||
 
 # 生成物の検査は、作業ツリーではなく commit される内容 (index) の写しで行う。
 # 別セッションの未コミット変更で止まらず、片側だけ stage した変更も見逃さない。
-if staged agent-shared/skills claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+hook_changes() {
+  staged agent-shared/bin/check-agent-hooks.py '*/hooks.json' '*/settings.json' '*/hooks/*' '*/plugin/shared-hooks.js'
+}
+if hook_changes || staged agent-shared/skills claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
   snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
   trap 'rm -rf "$snapshot"' EXIT
   git checkout-index -a --prefix="$snapshot/"
@@ -111,6 +114,10 @@ if staged agent-shared/skills claude/skills codex/skills docs claude/agents code
     need_tomllib
     check bash "$snapshot/tests/reviewer-agents-sync.sh" ||
       fail 'the staged reviewer agents in claude/agents and codex/agents differ, or could not be compared (see above).'
+  fi
+  if hook_changes && [ -f "$snapshot/agent-shared/bin/check-agent-hooks.py" ]; then
+    check "$python" "$snapshot/agent-shared/bin/check-agent-hooks.py" ||
+      fail 'agent hook registrations do not match the declared features.'
   fi
   # 並びを固定するテストがある repo (この dotfiles) でだけ確かめる
   if staged codex/hooks.json && [ -f "$snapshot/tests/codex-hooks-order.py" ]; then

@@ -1,0 +1,14 @@
+{
+  "home": ".config/opencode",
+  "plugin": "plugin/shared-hooks.js",
+  "features": {
+    "startup": ["context"],
+    "lookup": ["context"],
+    "skill": ["context"],
+    "herdr": ["context"],
+    "compact": ["compaction", "context"],
+    "before": {"inapplicable": "Claude の gh 警告と Codex のコマンド監視は対象外"},
+    "readback": ["execute.after"],
+    "monitor": {"unsupported": "会話の終了を保留するフックがない"}
+  }
+}

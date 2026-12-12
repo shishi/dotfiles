@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 
-hooks_dir="$(cd "$(dirname "$0")" && pwd)"
+hooks_dir="$HOME/.agent-shared/hooks"
 action=$1
 if [[ $action == memory-* ]]; then
   memory="$HOME/.agent-shared/memory"
@@ -19,7 +19,7 @@ case "$action" in
 esac
 for py_bin in python3 python; do
   if command -v "$py_bin" >/dev/null 2>&1 && "$py_bin" -c '' >/dev/null 2>&1; then
-    exec "$py_bin" "$hooks_dir/lib/antigravity-hook.py" "$action" "$BASH" "$@"
+    exec "$py_bin" -B "$(dirname "$0")/antigravity-hook.py" "$action" "$BASH" "$@"
   fi
 done
 echo "Antigravity requires a working Python 3 interpreter" >&2

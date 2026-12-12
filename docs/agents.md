@@ -1,6 +1,6 @@
 # エージェントの設定
 
-Claude Code・Codex・Antigravity CLI は [共通指示](../codex/AGENTS.md) と作業別の skill を使います。`setup.sh` は設定と共有ツールへのリンクを作成します。
+Claude Code・Codex・Antigravity CLI・OpenCode は [共通指示](../codex/AGENTS.md) と作業別の skill を使います。`setup.sh` は設定と共有ツールへのリンクを作成します。
 
 ```sh
 bash setup.sh
@@ -22,9 +22,30 @@ bash setup.sh
 | モデル間の委譲 | [agent-delegation](../agent-shared/skills/agent-delegation/SKILL.md) |
 | 独立レビュー | [review-gate](../agent-shared/skills/review-gate/SKILL.md)、[cross-cli-review](../agent-shared/skills/cross-cli-review/SKILL.md) |
 
+## 共通フックの登録
+
+[機能一覧](../agent-shared/hooks.json) にある処理を各製品の設定から呼びます。製品専用の変換処理や補助ファイルは各製品のディレクトリに置きます。例えば Claude Code は補助ファイルの場所を引数で渡します。共有スクリプトから他製品のフックを探す必要はありません。
+
+| 製品 | 登録先 | 共通処理との接続 |
+|---|---|---|
+| Claude Code | [settings.json](../claude/settings.json) | 起動時の記憶を出力上限に合わせて分割し、停止後はバックグラウンドで監視します。 |
+| Codex | [hooks.json](../codex/hooks.json) | 未完了の処理があれば終了を保留します。登録順を変えると再承認が必要になります。 |
+| Antigravity | [hooks.json](../antigravity/hooks.json) | [変換処理](../antigravity/hooks/antigravity-hook.py) が記憶検索と手順書の案内を同じ入力にまとめます。圧縮完了の通知がなく、停止時の記録から未完了の処理も特定できないため、復旧案内と自動継続はありません。 |
+| OpenCode | [サーバープラグイン](../opencode/plugin/shared-hooks.js) | モデルへの送信時に案内を添え、シェルの実行後に書き込みの確認結果を返します。終了を保留するフックがないため自動継続はありません。 |
+
+OpenCode のフックは既定で個人記憶を注入せず、手動取得も控えるように伝えます。ファイルの読み取り権限は変わりません。過去のツール出力も履歴に残るので、個人記憶を扱った会話を未承認のモデルに切り替えないでください。サーバーの起動環境で `OPENCODE_MEMORY_MODEL` に `提供元ID/モデルID` を指定すると、一致するモデルにだけ記憶と検索結果を渡します。ID だけでは接続先を検証できません。プロジェクト設定も含めて送信先と送信範囲を確認済みの環境だけで指定してください。サーバーを共有する場合、Herdr の案内もサーバー起動時の環境に従います。
+
+OpenCode は圧縮を開始した会話で次の送信時に履歴の先頭 ID が変わっていれば、復旧案内を一度渡します。入力本文の書き換えは会話履歴に残るため、案内は送信時の `context` に追加します。[OpenCode のフック仕様](https://opencode.ai/docs/build/plugins/server)
+
+### 製品の追加と削除
+
+1. 製品の設定またはプラグインを用意し、`setup.sh` で配備先を指定します。製品を外すときは対応する登録、配備処理、下記の定義を一緒に取り除きます。配備済みのリンクはリンク先を確かめ、その製品用に作成したものだけを外します。履歴と共有ディレクトリは残します。
+2. `<製品>/hooks/capabilities.json` の `features` に全機能を記載します。配備先が `~/.<製品>` と異なる場合は、ホームからの相対パスを `home` に指定します。[直接呼び出す場合](../claude/hooks/capabilities.json) はイベント名に必要なマッチャーと引数を添えます。[変換する場合](../antigravity/hooks/capabilities.json) は変換先の操作名、[プラグインの場合](../opencode/hooks/capabilities.json) はイベント名を指定します。固有処理は `native`、非対応は `unsupported`、対象外は `inapplicable` で理由や処理名を示します。
+3. `python3 agent-shared/bin/check-agent-hooks.py` で登録の過不足と重複を確認します。関連ファイルの commit 時にもステージした内容を検査します。実際の出力は各製品の起動・入力・ツール実行で確認してください。登録検査だけではプラグインの処理内容や端末ごとの承認状態は分かりません。
+
 ## Antigravity CLI
 
-`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks.json` と `plugins/kata` を個別にリンクします。旧 `plugins/pstack` がシンボリックリンクなら取り除きます。既存のファイルは `.back` に、既存の `plugins/kata` ディレクトリはプラグインの検索対象外にある `~/.gemini/config/kata.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
+`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks/`・`hooks.json` と `plugins/kata` を個別にリンクします。旧 `plugins/pstack` がシンボリックリンクなら取り除きます。既存のファイルは `.back` に、既存の `plugins/kata` ディレクトリはプラグインの検索対象外にある `~/.gemini/config/kata.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
 
 CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
 
@@ -145,7 +166,7 @@ Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[m
 
 ## 記憶
 
-個人の記憶は非公開リポジトリで管理し、3 つの CLI が `~/.agent-shared/memory` から参照・保存します。従来の `~/.claude/memory` と `~/.codex/memory` も同じ clone を指します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。
+個人の記憶は非公開リポジトリで管理し、Claude Code・Codex・Antigravity が `~/.agent-shared/memory` から参照・保存します。従来の `~/.claude/memory` と `~/.codex/memory` も同じ clone を指します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。
 
 ```sh
 bash ~/.agent-shared/hooks/inject-memory.sh ~/.agent-shared/memory lookup '検索語'
@@ -193,7 +214,7 @@ Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開い�
 
 ## skill を開かせる注記
 
-Claude Code と Codex は入力ごとに [同じフック](../agent-shared/hooks/skill-check-note.sh) から、回答や作業の前に必要な手順書を開くよう案内を受け取ります。Claude Code は Skill ツールを使い、Codex は一覧のパスからシェルで読みます。記憶の検索は別に実行するため、案内を止めても検索は続きます。
+4 製品は [同じフック](../agent-shared/hooks/skill-check-note.sh) から、回答や作業の前に必要な手順書を開くよう案内を受け取ります。Claude Code は Skill ツールを使い、ほかの 3 製品は一覧のパスからシェルで読みます。記憶の検索は別に実行するため、案内を止めても検索は続きます。
 
 注記の有無を比べるときは、同じ場面の会話を複製し、注記なしの側だけ `SKILL_CHECK_NOTE=off` で対象の CLI を起動します。両側で CLI が起動し、利用者の依頼を受け取ったことを確認してください。必要な判断の前に skill の本文が届いたか、依頼した成果が得られたかをそれぞれ確かめます。詳しい手順は [empirical-prompt-tuning](../agent-shared/skills/empirical-prompt-tuning/SKILL.md) にあります。
 
@@ -201,7 +222,7 @@ Claude Code と Codex は入力ごとに [同じフック](../agent-shared/hooks
 
 監視 hook は、エージェントがバックグラウンドのタスク (シェルのコマンド・子エージェント) を起動したまま、結果を待つだけになる状態を防ぎます。確認は、ターンの終了から 10 分後・その 20 分後・その 40 分後と、以後 40 分ごとに行います。間隔を 60 分以下に保つのは、Codex で待機から戻ったエージェントが 1 時間のプロンプトキャッシュを使えるようにするためです。Claude Code では進んでいる間はエージェントを起こさないため、2 回目以降の確認で起こした場合はキャッシュが切れていることがあります。
 
-Claude Code では `task-monitor.sh claude stop` が Stop hook (`asyncRewake`) として待機します。確認のたびに、タスクの出力の末尾 (子エージェントは会話記録の直近の操作と本文) を判定役の Haiku へ渡します。判定役は前回の確認時と比べて、進んでいる・止まっている・判断できないのいずれかを返します。進んでいる間はエージェントを起こさないため、エージェントのトークンを使いません。止まっている・判断できない場合は、判定理由と出力の末尾を添えてエージェントを起こします。そして、タスクを止めて原因を調べ、直すか別の方法でやり直すようエージェントに指示します。判定役の呼出しに失敗した場合も、止まったタスクを見逃さないよう、判断できないものとして起こします。タスクが終われば Claude Code 自身がエージェントを起こし、次のターン終了で数え直します。出力をすべてファイルへ向けたコマンドは判定役から進み具合が見えず、確認のたびに起こすことになるため、進み具合を標準出力にも出してください。
+Claude Code では `task-monitor.sh claude stop ~/.claude/hooks/lib` が Stop hook (`asyncRewake`) として待機します。確認のたびに、タスクの出力の末尾 (子エージェントは会話記録の直近の操作と本文) を判定役の Haiku へ渡します。判定役は前回の確認時と比べて、進んでいる・止まっている・判断できないのいずれかを返します。進んでいる間はエージェントを起こさないため、エージェントのトークンを使いません。止まっている・判断できない場合は、判定理由と出力の末尾を添えてエージェントを起こします。そして、タスクを止めて原因を調べ、直すか別の方法でやり直すようエージェントに指示します。判定役の呼出しに失敗した場合も、止まったタスクを見逃さないよう、判断できないものとして起こします。タスクが終われば Claude Code 自身がエージェントを起こし、次のターン終了で数え直します。出力をすべてファイルへ向けたコマンドは判定役から進み具合が見えず、確認のたびに起こすことになるため、進み具合を標準出力にも出してください。
 
 前面で動くコマンドの間は、エージェントもこの監視も動けません。Claude Code は上限を過ぎた前面のコマンドをバックグラウンドへ移すため、移った後はこの監視の対象になります。前面で監視されずに待つ時間を短く保つため、`claude/settings.json` で上限の最大値 (`BASH_MAX_TIMEOUT_MS`) を既定の上限と同じ 5 分にしています。
 

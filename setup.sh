@@ -733,7 +733,7 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" 
   ensure_skills_home "$CLAUDE_CONFIG_DIR/skills" claude || exit 1
 fi
 
-mkdir -p "$HOME/.agent-shared"
+mkdir -p "$HOME/.agent-shared" "$HOME/.codex" || exit 1
 agy_memory=
 memory_dir="$(bash "$DOTDIR/agent-shared/bin/resolve-memory-dir.sh")" || memory_dir=
 if [ -n "$memory_dir" ]; then
@@ -767,7 +767,6 @@ if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
     exit 1
   }
 fi
-mkdir -p "$HOME/.codex"
 for file in AGENTS.md config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml; do
   link_agent_path "$DOTDIR/codex/$file" "$HOME/.codex/$file" -f || exit 1
 done
@@ -895,6 +894,7 @@ if [ -n "$py_bin" ]; then
   mkdir -p "$HOME/.gemini/antigravity-cli" || exit 1
   (cd "$DOTDIR" && "$py_bin" agent-shared/bin/antigravity-settings-filter.py install "$agy_memory") || exit 1
   link_agent_path "$DOTDIR/antigravity/settings.json" "$HOME/.gemini/antigravity-cli/settings.json" -f || exit 1
+  link_agent_path "$DOTDIR/antigravity/hooks" "$agy_config/hooks" -d || exit 1
   link_agent_path "$DOTDIR/antigravity/hooks.json" "$agy_config/hooks.json" -f || exit 1
 else
   echo "setup.sh: Python unavailable; skip Antigravity settings, hooks and Git filter installation" >&2

@@ -1,5 +1,3 @@
-CLAUDE_HOOK_LIB="$HOOK_DIR/../../claude/hooks/lib"
-
 tm_progress_criteria() {
   sed -n '/^<!-- shared-progress -->$/,/^<!-- end-shared-progress -->$/ { /^<!-- /d; p; }' \
     "$HOOK_DIR/task-monitor-judge-prompt.md"
@@ -67,6 +65,7 @@ tm_excerpt() {
 # プロセスと子孫の数・名前・CPU 秒の合計を返す。出力を最後にまとめて書くコマンドでも、生きているかを判断できる。
 # プロセスは /proc の fd で出力ファイルから特定する (Linux と Git Bash の MSYS)。/proc の無い OS では見られないと返す。
 tm_activity() {
+  local helper_dir=${2:-}
   local out=$1 size mtime now p fd pid name tick line
   now=$(date +%s)
   if read -r size mtime < <(stat -c '%s %Y' "$out" 2>/dev/null || stat -f '%z %m' "$out" 2>/dev/null); then
@@ -96,7 +95,7 @@ tm_activity() {
   if [ -n "$first" ] && [ -r "/proc/$first/winpid" ] && command -v powershell.exe >/dev/null; then
     for pid in "${!roots[@]}"; do read -r w < "/proc/$pid/winpid" 2>/dev/null && wins+=("$w"); done
     if IFS="|" read -r wn wnames wcpu < <(powershell.exe -NoProfile -ExecutionPolicy Bypass \
-         -File "$(cygpath -w "$CLAUDE_HOOK_LIB/task-monitor-wintree.ps1")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
+         -File "$(cygpath -w "$helper_dir/task-monitor-wintree.ps1")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
        [ -n "$wn" ] && [ "$wn" -gt 0 ]; then
       printf 'processes: %s alive (%s), cpu %ss total\n' "$wn" "$wnames" "$wcpu"
       return 0

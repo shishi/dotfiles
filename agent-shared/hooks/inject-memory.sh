@@ -5,7 +5,7 @@
 # usage: inject-memory.sh [MEMORY_DIR] [core|project|lookup [検索語...]]
 set -u
 
-MEMORY_DIR="${1:-${HOME}/.claude/memory}"
+MEMORY_DIR="${1:-${HOME}/.agent-shared/memory}"
 mode="${2:-startup}"
 # UserPromptSubmit は検索失敗を握りつぶして作業開始しない。SessionStart は従来どおり。
 if [ "$mode" = lookup ]; then

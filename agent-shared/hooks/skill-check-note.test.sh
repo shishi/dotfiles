@@ -9,17 +9,29 @@ check() {
   if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); echo "ok: $1"; else FAIL=$((FAIL + 1)); echo "NG: $1 ($2)"; fi
 }
 
-out=$(jq -n '{prompt:"15けんをならべて"}' | bash "$HOOK")
+out=$(jq -n '{prompt:"15けんをならべて"}' | bash "$HOOK" claude)
 check 'イベント名が UserPromptSubmit' "$(jq -r .hookSpecificOutput.hookEventName <<<"$out")" UserPromptSubmit
 note=$(jq -r .hookSpecificOutput.additionalContext <<<"$out")
 check '注記が skill を開くよう求める' "$(grep -c 'Skill ツールで今すぐ開く' <<<"$note")" 1
-other=$(jq -n '{prompt:"おれをまってるんじゃない"}' | bash "$HOOK" | jq -r .hookSpecificOutput.additionalContext)
+other=$(jq -n '{prompt:"おれをまってるんじゃない"}' | bash "$HOOK" claude | jq -r .hookSpecificOutput.additionalContext)
 check '入力が違っても同じ注記' "$other" "$note"
-empty=$(bash "$HOOK" < /dev/null | jq -r .hookSpecificOutput.additionalContext)
+empty=$(bash "$HOOK" claude < /dev/null | jq -r .hookSpecificOutput.additionalContext)
 check '標準入力が空でも注記を返す' "$empty" "$note"
 
-off=$(jq -n '{prompt:"x"}' | SKILL_CHECK_NOTE=off bash "$HOOK")
+off=$(jq -n '{prompt:"x"}' | SKILL_CHECK_NOTE=off bash "$HOOK" claude)
 check 'SKILL_CHECK_NOTE=off なら何も出さない' "$off" ""
+
+for agent in opencode antigravity; do
+  note=$(bash "$HOOK" "$agent" </dev/null | jq -r .hookSpecificOutput.additionalContext)
+  check "$agent はシェルで手順書を開く" "$(grep -c 'SKILL.md.*シェル' <<<"$note")" 1
+done
+
+for agent in '' unknown-agent; do
+  status=0
+  out=$(bash "$HOOK" ${agent:+"$agent"} </dev/null) || status=$?
+  check "未定義の製品 $agent で案内を出さない" "$out" ""
+  check "未定義の製品 $agent で失敗する" "$status" 1
+done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

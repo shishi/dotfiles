@@ -13,7 +13,8 @@
 /.codex/worktrees
 /codex/.tmp/
 /codex/plugins/
-/codex/hooks/
+/codex/hooks/*
+!/codex/hooks/capabilities.json
 /codex/logs_2.sqlite*
 /codex/models_cache.json
 /codex/.sqlite-maintenance.lock

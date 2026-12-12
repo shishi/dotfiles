@@ -9,8 +9,9 @@ case "$(uname -s)" in
   MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict USERPROFILE="$(cygpath -w "$HOME")" ;;
 esac
 export AGENT_MEMORY_DIR="$HOME/.agent-shared/memory"
-unset HC_TERMINAL_ID GH_REPO CDPATH
-mkdir -p "$HOME/.agent-shared" "$tmp/workspace"
+unset HC_TERMINAL_ID GH_REPO CDPATH SKILL_CHECK_NOTE
+mkdir -p "$HOME/.agent-shared" "$HOME/.gemini/config" "$tmp/workspace"
+ln -s "$repo/antigravity/hooks" "$HOME/.gemini/config/hooks"
 ln -s "$repo/agent-shared/hooks" "$HOME/.agent-shared/hooks"
 ln -s "$repo/agent-shared/bin" "$HOME/.agent-shared/bin"
 cd "$tmp/workspace"
@@ -56,8 +57,11 @@ git -C "$AGENT_MEMORY_DIR" add .
 git -C "$AGENT_MEMORY_DIR" -c user.name=test -c user.email=test@example.invalid \
   -c commit.gpgSign=false commit -qm fixture
 invoke personal-memory SessionStart | check "startup with committed index" "$context | contains(\"# Index\")"
-lookup Quartz | check "failed prompt is retried and returns lookup text" "$context | startswith(\"[記憶検索]\") and contains(\"quartz.md\")"
+lookup Quartz | check "retry returns the memory and a single skill reminder" \
+  "$context | startswith(\"[記憶検索]\") and contains(\"quartz.md\") and (split(\"SKILL.md\") | length == 2)"
 lookup Quartz | check "same input in the same step is skipped" "$empty"
+SKILL_CHECK_NOTE=off conversation=off lookup Quartz | check "disabled reminder keeps memory lookup" \
+  "$context | contains(\"quartz.md\") and (contains(\"SKILL.md\") | not)"
 mkdir "$tmp/python-fallback"
 printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/python-fallback/python3"
 ln -s "$(command -v python3)" "$tmp/python-fallback/python"
@@ -68,7 +72,8 @@ steps=2
 echo '{"type":"GENERIC","step_index":1,"content":"tool result"}' >>"$transcript"
 lookup Quartz | check "additional tool steps do not repeat the lookup" "$empty"
 echo '{"type":"USER_INPUT","step_index":2,"content":"Quartz"}' >>"$transcript"
-lookup Quartz | check "new user entry with identical text searches again" "$context | contains(\"quartz.md\")"
+lookup Quartz | check "new user entry with identical text gets both messages" \
+  "$context | contains(\"quartz.md\") and contains(\"SKILL.md\")"
 steps=null
 rm "$transcript"
 lookup Quartz | check "missing step and transcript still look up the prompt" "$context | contains(\"quartz.md\")"
@@ -302,7 +307,7 @@ HC_TERMINAL_ID=test invoke herdr-nudge SessionStart | check "inside Herdr" "$con
 
 rm "$HOME/.agent-shared/hooks" "$HOME/.cache"
 mkdir "$HOME/.agent-shared/hooks"
-for entry in lib antigravity-hook.sh; do
+for entry in lib skill-check-note.sh; do
   ln -s "$repo/agent-shared/hooks/$entry" "$HOME/.agent-shared/hooks/$entry"
 done
 cat >"$HOME/.agent-shared/hooks/inject-memory.sh" <<'HOOK'
@@ -313,10 +318,11 @@ export HOOK_STATUS=2
 lookup silent | check "failure without stderr still explains termination" \
   '.terminationBehavior == "terminate" and (.injectSteps[0].errorMessage.userMessage | length > 0)'
 export HOOK_STATUS=0
-lookup silent | check "empty successful lookup" "$empty"
+lookup silent | check "empty successful lookup still delivers the reminder" "$context | contains(\"SKILL.md\")"
 lookup silent | check "repeat after empty success" "$empty"
 [ "$(wc -l <"$HOME/calls")" -eq 2 ]
 echo "ok: empty success is cached, silent failure is retried"
+SKILL_CHECK_NOTE=off lookup quiet | check "empty success without reminder" "$empty"
 echo 'echo "readback notice"' >"$HOME/.agent-shared/hooks/outward-write-readback.sh"
 capture example | check "plain text is queued silently" "$empty"
 emit | check "plain text is delivered" "$context == \"readback notice\""

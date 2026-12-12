@@ -339,6 +339,7 @@ assert "Codex memory uses the canonical private repo" resolves_to "$HOME_DIR/.co
 assert "shared memory uses the canonical private repo" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
 assert "compatibility link resolves to shared tools" resolves_to "$HOME_DIR/.agents" "$HOME_DIR/.agent-shared"
 assert "Antigravity uses shared instructions" resolves_to "$agy_config/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
+assert "Antigravity hook adapter is linked" resolves_to "$agy_config/hooks" "$DOTFILES/antigravity/hooks"
 for file in GEMINI.md hooks.json skills.json; do
   assert "Antigravity uses the tracked $file" resolves_to "$agy_config/$file" "$DOTFILES/antigravity/$file"
 done

@@ -4,6 +4,7 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 . "$HOOK_DIR/lib/task-monitor-common.sh" || exit 1
 agent=${1:-}
 mode=${2:-stop}
+helper_dir=${3:-}
 case $agent in claude|codex) ;; *) exit 1 ;; esac
 in=$(cat)
 sid=$(jq -r '.session_id // empty' <<<"$in")
@@ -41,7 +42,7 @@ monitor_claude() {
     if [ -n "${TASK_MONITOR_JUDGE:-}" ]; then
       $TASK_MONITOR_JUDGE
     else
-      "$py_bin" -I "$CLAUDE_HOOK_LIB/run-judge.py" "$JUDGE_TIMEOUT" "${cwd:-/}" claude -p --model haiku --setting-sources "" \
+      "$py_bin" -I "$helper_dir/run-judge.py" "$JUDGE_TIMEOUT" "${cwd:-/}" claude -p --model haiku --setting-sources "" \
         --strict-mcp-config --tools "" --no-session-persistence \
         --system-prompt-file "$HOOK_DIR/task-monitor-judge-prompt.md" --json-schema "$schema" --output-format json
     fi
@@ -71,7 +72,7 @@ monitor_claude() {
       desc=$(jq -r '.description + " :: " + (.command // .agent_type // "")' <<<"$task")
       out="$tasks_dir/$id.output"
       if [ -e "$out" ]; then
-        if [ "$(jq -r .type <<<"$task")" = subagent ]; then cur=$(tm_excerpt "$out") act=; else cur=$(tail -c 3000 "$out") act=$(tm_activity "$out"); fi
+        if [ "$(jq -r .type <<<"$task")" = subagent ]; then cur=$(tm_excerpt "$out") act=; else cur=$(tail -c 3000 "$out") act=$(tm_activity "$out" "$helper_dir"); fi
         prev=$(cat "$state/prev-$id" 2>/dev/null || echo "(first check)")
         prev_act=$(cat "$state/prev-act-$id" 2>/dev/null || echo "(first check)")
         now=$(date +%s)

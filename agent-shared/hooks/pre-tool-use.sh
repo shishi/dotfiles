@@ -24,7 +24,7 @@ notify() {
 
 # python の bin 名は環境で変わる(python3 / python)。能力で解決する
 py_bin=$(command -v python3 || command -v python) || py_bin=""
-calls=$(printf '%s' "$input" | "$py_bin" "$HOOK_DIR/../../claude/hooks/lib/detect-wrapped-gh.py" 2>/dev/null)
+calls=$(printf '%s' "$input" | "$py_bin" "${2:?}/detect-wrapped-gh.py" 2>/dev/null)
 detector_status=$?
 
 # 検出器が動かないまま黙ると、警告が出ないことを「安全な形」と誤読する。拾い直す後段は

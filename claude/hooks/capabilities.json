@@ -1,0 +1,14 @@
+{
+  "config": "settings.json",
+  "helpers": ["lib/detect-wrapped-gh.py", "lib/run-judge.py", "lib/task-monitor-wintree.ps1"],
+  "features": {
+    "startup": ["SessionStart ~/.claude/memory core", "SessionStart ~/.claude/memory project"],
+    "lookup": ["UserPromptSubmit ~/.claude/memory lookup"],
+    "skill": ["UserPromptSubmit claude"],
+    "herdr": ["SessionStart"],
+    "compact": ["SessionStart:compact claude"],
+    "before": ["PreToolUse:Bash claude ~/.claude/hooks/lib"],
+    "readback": ["PostToolUse:Bash"],
+    "monitor": ["Stop claude stop ~/.claude/hooks/lib"]
+  }
+}

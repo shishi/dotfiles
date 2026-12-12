@@ -1,0 +1,86 @@
+import { Plugin } from "@opencode/plugin"
+import { execFile } from "node:child_process"
+import { homedir } from "node:os"
+import { join, resolve } from "node:path"
+
+const shared = join(homedir(), ".agent-shared")
+const bash = process.platform === "win32" ? join(homedir(), "scoop/apps/git/current/bin/bash.exe") : "bash"
+
+function run(script, args, input, timeout = 10000) {
+  const file = join(shared, "hooks", script)
+  return new Promise((resolve, reject) => {
+    const child = execFile(bash, [file, ...args], {cwd:input.cwd, timeout, windowsHide:true}, (error, stdout) => {
+      if (error) return reject(new Error(script + " failed (" + error.code + ")"))
+      try {
+        resolve(JSON.parse(stdout).hookSpecificOutput?.additionalContext ?? "")
+      } catch {
+        resolve(stdout.trim())
+      }
+    })
+    child.stdin.on("error", reject)
+    child.stdin.end(JSON.stringify(input))
+  })
+}
+
+export default Plugin.define({
+  id: "dotfiles-shared-hooks",
+  async setup(ctx) {
+    const cwd = ctx.location.directory
+    const sessions = new Map()
+    const memory = join(shared, "memory")
+    const skill = await run("skill-check-note.sh", ["opencode"], {cwd})
+    const herdr = process.env.HC_TERMINAL_ID ? await run("herdr-skill-nudge.sh", [], {cwd}) : ""
+
+    // 圧縮の開始だけでは要約の成功は分からない。次の送信で履歴の置換を確認する。
+    const compacting = new Map()
+    await ctx.session.hook("compaction", event => {
+      compacting.set(event.sessionID, event.messages[0]?.id)
+    })
+
+    await ctx.session.hook("context", async event => {
+      const user = event.messages.findLast(message => message.role === "user")
+      if (!user) return
+      const input = {cwd, session_id:"opencode-" + event.sessionID}
+      const add = text => { if (text) event.system.push({type:"text", text}) }
+      const first = compacting.get(event.sessionID)
+      compacting.delete(event.sessionID)
+      if (first && event.messages[0].id !== first) {
+        add(await run("compaction-recovery.sh", ["opencode"], input))
+        sessions.delete(event.sessionID)
+      }
+      add(herdr)
+      add(skill)
+      // モデル切替後も毎回確認し、個人記憶は会話履歴に書き込まない。
+      if (process.env.OPENCODE_MEMORY_MODEL !== event.model.providerID + "/" + event.model.id) {
+        sessions.delete(event.sessionID)
+        add("このモデルでは個人記憶の取得は無効です。記憶の検索・保存・注入漏れの復旧は行わず、手動でも取得しないでください。")
+        return
+      }
+      let state = sessions.get(event.sessionID)
+      if (!state) {
+        state = {startup:run("inject-memory.sh", [memory], input, 20000)}
+        sessions.set(event.sessionID, state)
+      }
+      try {
+        add(await state.startup)
+        if (state.id !== user.id) {
+          input.prompt = user.content.filter(p => p.type === "text").map(p => p.text).join("\n")
+          state.id = user.id
+          state.lookup = run("inject-memory.sh", [memory, "lookup"], input)
+        }
+        add(await state.lookup)
+      } catch (error) {
+        sessions.delete(event.sessionID)
+        throw error
+      }
+    })
+
+    await ctx.tool.hook("execute.after", async event => {
+      if (event.tool !== "shell" || event.status !== "completed" || !event.input.command) return
+      const text = await run("outward-write-readback.sh", [], {
+        cwd:resolve(cwd, event.input.workdir || "."), tool_input:event.input, tool_response:event.result.output?.output,
+      }, 30000)
+      if (text) event.result.content.push({type:"text", text})
+    })
+  },
+})

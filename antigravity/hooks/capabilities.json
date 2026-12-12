@@ -1,0 +1,19 @@
+{
+  "home": ".gemini/config",
+  "config": "hooks.json",
+  "adapter": "~/.gemini/config/hooks/antigravity-hook.sh",
+  "native": {
+    "agy-safety-hook": ["PreToolUse:run_command", "PreToolUse:write_file", "PreToolUse:edit_file"]
+  },
+  "helpers": ["antigravity-hook.py"],
+  "features": {
+    "startup": ["SessionStart memory-startup"],
+    "lookup": ["PreInvocation memory-lookup"],
+    "skill": ["PreInvocation memory-lookup"],
+    "herdr": ["SessionStart herdr-nudge"],
+    "compact": {"unsupported": "圧縮完了イベントがない"},
+    "before": {"native": "agy-safety-hook"},
+    "readback": ["PostToolUse:run_command outward-readback-capture", "PostInvocation outward-readback-emit"],
+    "monitor": {"unsupported": "終了時に実行中のタスクを確定できない"}
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "startup": "inject-memory.sh",
+  "lookup": "inject-memory.sh",
+  "skill": "skill-check-note.sh",
+  "herdr": "herdr-skill-nudge.sh",
+  "compact": "compaction-recovery.sh",
+  "before": "pre-tool-use.sh",
+  "readback": "outward-write-readback.sh",
+  "monitor": "task-monitor.sh"
+}

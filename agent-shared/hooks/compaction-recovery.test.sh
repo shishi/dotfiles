@@ -26,6 +26,19 @@ case "$out" in *TaskList*) ng "codex: Claude Code 用の文が混ざる" ;; *) o
 out=$(bash "$hook" claude </dev/null); status=$?
 [ "$status" -eq 0 ] && [ -n "$out" ] && ok "標準入力が空でも出力して正常終了" || ng "標準入力が空のとき exit $status"
 
+out=$(printf '%s' "$payload" | bash "$hook" opencode); status=$?
+[ "$status" -eq 0 ] && ok "opencode: exit 0" || ng "opencode: exit $status"
+case "$out" in *"現在のタスクの進捗を確認する"*) ok "opencode: タスクの進捗を確認させる" ;; *) ng "opencode: タスクの進捗の確認がない" ;; esac
+case "$out" in *TaskList*) ng "opencode: Claude Code 用の文が混ざる" ;; *) ok "opencode: Claude Code 用の文を含まない" ;; esac
+case "$out" in *"計画 (plan)"*) ng "opencode: Codex 用の文が混ざる" ;; *) ok "opencode: Codex 用の文を含まない" ;; esac
+case "$out" in *"承認を求め直さない"*) ok "opencode: 再承認を求めない指示がある" ;; *) ng "opencode: 再承認の指示がない" ;; esac
+
+out=$(printf '%s' "$payload" | bash "$hook"); status=$?
+[ "$status" -ne 0 ] && [ -z "$out" ] && ok "引数なし: 出力なしで非ゼロ終了" || ng "引数なし: exit $status"
+
+out=$(printf '%s' "$payload" | bash "$hook" unknown-agent); status=$?
+[ "$status" -ne 0 ] && [ -z "$out" ] && ok "未知の名前: 出力なしで非ゼロ終了" || ng "未知の名前: exit $status"
+
 # 登録: 両エージェントとも compact の SessionStart から呼ぶ
 jq -e '.hooks.SessionStart[] | select(.matcher == "compact") | .hooks[] | select(.command == "bash ~/.agent-shared/hooks/compaction-recovery.sh claude")' \
   "$repo/claude/settings.json" >/dev/null && ok "Claude Code の登録" || ng "Claude Code の登録がない"
