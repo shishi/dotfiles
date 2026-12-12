@@ -6,6 +6,17 @@ import { join, resolve } from "node:path"
 const shared = join(homedir(), ".agent-shared")
 const bash = process.platform === "win32" ? join(homedir(), "scoop/apps/git/current/bin/bash.exe") : "bash"
 
+function memoryEnabled(model) {
+  const models = process.env.OPENCODE_MEMORY_MODELS
+  const enabled = process.env.OPENCODE_MEMORY_ENABLED?.trim().toLowerCase()
+  const id = model.providerID + "/" + model.id
+  // 旧設定だけで使っていた環境では、単一モデルの指定が有効化も兼ねる。
+  if (models === undefined && enabled === undefined) return process.env.OPENCODE_MEMORY_MODEL === id
+  if (enabled !== "enable" && enabled !== "true") return false
+  if (models === undefined) return process.env.OPENCODE_MEMORY_MODEL === id
+  return models.split(",").some(entry => entry.trim() === id)
+}
+
 function run(script, args, input, timeout = 10000) {
   const file = join(shared, "hooks", script)
   return new Promise((resolve, reject) => {
@@ -51,7 +62,7 @@ export default Plugin.define({
       add(herdr)
       add(skill)
       // モデル切替後も毎回確認し、個人記憶は会話履歴に書き込まない。
-      if (process.env.OPENCODE_MEMORY_MODEL !== event.model.providerID + "/" + event.model.id) {
+      if (!memoryEnabled(event.model)) {
         sessions.delete(event.sessionID)
         add("このモデルでは個人記憶の取得は無効です。記憶の検索・保存・注入漏れの復旧は行わず、手動でも取得しないでください。")
         return

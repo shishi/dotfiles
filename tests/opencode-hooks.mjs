@@ -17,6 +17,8 @@ for (const key of Object.keys(process.env)) {
 process.env.GIT_ALLOW_PROTOCOL = "file"
 process.env.HC_TERMINAL_ID = "example"
 delete process.env.OPENCODE_MEMORY_MODEL
+delete process.env.OPENCODE_MEMORY_MODELS
+delete process.env.OPENCODE_MEMORY_ENABLED
 const hooks = {}
 const register = async (name, fn) => {
   assert.ok(!hooks[name])
@@ -94,6 +96,37 @@ try {
   await assert.rejects(send("c", "saffron"), /inject-memory\.sh failed \(2\)/)
   renameSync(join(home, "saved"), memory)
   assert.match(await send("c", "saffron"), /語句検索の候補: cove\.md/)
+
+  async function checkDisabled(model) {
+    const output = await send("d", "saffron", model)
+    assert.doesNotMatch(output, /AZALEA_814|記憶検索|cove\.md/)
+    assert.match(output, /個人記憶の取得は無効/)
+  }
+  process.env.OPENCODE_MEMORY_ENABLED = "Disable"
+  await checkDisabled(event.model)
+  delete process.env.OPENCODE_MEMORY_ENABLED
+  process.env.OPENCODE_MEMORY_MODELS = " example/model, other/team/model , example/model "
+  await checkDisabled(event.model)
+  const second = {providerID:"other", id:"team/model"}
+  process.env.OPENCODE_MEMORY_ENABLED = "Enable"
+  for (const model of [event.model, second]) {
+    const output = await send("d", "saffron", model)
+    assert.equal(output.match(/AZALEA_814/g)?.length, 1)
+    assert.match(output, /語句検索の候補: cove\.md/)
+  }
+  await checkDisabled({providerID:"other", id:"model"})
+  await checkDisabled({providerID:"example", id:"model-v2"})
+  for (const value of ["Disable", "false", "", "typo"]) {
+    process.env.OPENCODE_MEMORY_ENABLED = value
+    await checkDisabled(second)
+  }
+  process.env.OPENCODE_MEMORY_ENABLED = "true"
+  assert.match(await send("d", "saffron", second), /AZALEA_814/)
+  process.env.OPENCODE_MEMORY_MODELS = ""
+  await checkDisabled(event.model)
+  delete process.env.OPENCODE_MEMORY_MODEL
+  delete process.env.OPENCODE_MEMORY_MODELS
+  await checkDisabled(event.model)
   if (process.argv.includes("--list")) console.log(JSON.stringify(Object.keys(hooks)))
 } finally {
   rmSync(home, {recursive:true, force:true})
