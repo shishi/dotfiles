@@ -1,23 +1,50 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { execFileSync } from "node:child_process"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const home = mkdtempSync(join(tmpdir(), "shared-hooks-"))
 process.env.HOME = home
+process.env.USERPROFILE = home
+process.env.XDG_STATE_HOME = join(home, "state")
+process.env.XDG_CACHE_HOME = join(home, "cache")
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith("GIT_")) delete process.env[key]
+}
+process.env.GIT_ALLOW_PROTOCOL = "file"
 process.env.HC_TERMINAL_ID = "example"
 delete process.env.OPENCODE_MEMORY_MODEL
-symlinkSync(join(root, "agent-shared"), join(home, ".agent-shared"), "dir")
 const hooks = {}
 const register = async (name, fn) => {
   assert.ok(!hooks[name])
   hooks[name] = fn
 }
 try {
-  const source = readFileSync(join(root, "opencode/plugin/shared-hooks.js"), "utf8")
+  assert.equal(homedir(), home)
+  const shared = join(home, ".agent-shared")
+  const memory = join(shared, "memory")
+  mkdirSync(memory, {recursive:true})
+  cpSync(join(root, "agent-shared/hooks"), join(shared, "hooks"), {recursive:true})
+  cpSync(join(root, "agent-shared/bin/memory-write-preflight.sh"), join(shared, "bin/memory-write-preflight.sh"))
+  const git = (...args) => execFileSync("git", args, {cwd:memory})
+  git("init", "-q", "-b", "main")
+  git("config", "core.autocrlf", "false")
+  writeFileSync(join(memory, "CORE.md"), "# Core\nAZALEA_814\n")
+  writeFileSync(join(memory, "MEMORY.md"), "# Index\n- [saffron](cove.md) — saffron\n- [rhodonite](rise.md) — rhodonite\n")
+  writeFileSync(join(memory, "cove.md"), "# saffron\nLAMP_319\n")
+  writeFileSync(join(memory, "rise.md"), "# rhodonite\nTREE_623\n")
+  git("add", ".")
+  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
+  let source = readFileSync(join(root, "opencode/plugin/shared-hooks.js"), "utf8")
     .replace('import { Plugin } from "@opencode/plugin"', 'const Plugin = { define: p => p }')
+  if (process.platform === "win32") {
+    // 試験用ホームには Scoop がないため、試験を実行する Git に付属の Bash を使う。
+    const bash = join(git("--exec-path").toString().trim(), "../../../bin/bash.exe")
+    source = source.replace('join(homedir(), "scoop/apps/git/current/bin/bash.exe")', JSON.stringify(bash))
+  }
   const plugin = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))
   await plugin.default.setup({ location: { directory: root }, session: { hook: register }, tool: { hook: register } })
   const event = {sessionID:"one", model:{providerID:"example", id:"model"}, system:[],
@@ -42,6 +69,31 @@ try {
     input:{command:"gh issue comment 1"}, result:{content:[],output:{output:"https://github.com/example/repo/issues/1"}}}
   await hooks["execute.after"](tool)
   assert.match(tool.result.content[0].text, /コメント本文は未取得/)
+
+  process.env.OPENCODE_MEMORY_MODEL = "example/model"
+  async function send(id, prompt, model = event.model) {
+    const messages = [{role:"user", id, content:[{type:"text", text:prompt}]}]
+    const original = structuredClone(messages)
+    const system = []
+    await hooks.context({...event, model, messages, system})
+    assert.deepEqual(messages, original)
+    return system.map(part => part.text).join("\n")
+  }
+  const first = await send("a", "saffron")
+  assert.equal(first.match(/AZALEA_814/g)?.length, 1)
+  assert.match(first, /語句検索の候補: cove\.md/)
+  assert.equal(await send("a", "saffron"), first)
+  assert.match(await send("b", "rhodonite"), /語句検索の候補: rise\.md/)
+  for (const model of [{providerID:"other", id:"model"}, {providerID:"example", id:"other"}]) {
+    const disabled = await send("b", "rhodonite", model)
+    assert.doesNotMatch(disabled, /AZALEA_814|記憶検索|rise\.md/)
+    assert.match(disabled, /手動でも取得しない/)
+    assert.match(await send("b", "rhodonite"), /AZALEA_814/)
+  }
+  renameSync(memory, join(home, "saved"))
+  await assert.rejects(send("c", "saffron"), /inject-memory\.sh failed \(2\)/)
+  renameSync(join(home, "saved"), memory)
+  assert.match(await send("c", "saffron"), /語句検索の候補: cove\.md/)
   if (process.argv.includes("--list")) console.log(JSON.stringify(Object.keys(hooks)))
 } finally {
   rmSync(home, {recursive:true, force:true})
