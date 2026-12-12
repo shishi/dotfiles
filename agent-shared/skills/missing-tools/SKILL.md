@@ -1,6 +1,6 @@
 ---
 name: missing-tools
-description: command not found や実行ツール・言語サーバーの不足を、プロジェクトの devShell / direnv から解決し、必要な CLI を一時実行するときに使います。
+description: command not found や実行ツール・言語サーバーの不足が判明したら、導入方法を決める前に使います。プロジェクトの devShell / direnv での解決や CLI の一時実行、別端末での手順の案内だけでも対象です。
 ---
 
 # 実行ツールの不足を解決する

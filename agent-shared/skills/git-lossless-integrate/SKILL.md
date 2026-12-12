@@ -1,6 +1,6 @@
 ---
 name: git-lossless-integrate
-description: merge・pull・rebase・cherry-pick の前と、統合済みブランチ・worktree や自分が作った一時 worktree を整理するときに使います。
+description: merge・pull・rebase・cherry-pick の前と、ブランチや worktree を整理するときに使います。統合状態が不明な場合も、整理できるか判断する前に開きます。
 ---
 
 # 稼働中の設定と作業成果を保全する
