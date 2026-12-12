@@ -62,7 +62,7 @@ migrate_generated_skills() {
   [ -e "$old_link" ] || return 0
   old_dir="$(cd "$old_link" 2>/dev/null && pwd -P)" || return 0
   [ "$old_dir" -ef "$DOTDIR/agent-shared/skills" ] && return 0
-  local names="herdr-core herdr-app terminal-browser .system synced" failed=0 migrate_tmp single_names=""
+  local names="herdr-core herdr-app terminal-browser synced" failed=0 migrate_tmp single_names=""
   if [ -f "$DOTDIR/agent-shared/managed-skills.tsv" ]; then
     # 片ホスト限定の登録は共有プールへ移さない。既存の配備範囲を保ったまま旧配置に残す。
     while IFS=$'\t' read -r name _ _ record_targets _; do
@@ -202,31 +202,86 @@ has_existing_farm_copies() {
   return 1
 }
 
+codex_system_backup() {
+  local path="$1.back.d/.system" n=1
+  while [ -e "$path" ] || [ -L "$path" ]; do
+    path="$1.back.d/.system.$n"
+    n=$((n + 1))
+  done
+  printf '%s\n' "$path"
+}
+
+migrate_codex_system_skills() {
+  local dest="$1/.system" shared="$2/.system" tmp="" backup linked=0
+  if [ -L "$dest" ] && [ "$(link_target_path "$dest")" = "$shared" ]; then
+    linked=1
+  fi
+  if [ "$linked" = 1 ] || { [ ! -e "$dest" ] && [ ! -L "$dest" ]; }; then
+    if [ -d "$shared" ] && [ -L "$shared" ]; then
+      tmp="$(mktemp -d "$1.back.d/system.XXXXXX")" || return 1
+      if ! cp -R "$shared/." "$tmp/"; then
+        rm -rf "$tmp"
+        return 1
+      fi
+    elif [ -d "$shared" ]; then
+      tmp="$shared"
+    fi
+    if [ "$linked" = 1 ]; then unlink "$dest" || return 1; fi
+    if [ -n "$tmp" ] && ! mv "$tmp" "$dest"; then
+      if [ "$linked" = 1 ]; then ln -s "$shared" "$dest"; fi
+      return 1
+    fi
+  fi
+  if [ -L "$shared" ]; then
+    backup="$(codex_system_backup "$1")" || return 1
+    ln -s "$(link_target_path "$shared")" "$backup" && unlink "$shared" || return 1
+  elif [ -e "$shared" ]; then
+    mv "$shared" "$(codex_system_backup "$1")" || return 1
+  fi
+}
+
+prepare_codex_system_skills() (
+  local skills="$1" dest="$1/.system" stage fresh file backup=""
+  command -v codex >/dev/null 2>&1 || return 0
+  [ ! -L "$dest" ] || return 0
+  mkdir -p "$skills.back.d" || return 1
+  stage="$(mktemp -d "$skills.back.d/init.XXXXXX")" || return 1
+  trap 'rm -rf "$stage"' EXIT
+  cd / || return 1
+  CODEX_HOME="$stage" codex app-server </dev/null >/dev/null || return 1
+  fresh="$stage/skills/.system"
+  local manuals=("$fresh"/*/SKILL.md)
+  if [ ! -s "$fresh/.codex-system-skills.marker" ] || [ ! -s "${manuals[0]}" ]; then
+    echo "setup.sh: Codex did not initialize its system skills" >&2
+    return 1
+  fi
+  if [ -d "$dest" ]; then
+    while IFS= read -r -d '' file; do
+      if ! cmp -s "$file" "$dest/${file#"$fresh/"}"; then
+        backup="$(codex_system_backup "$skills")" || return 1
+        mv "$dest" "$backup" || return 1
+        break
+      fi
+    done < <(find "$fresh" -type f -print0)
+    [ -n "$backup" ] || return 0
+  fi
+  if ! mv "$fresh" "$dest"; then
+    if [ -n "$backup" ]; then mv "$backup" "$dest"; fi
+    return 1
+  fi
+)
+
 setup_single_host_farm() {
   local home_skills="$1" host="$2" manifest="$DOTDIR/agent-shared/managed-skills.tsv"
   local moved=() original
-  local name _repo _selector targets entry entry_resolved pool_phys has_single=0 backup backup_n old_shared="" old_home_phys="" resolved farm_resolved
-  [ -f "$manifest" ] || return 0
-  while IFS=$'\t' read -r name _repo _selector targets _; do
-    case "$name" in '' | \#*) continue ;; esac
-    [ "$targets" = "$host" ] && has_single=1
-  done <"$manifest"
+  local name _repo _selector targets entry entry_resolved pool_phys backup backup_n old_shared="" old_home_phys="" resolved farm_resolved
+  [ -f "$manifest" ] || return 1
   pool_phys="$(cd "$DOTDIR/agent-shared/skills" && pwd -P)" || return 0
   if [ -e "$HOME/.agent-shared/skills" ]; then
     old_shared="$(cd "$HOME/.agent-shared/skills" 2>/dev/null && pwd -P)" || old_shared=""
   fi
   if [ -e "$home_skills" ]; then
     old_home_phys="$(cd "$home_skills" 2>/dev/null && pwd -P)" || old_home_phys=""
-  fi
-  if [ "$has_single" = 0 ]; then
-    if [ "$host" = claude ]; then
-      has_legacy_host_copies "$DOTDIR/claude/skills" ||
-        has_existing_farm_copies "$home_skills" || return 0
-    else
-      has_legacy_host_copies "$DOTDIR/codex/skills" ||
-        { [ -n "$old_shared" ] && [ "$old_shared" != "$pool_phys" ] && has_legacy_host_copies "$old_shared"; } ||
-        has_existing_farm_copies "$home_skills" || return 0
-    fi
   fi
   if [ -L "$home_skills" ]; then
     backup="$home_skills.back"
@@ -235,7 +290,21 @@ setup_single_host_farm() {
       backup="$home_skills.back.$backup_n"
       backup_n=$((backup_n + 1))
     done
-    mv "$home_skills" "$backup" || return 1
+    if [ "$host" = codex ] && [ "$old_home_phys" != "$pool_phys" ] && [ -d "$home_skills/.system" ]; then
+      local stage
+      stage="$(mktemp -d "$home_skills.tmp.XXXXXX")" || return 1
+      if ! cp -R "$home_skills/.system/." "$stage/.system"; then
+        rm -rf "$stage"
+        return 1
+      fi
+      mv "$home_skills" "$backup" || return 1
+      if ! mv "$stage" "$home_skills"; then
+        mv "$backup" "$home_skills"
+        return 1
+      fi
+    else
+      mv "$home_skills" "$backup" || return 1
+    fi
   fi
   mkdir -p "$home_skills" || return 1
   # プールから消えた skill への古いリンクを掃除し、新しい skill のリンクを足す。
@@ -280,10 +349,8 @@ setup_single_host_farm() {
     mv "$entry" "$backup" || return 1
     ln -s "$pool_phys/$name" "$entry" || return 1
   done
-  # 実ディレクトリで残っている場合は退避してからリンクに切り替える (内容は退避先に保全)。
-  if [ "$host" = codex ] && [ -e "$pool_phys/.system" ]; then
-    mkdir -p "$home_skills.back.d" || return 1
-    link_agent_path "$pool_phys/.system" "$home_skills/.system" -d "$home_skills.back.d/.system" || return 1
+  if [ "$host" = codex ]; then
+    migrate_codex_system_skills "$home_skills" "$pool_phys" || return 1
   fi
   while IFS=$'\t' read -r name _repo _selector targets _; do
     case "$name" in '' | \#*) continue ;; esac
@@ -433,27 +500,6 @@ has_legacy_host_copies() {
   return 1
 }
 
-has_legacy_for_host() {
-  local old_home="" old_shared=""
-  if [ "$1" = claude ]; then
-    has_legacy_host_copies "$DOTDIR/claude/skills" && return 0
-    [ -e "$HOME/.claude/skills" ] && old_home="$(cd "$HOME/.claude/skills" 2>/dev/null && pwd -P)"
-  else
-    has_legacy_host_copies "$DOTDIR/codex/skills" && return 0
-    [ -e "$HOME/.codex/skills" ] && old_home="$(cd "$HOME/.codex/skills" 2>/dev/null && pwd -P)"
-    if [ -n "$old_home" ] && [ "$old_home" != "$(cd "$DOTDIR/agent-shared/skills" 2>/dev/null && pwd -P)" ]; then
-      has_legacy_host_copies "$old_home" && return 0
-    fi
-    [ -e "$HOME/.agent-shared/skills" ] || return 1
-    old_shared="$(cd "$HOME/.agent-shared/skills" 2>/dev/null && pwd -P)" || return 1
-    [ "$old_shared" != "$(cd "$DOTDIR/agent-shared/skills" 2>/dev/null && pwd -P)" ] || return 1
-    has_legacy_host_copies "$old_shared"
-    return
-  fi
-  [ -n "$old_home" ] && [ "$old_home" != "$(cd "$DOTDIR/agent-shared/skills" 2>/dev/null && pwd -P)" ] &&
-    has_legacy_host_copies "$old_home"
-}
-
 has_single_host_record() {
   local manifest="$DOTDIR/agent-shared/managed-skills.tsv"
   [ -f "$manifest" ] || return 1
@@ -463,7 +509,8 @@ has_single_host_record() {
 ensure_skills_home() {
   local home_skills="$1" host="$2"
   migrate_generated_skills "$home_skills" || return 1
-  if has_single_host_record "$host" || has_legacy_for_host "$host" || has_existing_farm_copies "$home_skills"; then
+  if [ "$host" = codex ] || has_single_host_record "$host" ||
+    has_legacy_host_copies "$DOTDIR/claude/skills" || has_existing_farm_copies "$home_skills"; then
     setup_single_host_farm "$home_skills" "$host"
   else
     link_agent_path "$DOTDIR/agent-shared/skills" "$home_skills" -d
@@ -774,6 +821,12 @@ for dir in agents; do
   link_agent_path "$DOTDIR/codex/$dir" "$HOME/.codex/$dir" -d || exit 1
 done
 ensure_skills_home "$HOME/.codex/skills" codex || exit 1
+prepare_codex_system_skills "$HOME/.codex/skills" || exit 1
+if [ "${CODEX_HOME:-}" -ef "$DOTDIR/codex" ] && [ ! "$HOME/.codex" -ef "$DOTDIR/codex" ] &&
+  [ ! -L "$DOTDIR/codex/skills" ]; then
+  mkdir -p "$DOTDIR/codex/skills" || exit 1
+  prepare_codex_system_skills "$DOTDIR/codex/skills" || exit 1
+fi
 link_agent_path "$DOTDIR/agent-shared/skills" "$HOME/.agent-shared/skills"
 link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin"
 link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks"

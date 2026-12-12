@@ -17,10 +17,14 @@ bash setup.sh
 | OpenCode の設定 | `opencode/` の `opencode.json`・`AGENTS.md`・`skills/`・`agent/`・`plugin/`・`kata` を `~/.config/opencode/` へ個別にリンクします。`cli.json` と `service.json` は端末ごとに管理します。 |
 | 実行前ガードとイベント処理 | `agent-shared/hooks/` |
 | 操作の判定ルールの元ファイルと生成 | `agent-shared/policy/action-policy.json`、`agent-shared/bin/apply-action-policy` |
-| 作業別の手順 | `agent-shared/skills/`。Claude Code と Codex は通常、ディレクトリ全体をリンクします。専用の skill がある場合は共有分だけを個別にリンクします。Antigravity は `skills.json`、OpenCode は `~/.agents/skills` から読み込みます。OpenCode のコマンドは [プラグイン](../opencode/plugin/shared-skills.js) が登録します。 |
+| 作業別の手順 | `agent-shared/skills/`。Codex は共有分を個別にリンクします。Codex CLI があれば、配備時に内蔵 skill を一時領域で展開します。Claude Code は専用の skill がある場合だけ個別にリンクし、通常はディレクトリ全体をリンクします。Antigravity は `skills.json`、OpenCode は `~/.agents/skills` から読み込みます。OpenCode のコマンドは [プラグイン](../opencode/plugin/shared-skills.js) が登録します。 |
 | 外部から取り込んだ skill・ファイル・節を表示 | `python3 agent-shared/bin/skill-sources.py` |
 | モデル間の委譲 | [agent-delegation](../agent-shared/skills/agent-delegation/SKILL.md) |
 | 独立レビュー | [review-gate](../agent-shared/skills/review-gate/SKILL.md)、[cross-cli-review](../agent-shared/skills/cross-cli-review/SKILL.md) |
+
+## Codex の内蔵 skill
+
+初回と CLI の更新時には、同じ版の Codex を並列起動する前に `setup.sh` を実行してください。内蔵 skill が古いか欠けている場合は、`~/.codex/skills/.system/` を `~/.codex/skills.back.d/` に退避して入れ替えます。`CODEX_HOME` がこのリポジトリの `codex/` を指す場合は、そちらも同様に更新します。別の版が同じ保存先を使うと互いに上書きするため、旧版の会話は現行版で再開してください。
 
 ## 共通フックの登録
 

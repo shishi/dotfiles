@@ -121,6 +121,18 @@ command() {
 }
 EOF
 
+cat >"$TMP/bin/codex" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = app-server ] || exit 1
+[ ! -L "$CODEX_HOME/skills" ] && [ ! -L "$CODEX_HOME/skills/.system" ] || exit 1
+if [ "$(cat "$CODEX_HOME/skills/.system/.codex-system-skills.marker" 2>/dev/null)" = ready ]; then exit 0; fi
+rm -rf "$CODEX_HOME/skills/.system"
+mkdir -p "$CODEX_HOME/skills/.system/builtin"
+printf 'builtin\n' >"$CODEX_HOME/skills/.system/builtin/SKILL.md"
+printf 'ready\n' >"$CODEX_HOME/skills/.system/.codex-system-skills.marker"
+EOF
+chmod +x "$TMP/bin/codex"
+
 cat >"$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_GH_CALLS"
@@ -240,6 +252,18 @@ for interpreter in python3 python; do
   printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/bin/$interpreter"
   chmod +x "$TMP/bin/$interpreter"
 done
+cat >"$TMP/bin/cp" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  */.system/.) mkdir -p "$3"; exit 1 ;;
+esac
+exec "$REAL_CP" "$@"
+EOF
+export REAL_CP="$(command -v cp)"
+chmod +x "$TMP/bin/cp"
+if run_setup; then ng "failed system copy stops migration"; else ok "failed system copy stops migration"; fi
+assert "failed system copy keeps the original link" resolves_to "$HOME_DIR/.codex/skills" "$TMP/old-codex-skills"
+mv "$TMP/bin/cp" "$TMP/failing-cp"
 assert "setup skips CLI settings if neither interpreter starts" run_setup
 assert "single-host managed copy moves out of the repo before sync" test ! -e "$DOTFILES/codex/skills/forksrc"
 assert "alias still reaches the migrated single-host skill" test "$HOME_DIR/.codex/skills/my-forksrc" -ef "$HOME_DIR/.codex/skills/forksrc"
@@ -303,7 +327,13 @@ assert "skill installed by sync on first setup reaches codex" test -f "$HOME_DIR
 assert "skill installed by sync on first setup reaches claude" test -f "$HOME_DIR/.claude/skills/freshsync/SKILL.md"
 assert "host farm links pool skills" test -f "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
 assert "skills installed by sync reach Codex on the first setup" test -f "$HOME_DIR/.codex/skills/deslop/SKILL.md"
-assert "codex system skills remain readable through the farm" test -f "$HOME_DIR/.codex/skills/.system/marker.txt"
+assert "Codex initializes its private system skills before first use" test -s "$HOME_DIR/.codex/skills/.system/.codex-system-skills.marker"
+assert "Codex preserves the original before the CLI replaces it" test -f "$HOME_DIR/.codex/skills.back.d/.system/marker.txt"
+rm "$HOME_DIR/.codex/skills/.system/builtin/SKILL.md"
+assert "setup repairs a current marker with missing files" run_setup
+assert "missing builtin is restored" test -s "$HOME_DIR/.codex/skills/.system/builtin/SKILL.md"
+assert "Codex system skills stay private" test ! -e "$DOTFILES/agent-shared/skills/.system"
+assert "Codex system skills use a local directory" test ! -L "$HOME_DIR/.codex/skills/.system"
 ln -s "$DOTFILES/agent-shared/skills/review-gate" "$HOME_DIR/.claude/skills/my-review"
 ln -s "$DOTFILES/agent-shared/skills/agent-delegation/references" "$HOME_DIR/.claude/skills/references"
 assert "setup rerun keeps a user alias link in the farm" run_setup
@@ -464,13 +494,30 @@ assert ".agents stays real beside a dotdot-prefixed file" sh -c 'test -d "$1" &&
 assert ".agents bin link is maintained beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/bin" "$HOME_DIR/.agent-shared/bin"
 assert ".agents hooks link is maintained beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/hooks" "$HOME_DIR/.agent-shared/hooks"
 assert ".agents skills link reaches the pool beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/skills" "$HOME_DIR/.agent-shared/skills"
-rm "$HOME_DIR/.codex/skills/.system"
-mkdir -p "$HOME_DIR/.codex/skills/.system"
+mv "$TMP/bin/codex" "$TMP/disabled-codex"
+sed 's/claude | hunk/claude | codex | hunk/' "$TMP/hide-optional.sh" >"$TMP/no-codex"
+mv "$TMP/no-codex" "$TMP/hide-optional.sh"
+mv "$HOME_DIR/.codex/skills/.system" "$TMP/original-system"
+mkdir -p "$DOTFILES/agent-shared/skills/.system"
+printf 'shared system\n' >"$DOTFILES/agent-shared/skills/.system/marker.txt"
+ln -s "$DOTFILES/agent-shared/skills/.system" "$HOME_DIR/.codex/skills/.system"
+mv "$DOTFILES/agent-shared/skills/.system" "$TMP/external-system"
+ln -s "$TMP/external-system" "$DOTFILES/agent-shared/skills/.system"
+mv "$TMP/failing-cp" "$TMP/bin/cp"
+if run_setup; then ng "nested link copy failure stops setup"; else ok "nested link copy failure stops setup"; fi
+assert "failed nested link copy preserves the live link" resolves_to "$HOME_DIR/.codex/skills/.system" "$TMP/external-system"
+rm "$TMP/bin/cp"
+assert "setup detaches a shared system link" run_setup
+assert "Codex has the old shared system contents" grep -Fxq 'shared system' "$HOME_DIR/.codex/skills/.system/marker.txt"
+assert "Codex system is no longer linked" test ! -L "$HOME_DIR/.codex/skills/.system"
+assert "compatibility paths do not expose system skills" test ! -e "$HOME_DIR/.agents/skills/.system"
+mkdir -p "$DOTFILES/agent-shared/skills/.system"
+printf 'older system\n' >"$DOTFILES/agent-shared/skills/.system/older.txt"
 printf 'real system\n' >"$HOME_DIR/.codex/skills/.system/real.txt"
-assert "setup runs over a real .system directory in the codex farm" run_setup
-assert ".system becomes the pool link" test -L "$HOME_DIR/.codex/skills/.system"
-assert "previous real .system is preserved in backup" test -f "$HOME_DIR/.codex/skills.back.d/.system/real.txt"
-assert "pool .system remains readable through the farm" test -f "$HOME_DIR/.codex/skills/.system/marker.txt"
+assert "setup keeps an existing local Codex system directory" run_setup
+assert "Codex retains local system skills" test -f "$HOME_DIR/.codex/skills/.system/real.txt"
+assert "the second copy is preserved outside the pool" test -f "$HOME_DIR/.codex/skills.back.d/.system.3/older.txt"
+assert "Claude cannot see Codex system skills" test ! -e "$HOME_DIR/.claude/skills/.system"
 rm "$HOME_DIR/.claude/skills/deslop"
 mkdir "$HOME_DIR/.claude/skills/deslop"
 printf 'stale deslop\n' >"$HOME_DIR/.claude/skills/deslop/SKILL.md"
@@ -534,6 +581,16 @@ CLAUDE_CONFIG_DIR="$TMP/custom-home2" HOME="$HOME_DIR" CODEX_HOME="$TMP/other-co
   HERDR_APP_HOME="$app_home" REMOTE_CONTAINERS=true AGENT_MEMORY_DIR="$MEMORY_DIR" \
   BASH_ENV="$TMP/hide-optional.sh" bash "$DOTFILES/setup.sh" >"$TMP/setup.log" 2>&1
 assert "setup preserves a custom herdr link in a custom claude home" grep -Fxq 'custom profile herdr' "$TMP/custom-home2/skills/herdr-app/SKILL.md"
+
+mv "$HOME_DIR/.codex/skills" "$TMP/previous-codex-farm"
+ln -s "$DOTFILES/agent-shared/skills" "$HOME_DIR/.codex/skills"
+mkdir -p "$DOTFILES/agent-shared/skills/.system"
+printf 'local system\n' >"$DOTFILES/agent-shared/skills/.system/marker.txt"
+assert "setup separates a whole-directory Codex link" run_setup
+assert "Codex owns its skills directory" test ! -L "$HOME_DIR/.codex/skills"
+assert "the pool no longer holds system skills" test ! -e "$DOTFILES/agent-shared/skills/.system"
+assert "the old Codex system contents remain available" grep -Fxq 'local system' "$HOME_DIR/.codex/skills/.system/marker.txt"
+assert "Codex still resolves a shared skill" test "$HOME_DIR/.codex/skills/agent-delegation" -ef "$DOTFILES/agent-shared/skills/agent-delegation"
 
 rm "$app_home/keys.json"
 mkdir "$app_home/keys.json"

@@ -47,6 +47,7 @@
 /codex/skills/herdr-app
 /codex/skills/terminal-browser
 /codex/skills/.system/
+/codex/skills.back.d/
 
 # 言語処理系が生成する一時ファイル
 __pycache__/
