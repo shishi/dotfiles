@@ -295,7 +295,7 @@ assert "codex farm copy keeps its managed marker" test -f "$HOME_DIR/.codex/skil
 assert "claude fork copy stays readable from the claude farm" grep -Fxq 'fork claude' "$HOME_DIR/.claude/skills/forksrc/SKILL.md"
 assert "same-name claude fork stays readable from the farm" grep -Fxq 'fork review-gate' "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
 assert "same-name fork provenance replaces the pool link" grep -Fq 'https://example.org/review-gate-fork' "$HOME_DIR/.claude/skills/review-gate.skill-source"
-assert "codex keeps the pool review-gate" grep -q 'レビューを依頼されたときは' "$HOME_DIR/.codex/skills/review-gate/SKILL.md"
+assert "codex keeps the pool review-gate" test "$HOME_DIR/.codex/skills/review-gate/SKILL.md" -ef "$DOTFILES/agent-shared/skills/review-gate/SKILL.md"
 assert "claude fork provenance moves with the fork copy" test -f "$HOME_DIR/.claude/skills/forksrc.skill-source"
 assert "claude-only fork copy is preserved for claude when codex has no copy" grep -Fxq 'fork2 claude' "$HOME_DIR/.claude/skills/forksrc2/SKILL.md"
 assert "codex does not receive the claude fork copy" sh -c '! grep -Fxq "fork2 claude" "$1" 2>/dev/null' sh "$HOME_DIR/.codex/skills/forksrc2/SKILL.md"
