@@ -1,4 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "opencode/muse-ember-1.1-free"
+  "model": "opencode/muse-ember-1.1-free",
+  "share": "disabled"
 }

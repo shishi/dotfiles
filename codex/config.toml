@@ -78,6 +78,16 @@ DISABLE_TELEMETRY = "1"
 MAX_MCP_OUTPUT_TOKENS = "50000"
 MCP_TOOL_TIMEOUT = "120000"
 
+[analytics]
+enabled = false
+
+[feedback]
+enabled = false
+
+[otel]
+exporter = "none"
+log_user_prompt = false
+
 [desktop]
 conversationDetailMode = "STEPS_COMMANDS"
 notifications-sound = "none"
