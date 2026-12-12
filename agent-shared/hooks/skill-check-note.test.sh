@@ -21,5 +21,14 @@ check '標準入力が空でも注記を返す' "$empty" "$note"
 off=$(jq -n '{prompt:"x"}' | SKILL_CHECK_NOTE=off bash "$HOOK")
 check 'SKILL_CHECK_NOTE=off なら何も出さない' "$off" ""
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export TASK_MONITOR_STATE_DIR="$work"
+mkdir -p "$work/codex/test"
+echo 2 > "$work/codex/test/round"
+note=$(bash "$HOOK" codex <<<'{"session_id":"test"}' | jq -r .hookSpecificOutput.additionalContext)
+check 'Codex はシェルで手順書を開く' "$(grep -c 'SKILL.md.*シェル' <<<"$note")" 1
+check '入力時に待機間隔を戻す' "$(test ! -e "$work/codex/test/round" && echo ok)" ok
+
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

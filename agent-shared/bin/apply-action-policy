@@ -4,7 +4,6 @@
     apply-action-policy           Claude Code と Codex の設定を action-policy.json に合わせる
     apply-action-policy --check   書き出す内容と設定ファイルが食い違えば差分を示して 1 で終える
     apply-action-policy --codex   [auto_review].policy だけを更新または削除する
-    apply-action-policy --codex-startup   停止中は設定に触れない (Codex の SessionStart hook が使う)
 
 判定そのものは Claude Code の auto mode の分類器と Codex の auto-review が行う。ここは両者に同じルールを渡すだけ。
 enabled が true のときに独自ルールを生成する。停止中に手動で実行すると、両 CLI の上書きを取り除く。
@@ -183,12 +182,10 @@ def replace_file(path, current, wanted, render):
 
 def main():
     mode = sys.argv[1:]
-    if mode not in ([], ["--check"], ["--codex"], ["--codex-startup"]):
+    if mode not in ([], ["--check"], ["--codex"]):
         sys.exit(__doc__)
     policy = json.loads(POLICY.read_text(encoding="utf-8"))
     enabled = policy.get("enabled") is True
-    if mode == ["--codex-startup"] and not enabled:
-        return
     # 外部の CLI から取る値は先に揃える。設定ファイルを読んでから書くまでの間を短くし、その間に別の書き手が
     # 入れた変更を古い内容で上書きしにくくするため。
     review_policy = codex_policy(policy) if enabled and policy.get("codex_custom_policy") is True else None

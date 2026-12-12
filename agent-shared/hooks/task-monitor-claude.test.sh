@@ -3,7 +3,7 @@
 set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-HOOK="$HOOK_DIR/task-monitor-claude.sh"
+HOOK="$HOOK_DIR/task-monitor.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor-claude-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export TASK_MONITOR_STATE_DIR="$work/state" TASK_MONITOR_TASKS_DIR="$work/tasks" TASK_MONITOR_MINUTE=0
@@ -30,14 +30,14 @@ SHELL_TASK='[{"id":"b1","type":"shell","status":"running","description":"依存�
 printf '{"level":"warn","payload":{"msg":"Retrying (1/inf)..."}}\n' > "$work/tasks/b1.output"
 
 set +e
-out=$(stop '[]' | bash "$HOOK" 2>&1); rc=$?
+out=$(stop '[]' | bash "$HOOK" claude 2>&1); rc=$?
 set -e
 [ $rc = 0 ] && [ -z "$out" ] || fail "タスクなし: rc=$rc out=$out"
 ok "実行中のタスクが無ければ何もしない"
 
 answers progressing progressing stalled
 set +e
-out=$(stop "$SHELL_TASK" | bash "$HOOK" 2>&1 >/dev/null); rc=$?
+out=$(stop "$SHELL_TASK" | bash "$HOOK" claude 2>&1 >/dev/null); rc=$?
 set -e
 [ $rc = 2 ] || fail "停滞: rc=$rc"
 has "$out" "b1" "停滞の起床文"; has "$out" "stalled" "停滞の起床文"; has "$out" "TaskStop で止め" "停滞の起床文"
@@ -51,13 +51,13 @@ ok "進んでいる間は起こさず、停滞したら動作状況を添えて�
 
 answers fail
 set +e
-out=$(stop "$SHELL_TASK" | bash "$HOOK" 2>&1 >/dev/null); rc=$?
+out=$(stop "$SHELL_TASK" | bash "$HOOK" claude 2>&1 >/dev/null); rc=$?
 set -e
 [ $rc = 2 ] || fail "判定役の失敗: rc=$rc"; has "$out" "unclear" "判定役の失敗"
 for a in progressing-rc1 noreason; do
   answers $a
   set +e
-  out=$(stop "$SHELL_TASK" | bash "$HOOK" 2>&1 >/dev/null); rc=$?
+  out=$(stop "$SHELL_TASK" | bash "$HOOK" claude 2>&1 >/dev/null); rc=$?
   set -e
   [ $rc = 2 ] || fail "$a: rc=$rc"; has "$out" "unclear" "$a"
 done
@@ -67,7 +67,7 @@ printf '%s\n' '{"type":"assistant","sessionId":"x","message":{"content":[{"type"
 ln -s "$work/sub.jsonl" "$work/tasks/a1.output"
 answers stalled
 set +e
-stop '[{"id":"a1","type":"subagent","status":"running","description":"レビュー","agent_type":"correctness-reviewer"},{"id":"m1","type":"monitor","status":"running","description":"x"}]' | bash "$HOOK" >/dev/null 2>&1; rc=$?
+stop '[{"id":"a1","type":"subagent","status":"running","description":"レビュー","agent_type":"correctness-reviewer"},{"id":"m1","type":"monitor","status":"running","description":"x"}]' | bash "$HOOK" claude >/dev/null 2>&1; rc=$?
 set -e
 [ $rc = 2 ] || fail "子エージェント: rc=$rc"
 has "$(cat "$work/judge.in")" "[tool] Grep" "子エージェントの判定入力"
@@ -77,7 +77,7 @@ ok "子エージェントは会話記録の抜粋で判定し、ほかの種類�
 answers progressing progressing progressing
 set +e
 s=$(date +%s)
-out=$(stop "$SHELL_TASK" | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$HOOK" 2>&1 >/dev/null); rc=$?
+out=$(stop "$SHELL_TASK" | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$HOOK" claude 2>&1 >/dev/null); rc=$?
 e=$(( $(date +%s) - s ))
 set -e
 [ $rc = 2 ] || fail "上限: rc=$rc"; has "$out" "b1" "上限の起床文"; has "$out" "progressing" "上限の起床文"
@@ -86,10 +86,10 @@ set -e
 ok "hook の制限時間が尽きる前に状態を添えて起こす"
 
 answers progressing progressing progressing progressing
-stop "$SHELL_TASK" s2 | TASK_MONITOR_MINUTE=1 bash "$HOOK" > "$work/first.out" 2>&1 &
+stop "$SHELL_TASK" s2 | TASK_MONITOR_MINUTE=1 bash "$HOOK" claude > "$work/first.out" 2>&1 &
 first=$!
 sleep 2
-stop '[]' s2 | bash "$HOOK"
+stop '[]' s2 | bash "$HOOK" claude
 for _ in 1 2 3 4; do kill -0 $first 2>/dev/null || break; sleep 1; done
 kill -0 $first 2>/dev/null && fail "古い監視が 1 分 (代役では 1 秒) 以内に終わらない"
 set +e; wait $first; rc=$?; set -e

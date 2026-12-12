@@ -148,7 +148,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.claude/hooks/gh-sandbox-form-notice.sh",
+            "command": "bash ~/.agent-shared/hooks/pre-tool-use.sh claude",
             "timeout": 10,
             "statusMessage": "gh の呼び出し形を確認中..."
           }
@@ -206,7 +206,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.agent-shared/hooks/skill-check-note.sh",
+            "command": "bash ~/.agent-shared/hooks/skill-check-note.sh claude",
             "timeout": 10
           }
         ]
@@ -225,25 +225,12 @@
         ]
       }
     ],
-    "PermissionRequest": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash ~/.agent-shared/hooks/permission-judge.sh",
-            "timeout": 90,
-            "onFailure": "block",
-            "statusMessage": "確認が必要な操作を判定中..."
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.agent-shared/hooks/task-monitor-claude.sh",
+            "command": "bash ~/.agent-shared/hooks/task-monitor.sh claude stop",
             "timeout": 86400,
             "asyncRewake": true
           }

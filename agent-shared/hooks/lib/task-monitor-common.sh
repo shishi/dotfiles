@@ -1,4 +1,4 @@
-# 監視 hook (task-monitor-claude.sh / task-monitor-codex.sh) が source する共通処理。
+CLAUDE_HOOK_LIB="$HOOK_DIR/../../claude/hooks/lib"
 
 tm_progress_criteria() {
   sed -n '/^<!-- shared-progress -->$/,/^<!-- end-shared-progress -->$/ { /^<!-- /d; p; }' \
@@ -18,7 +18,12 @@ tm_interval() {
 # 1 分の秒数。テストで待ち時間を縮めるために上書きする。
 TASK_MONITOR_MINUTE=${TASK_MONITOR_MINUTE:-60}
 
+tm_reset() {
+  rm -f "$1/round" "$1/idle" "$1/mark" "$1/seen" "$1/waited"
+}
+
 tm_state_dir() {
+  [[ $2 =~ ^[a-zA-Z0-9._-]+$ && $2 != . && $2 != .. ]] || return 1
   local d="${TASK_MONITOR_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/task-monitor}/$1/$2"
   mkdir -p "$d" && printf '%s\n' "$d"
 }
@@ -76,7 +81,7 @@ tm_activity() {
   for p in /proc/[0-9]*; do
     pid=${p#/proc/}
     # comm は括弧内に空白を含みうるため、最後の ") " より後を欄として読む
-    read -r line < "$p/stat" 2>/dev/null || continue
+    read -r line 2>/dev/null < "$p/stat" || continue
     name=${line#*(}; name=${name%)*}
     set -- ${line##*) }
     parent[$pid]=$2 comm[$pid]=$name ticks[$pid]=$(( ${12:-0} + ${13:-0} ))
@@ -91,7 +96,7 @@ tm_activity() {
   if [ -n "$first" ] && [ -r "/proc/$first/winpid" ] && command -v powershell.exe >/dev/null; then
     for pid in "${!roots[@]}"; do read -r w < "/proc/$pid/winpid" 2>/dev/null && wins+=("$w"); done
     if IFS="|" read -r wn wnames wcpu < <(powershell.exe -NoProfile -ExecutionPolicy Bypass \
-         -File "$(cygpath -w "$(dirname "${BASH_SOURCE[0]}")/task-monitor-wintree.ps1")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
+         -File "$(cygpath -w "$CLAUDE_HOOK_LIB/task-monitor-wintree.ps1")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
        [ -n "$wn" ] && [ "$wn" -gt 0 ]; then
       printf 'processes: %s alive (%s), cpu %ss total\n' "$wn" "$wnames" "$wcpu"
       return 0

@@ -35,9 +35,9 @@ import os
 import re
 import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+_HERE = os.path.dirname(os.path.realpath(__file__))
 _SPEC = importlib.util.spec_from_file_location(
-    "detect_invocation", os.path.join(_HERE, "detect-invocation.py")
+    "detect_invocation", os.path.join(_HERE, "../../../agent-shared/hooks/lib/detect-invocation.py")
 )
 _DI = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_DI)

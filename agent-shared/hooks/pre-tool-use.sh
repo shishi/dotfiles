@@ -1,35 +1,21 @@
-#!/bin/bash
-# PreToolUse (Bash) hook: sandbox 除外に一致しない形で gh を呼ぼうとした時点で注意書きを入れる。
-#
-# settings.json の sandbox.excludedCommands "gh:*" は、gh がコマンド位置にある形にしか一致しない。
-# 一致しないと sandbox 内で走り、macOS では keychain が遮断されて、トークンが有効でも
-# 「The token in ... is invalid」「To re-authenticate, run: gh auth login」と出る。文言は失効時と
-# 同一で出力からは区別できず、失効と誤診する事故が繰り返し起きた。
-#
-# 対象 (実測で sandbox 内に落ちた形): env 経由・シェルの -c 経由・xargs 経由・コマンド置換の
-# 中の gh。検出は detect-wrapped-gh.py。
-#
-# 対象外 (実測で sandbox 外に出た形)。一致する理由が形ごとに違うので、まとめて
-# 「コマンド位置」とは説明しない:
-#   - `gh ...`, `FOO=1 gh ...`   前置代入は読み飛ばされ、gh がコマンド位置に立つ
-#   - パイプ・`&&` の後ろ         コマンドラインは部分コマンドに分解してから照合される
-#   - `nohup gh ...`, `command gh ...`, `nice gh ...`
-#       照合前にラッパが剥がされる (gh はコマンド位置には立っていない)。実装が剥がすのは
-#       timeout / time / nice / stdbuf / nohup / command / builtin だが、実測したのは
-#       nohup / command / nice の 3 つで、残りは未実測。
-#
-# 取りこぼしを拾い直す後段は無い。誤診を止める仕組みはこの hook だけで、しかも警告するだけの
-# 非ブロッキングなので、取りこぼしはそのまま誤診になる。
-#
-# 事後に出力を見て誤診を止める形 (PostToolUse hook) は成立しない。PostToolUse は Bash が
-# 非 0 で終了した呼び出しでは起動せず、認証エラーで落ちる本命のケースを拾えないため。
-#
-# block はしない。GH_TOKEN 等でトークンを環境変数から渡す呼び出しは keychain を必要とせず、
-# 包まれた形のままで正常に動く。コマンド文字列からは keychain が要るかを判定できないため、
-# 判断材料を出すに留める。
+#!/usr/bin/env bash
+set -u
+HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
+
+case ${1:-} in
+  codex)
+    # 同じ Bash 呼び出しで監視を開始し、コマンドごとにシェルをもう一つ起動するのを避けます。
+    . "$HOOK_DIR/task-monitor.sh" codex pre-bash
+    exit $?
+    ;;
+  claude)
+    # サンドボックス内の gh がキーチェーンを読めず、認証切れに見えるのは macOS です。
+    [[ $OSTYPE == darwin* ]] || exit 0
+    ;;
+  *) exit 1 ;;
+esac
 
 input=$(cat)
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 notify() {
   jq -n --arg m "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}'
@@ -38,7 +24,7 @@ notify() {
 
 # python の bin 名は環境で変わる(python3 / python)。能力で解決する
 py_bin=$(command -v python3 || command -v python) || py_bin=""
-calls=$(printf '%s' "$input" | "$py_bin" "$HOME/.agent-shared/hooks/lib/detect-wrapped-gh.py" 2>/dev/null)
+calls=$(printf '%s' "$input" | "$py_bin" "$HOOK_DIR/../../claude/hooks/lib/detect-wrapped-gh.py" 2>/dev/null)
 detector_status=$?
 
 # 検出器が動かないまま黙ると、警告が出ないことを「安全な形」と誤読する。拾い直す後段は

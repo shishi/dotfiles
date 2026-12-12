@@ -3,20 +3,26 @@
 set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-HOOK="$HOOK_DIR/task-monitor-codex.sh"
+HOOK="$HOOK_DIR/task-monitor.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor-codex-test.XXXXXX")
 pids=()
 stop_pids() { local p; for p in ${pids[@]+"${pids[@]}"}; do pkill -P "$p" 2>/dev/null || :; kill "$p" 2>/dev/null || :; done; pids=(); }
 trap 'stop_pids; rm -rf "$work"' EXIT
 # 監視 hook は Codex が直接起動したプロセスを調べる。テストではこのスクリプトを Codex に見立てる
-export TASK_MONITOR_STATE_DIR="$work/state" TASK_MONITOR_CODEX_SESSIONS="$work/sessions" TASK_MONITOR_CODEX_PID=$$ KATA_STATE_DIR="$work/kata"
+export TASK_MONITOR_STATE_DIR="$work/state" CODEX_HOME="$work" TASK_MONITOR_CODEX_PID=$$ KATA_STATE_DIR="$work/kata"
 R="$work/rollout.jsonl"
 : > "$R"
 
 fail() { echo "not ok: $1" >&2; exit 1; }
 ok() { echo "ok: $1"; }
 has() { grep -qF -- "$2" <<<"$1" || fail "$3: '$2' が無い: $1"; }
-run() { local mode=$1; shift; jq -cn --arg r "$R" "{session_id:\"s1\", transcript_path:\$r} + $1" | bash "$HOOK" "$mode"; }
+run() {
+  local mode=$1
+  local command=(bash "$HOOK" codex "$mode")
+  if [ "$mode" = pre-bash ]; then command=(bash "$HOOK_DIR/pre-tool-use.sh" codex); fi
+  jq -cn --arg r "$R" "{session_id:\"s1\", transcript_path:\$r} + $2" | "${command[@]}"
+}
+prompt() { SKILL_CHECK_NOTE=off bash "$HOOK_DIR/skill-check-note.sh" codex <<<'{"session_id":"s1","prompt":"x"}'; }
 stop() { run stop '{}'; }
 toolcall() { echo '{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"x"}}' >> "$R"; }
 running() { ls "$work/state/codex/s1/running" 2>/dev/null | wc -l | tr -d " "; }
@@ -59,7 +65,7 @@ case $(uname -s) in Linux | Darwin)
   run pre-bash '{tool_use_id:"blocked", tool_input:{command:"cat SKILL.md"}}'
   out=$(stop); has "$out" "make all" "実行中のコマンド"
   ! grep -qF "cat SKILL.md" <<<"$out" || fail "実行中のコマンドと一緒に、実行されなかったコマンドも待たせた: $out"
-  stop_pids; rm -f "$work/state/codex/s1/running/cmd-running"; run prompt '{prompt:"x"}'
+  stop_pids; rm -f "$work/state/codex/s1/running/cmd-running"; prompt
   ok "実行中のコマンドがあっても、実行されなかったコマンドの記録は消す"
 
   # 環境変数を空にして動くプロセスは、どの呼出しのものか分からない
@@ -73,7 +79,7 @@ case $(uname -s) in Linux | Darwin)
     ! grep -qF "$word" <<<"$out" || fail "照合できないときの誤案内: $out"
   done
   [ -z "$(stop)" ] || fail "同じ記録の確認を繰り返した"
-  stop_pids; run prompt '{prompt:"x"}'
+  stop_pids; prompt
   ok "プロセスを識別できないときは拒否・完了済みを除き、残った呼び出しの結果確認を一度だけ促す"
 ;; esac
 
@@ -106,7 +112,7 @@ toolcall
 out=$(stop); has "$out" "yield_time_ms は 2400000" "write_stdin で待った後の待ち時間"
 ok "見に行った後は次の間隔へ進み、wait_agent で待った分を二重に進めない"
 
-run prompt '{prompt:"x"}'
+prompt
 w() { run pre-wait '{tool_input:{timeout_ms:10000}}' | jq -r '.hookSpecificOutput.updatedInput.timeout_ms'; }
 [ "$(w) $(w) $(w) $(w)" = "600000 1200000 2400000 2400000" ] || fail "Stop を挟まない連続の wait"
 ok "Stop を挟まずに待ち続けても 10・20・40 分と進む"
@@ -165,6 +171,6 @@ esac
 out=$(stop); has "$out" "yield_time_ms は 600000" "待った後に起動したコマンド"
 ok "待った後に新しいタスクを起動しても 10 分から数え直す"
 toolcall; out=$(stop); has "$out" "1200000" "数え直し前"
-run prompt '{prompt:"x"}'
+prompt
 out=$(stop); has "$out" "yield_time_ms は 600000" "利用者の入力"
 ok "利用者の入力で 10 分から数え直す"

@@ -11,15 +11,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
-    "PostToolUse": [["outward-write-readback.sh"], ["task-monitor-codex.sh"], ["task-monitor-codex.sh"],
-                    ["task-monitor-codex.sh"], ["task-monitor-codex.sh"]],
-    "PreToolUse": [["task-monitor-codex.sh"], ["task-monitor-codex.sh"]],
-    "SessionStart": [["inject-memory.sh"], ["herdr-skill-nudge.sh"], [], ["codex-review-policy.sh"],
+    "PostToolUse": [["outward-write-readback.sh"], ["task-monitor.sh"], ["task-monitor.sh"],
+                    ["task-monitor.sh"], ["task-monitor.sh"]],
+    "PreToolUse": [["pre-tool-use.sh"], ["task-monitor.sh"]],
+    "SessionStart": [["inject-memory.sh"], ["herdr-skill-nudge.sh"], [], [],
                      ["compaction-recovery.sh"]],
-    "Stop": [["task-monitor-codex.sh"]],
-    "SubagentStart": [["task-monitor-codex.sh"]],
-    "SubagentStop": [["task-monitor-codex.sh"]],
-    "UserPromptSubmit": [["inject-memory.sh"], ["task-monitor-codex.sh"]],
+    "Stop": [["task-monitor.sh"]],
+    "SubagentStart": [["task-monitor.sh"]],
+    "SubagentStop": [["task-monitor.sh"]],
+    "UserPromptSubmit": [["inject-memory.sh"], ["skill-check-note.sh"]],
 }
 
 

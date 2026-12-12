@@ -26,7 +26,7 @@ service_tier = "default"
 # Keep MCP OAuth tokens out of the macOS Keychain. The Nix-built codex binary
 # changes path on every update, so Keychain ACL approvals never persist.
 mcp_oauth_credentials_store = "file"
-# 監視 hook (task-monitor-codex.sh) は、バックグラウンドのコマンドを空の write_stdin で最長 40 分待たせる。
+# 監視 hook (task-monitor.sh) は、バックグラウンドのコマンドを空の write_stdin で最長 40 分待たせる。
 # 既定の 5 分では、その待ち時間が切り詰められる。
 background_terminal_max_timeout = 2400000
 
