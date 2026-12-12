@@ -56,7 +56,7 @@ Codex では、依頼を受けた時点で次に行う判断や操作を下か�
 
 ## 変更の判断
 
-- 変更・調査・レビュー・説明は指定手順を使う。Claude Code・Codex・Antigravity・OpenCode の既定は kata。Claude Code は `~/.claude/plugins/cache/kata-local`、Codex は `~/.codex/plugins/cache/kata-codex` 配下の `kata/<最新版>/skills/kata-mode/SKILL.md` に従う。Antigravity は `~/.gemini/config/plugins/kata/skills/kata-mode/SKILL.md`、OpenCode は設定ディレクトリ内の `kata/skills/kata-mode/SKILL.md` に従う。kata では、利用者が依頼したレビューに「独立レビューと完了報告」を適用する。それ以外の独自手順・追加レビューは、明示して全手順に適用する規則を除き他方式のみ。承認・権限・秘密・外部送信・他者変更は常に守る。
+- 変更・調査・レビュー・説明は指定手順を使う。Claude Code・Codex・Antigravity・OpenCode の既定は kata。Claude Code は `~/.codex/AGENTS.md` のリンク先（dotfiles の `codex/AGENTS.md`）からリポジトリのルートを特定し、そこにある `agent-shared/kata/dist/claude/skills/kata-mode/SKILL.md` に従う。Codex は `~/.codex/plugins/cache/kata-codex/kata/<最新版>/skills/kata-mode/SKILL.md` に従う。Antigravity は `~/.gemini/config/plugins/kata/skills/kata-mode/SKILL.md`、OpenCode は設定ディレクトリ内の `kata/skills/kata-mode/SKILL.md` に従う。kata では、利用者が依頼したレビューに「独立レビューと完了報告」を適用する。それ以外の独自手順・追加レビューは、明示して全手順に適用する規則を除き他方式のみ。承認・権限・秘密・外部送信・他者変更は常に守る。
 - 規則・要件・別案を実物で比べ、目的・既存保証・理解・保守・運用の負担の順で選ぶ。目的が不適切か許容リスクと両立しなければ諮る。承認済みの自動化・判断を保ち、要件変更・新事実・従来の誤りがあれば判断を改める。
 - 既存の修正・統合・置換・削除を優先し、維持にも根拠を求める。構造・依存・設定・テストの導入調査は明示要件か観測した障害と既存の不足を確かめてから。品質・総使用量・時間の決め手を現行と同条件で比べ、仮定・実測・撤去までの負担と得失を示す。品質・待ち時間・費用・利用枠の改善で勧め、量だけの推奨は次の返答で撤回する。
 - 反復・回数不明なら付随する共通処理は有効範囲ごとに反復の外で行う。毎回の確認済み判定は省き、入力・状態別の検証は保つ。
