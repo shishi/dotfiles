@@ -10,9 +10,9 @@
 | 対象を編集しない実操作・計測 | `Read,Grep,Glob,Bash,Skill` |
 | 定型修正・実装 | `Read,Grep,Glob,Edit,Write,Skill` |
 
-Antigravity から通常の作業や pstack のパネル役を渡すときは、読み取り専用でも Opus / medium を使います。実操作や時間計測を伴う受入・検証を Claude に渡す場合は、下記の起動例で Bash の許可を絞ります。Codex が Claude に資料を読むだけの調査・確認を委譲した場合は、シェルを使う検証を司令塔の Codex が実行します。
+Antigravity から通常の作業を渡すときは、読み取り専用でも Opus / medium を使います。実操作や時間計測を伴う受入・検証を Claude に渡す場合は、下記の起動例で Bash の許可を絞ります。Codex が Claude に資料を読むだけの調査・確認を委譲した場合は、シェルを使う検証を司令塔の Codex が実行します。
 
-`--permission-mode dontAsk` で作業ディレクトリ外の資料を読む場合は、必要なディレクトリだけを `--add-dir` で渡します。たとえば pstack の役割定義や比較対象の worktree が該当します。必要な資料を担当が読める場所に用意しても構いません。通常の skill 本文を開かせるには `--tools` に `Skill` を含めます（skill が不要な委譲では外せます）。skill 配下の `references/` や pstack の `disable-model-invocation: true` の skill 本文を `Read` で読ませる場合は、必要な skill やプラグインのディレクトリだけを `--add-dir` で渡すか、必要な資料を担当が読める場所に用意します。
+`--permission-mode dontAsk` で作業ディレクトリ外の資料を読む場合は、必要なディレクトリだけを `--add-dir` で渡します。たとえばプラグインの役割定義や比較対象の worktree が該当します。必要な資料を担当が読める場所に用意しても構いません。通常の skill 本文を開かせるには `--tools` に `Skill` を含めます（skill が不要な委譲では外せます）。skill 配下の `references/` や `disable-model-invocation: true` の skill 本文を `Read` で読ませる場合は、必要な skill やプラグインのディレクトリだけを `--add-dir` で渡すか、必要な資料を担当が読める場所に用意します。
 
 Codex からの通常の委譲は Sonnet / medium、複雑な調査・実装は Opus / medium〜high、影響の広い判断や矛盾の検討は Fable / high から選びます。
 

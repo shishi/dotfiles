@@ -1,6 +1,6 @@
 ---
 name: agent-delegation
-description: Antigravity から作成・編集・調査・確認・受入・検証を委譲するときに使います。pstack の読み取り担当やパネル役も対象です。pstack 以外では作業・レビュー・受入の担当選び、別 CLI への一般作業の委譲（旧 claude-delegate・codex-delegate）、委譲や長い実行の起動・観測・待機・モデル代替に使います。
+description: 作業・レビュー・受入の担当を選ぶとき、別の CLI に作業を渡すときに使います。長時間の実行を監督するときや代替モデルを選ぶときにも使います。
 ---
 
 # エージェントに作業を割り当てる
@@ -9,7 +9,7 @@ description: Antigravity から作成・編集・調査・確認・受入・検�
 
 通常は Codex が司令塔を務め、Claude Code で始めた作業は Claude Code が続けます。着手時に調査・実装・検証を見渡し、調査から変更・検証までを独立して進められる範囲を切り出します。担当は必要なツールと権限・既存の文脈・統合の手間・同種作業の実績・レビューに残す利用枠で選びます。並列編集は worktree を分けます。
 
-Antigravity (`agy`) で始めた場合は agy が司令塔です。利用枠が少ないため、自身の担当は要件整理・短い直接確認・委譲の組み立て・成果とテストの照合・利用者との対話に限ります。コード・設定・文書・テストの作成や編集は短い変更でも Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。別担当に渡す調査・確認・受入・検証にも同じ組合せを使います。pstack の読み取り調査・検証・パネル役と `user-acceptance` の受入担当も対象です。
+Antigravity (`agy`) で始めた場合は agy が司令塔です。利用枠が少ないため、自身の担当は要件整理・短い直接確認・委譲の組み立て・成果とテストの照合・利用者との対話に限ります。コード・設定・文書・テストの作成や編集は短い変更でも Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。別担当に渡す調査・確認・受入・検証にも同じ組合せを使います。`user-acceptance` の受入担当も対象です。
 
 Antigravity が司令塔のときは、Herdr Core の子端末で委譲先の CLI を起動します。複数の担当にはそれぞれ子端末を用意し、Core の外では複数のコマンドで実行します。agy の組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。
 

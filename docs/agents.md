@@ -32,11 +32,11 @@ sandbox で記憶リポジトリへの書き込みを許可するには、`write
 
 Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
-Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、要件整理・短い直接確認・委譲の組み立て・成果とテストの照合・利用者との対話を担当します。コード・設定・文書・テストの作成や編集と、別担当に渡す調査・確認・受入・検証は Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。pstack の読み取り調査やパネル役と `user-acceptance` の受入担当も同じモデルを使います。[委譲の手順](../agent-shared/skills/agent-delegation/SKILL.md)
+Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、要件整理・短い直接確認・委譲の組み立て・成果とテストの照合・利用者との対話を担当します。コード・設定・文書・テストの作成や編集と、別担当に渡す調査・確認・受入・検証は、[委譲の手順](../agent-shared/skills/agent-delegation/SKILL.md)に従って Codex または Claude Code に委譲します。
 
 並列作業では Herdr Core の複数の子端末か複数のコマンドで委譲先の CLI を起動します。組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を利用者に報告して判断を待ちます。Antigravity が直接編集するのは利用者が明示した場合だけです。
 
-`empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../agent-shared/skills/review-gate/SKILL.md) の初回は Claude CLI (Opus / high) と Codex CLI (Sol / high) に spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../agent-shared/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
+`empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../agent-shared/skills/review-gate/SKILL.md) の初回は Claude CLI と Codex CLI に spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../agent-shared/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
 
 [hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶と、Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
 
@@ -175,7 +175,7 @@ Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開い�
 
 上流を更新するときは、`node agent-shared/kata/scripts/sync.mjs --update-pin` で検証を通った候補を採用し、`node agent-shared/kata/scripts/build.mjs` で 4 版を生成し直します。[上流の更新手順](../agent-shared/kata/docs/maintenance.md#上流の更新)に従って検証します。Codex は `bash agent-shared/bin/kata-codex-install.sh` で、Claude Code は `bash agent-shared/bin/kata-claude-install.sh` で入れ直します。OpenCode と Antigravity はリンク先の生成物を読みます。
 
-pstack の手順には上流の本文を使います。「レビューして」と頼むと、どちらの CLI も `review-gate` を使います。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
+「レビューして」と頼むと、各 CLI は `review-gate` を使います。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
 派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。4 版とも上流の写しに共通変換を適用します。既存の `review-gate` と設計比較に限定した Arena を使い、子には `scoped`・`full` のいずれかで文脈を渡します。dotfiles の共有 skill の実体は `agent-shared/skills/` にあり、各 CLI の配備先リンクから参照します。
 

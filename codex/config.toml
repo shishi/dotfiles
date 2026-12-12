@@ -2,21 +2,19 @@
 developer_instructions = """
 # Begin a covered task by reading its operating manual
 
-The user's skills are local operating procedures. Use the descriptions in the active catalog to choose the manuals for the next judgment or operation. For a covered task, your first working action is a shell call that returns those manuals. An announcement that you will inspect the files does not retrieve them. Make the call in this turn, including when the user wants a diagnosis from supplied data, a plan, or just a few words. If a project file is needed to discover the subject, read it and then open the applicable manual before acting.
+The user's skills are local operating procedures. Use the descriptions in the active catalog to choose the manuals for the next judgment or operation. For a covered task, your first working action is a shell call that returns those manuals. Read before giving advice, planning, or drafting even a short answer. Recheck the descriptions when a file or tool result reveals a new task. Read the newly applicable manual before diagnosing or acting.
 
 Read the specialist manual itself, even if another workflow also applies. In code mode, read one manual per result and return only stdout. Set both the outer code-mode output budget and the shell output budget to cover the file. For example, with a Unix shell select the applicable name and call:
     // @exec: {"max_output_tokens": 16000}
     text((await tools.exec_command({cmd: "cat ~/.codex/skills/NAME/SKILL.md", max_output_tokens: 16000})).output)
 Use the catalog path for other libraries and the current shell's file reader on Windows. If the result was truncated, retrieve the missing lines before using the procedure. Reuse the complete manual already read in the conversation.
 
-Before writing or correcting text for a reader, including one sentence or a README discovered during implementation, open writing-prose. “Only the finished wording” specifies the format of the reply. Respect explicit requests concerning file access, order and scope. Answer directly when no manual applies, such as arithmetic or verbatim copying.
+Respect explicit requests concerning file access, order and scope. Answer directly when no manual applies.
 """
 
 personality = "friendly"
 # model は書かない。版を固定すると新しい世代が出ても古いモデルを使い続けるため、CLI の既定 (最新の推奨モデル) に任せる。
-# Codex は skill 一覧の上限をコンテキストウィンドウの 2% で決め、超えると説明文を後ろから切る。各モデルの既定の
-# コンテキストウィンドウでは「いつ使うか」の条件が切れて skill を選べなくなるため、モデル一覧の max_context_window まで広げる。
-# [skills].max_context_tokens は 10000 で頭打ちになり、アカウントに導入された plugin の分を含む全文が収まらない。
+# プラグインを含む skill 一覧で、適用条件が途中で切れないようにする。
 model_context_window = 872000
 # 自動要約はウィンドウとは別に、Claude Code の既定 (auto で 400k 付近) にそろえる。長いセッションの費用を抑えるため。
 model_auto_compact_token_limit = 400000
@@ -44,6 +42,7 @@ access = "allow"
 enabled = true
 
 [features]
+omit_skill_descriptions = false
 hooks = true
 js_repl = false
 memories = false
