@@ -6,7 +6,7 @@ Claude Code・Codex・Antigravity CLI・OpenCode は [共通指示](../codex/AGE
 bash setup.sh
 ```
 
-リンク先が異なる既存のエージェント用ディレクトリは `.back` に退避します。マウントされた `~/.claude` は保持します。fish・nvim・helix・Emacs・wezterm・ghostty をリンクする場合、既存の実設定ディレクトリは削除します。ghostty のリンクは macOS と Linux が対象です。
+リンク先が異なる既存のエージェント用ディレクトリは `.back` に退避します。マウントされた `~/.claude` は保持します。fish・nvim・helix・Emacs・wezterm・ghostty をリンクする場合、既存の設定ディレクトリを `.back` に退避します。退避先がある場合は `.back.1` から順に空いている名前を使います。ghostty のリンクは macOS と Linux が対象です。
 
 ## 構成
 
