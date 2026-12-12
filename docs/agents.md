@@ -171,6 +171,7 @@ Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開い�
 - Codex は `kata@kata-codex` を使います。[kata の Codex 用生成物](../agent-shared/kata/dist/codex) をローカル marketplace として登録します。`setup.sh` の `kata-codex-install.sh` が登録と導入を行います。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`kata-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
 - Antigravity は `~/.gemini/config/plugins/kata/skills/kata-mode/SKILL.md` を開きます。同じ上流コミットから kata 共通変換を適用してネイティブプラグインを生成し（`agent-shared/kata/dist/antigravity`）、[Antigravity 用の読み替え表](../agent-shared/kata/dist/antigravity.md) でツール・担当・パスを対応づけます。`setup.sh` がリンクを切り替えます。
 - OpenCode は kata の `kata-mode` を開きます。設定は `opencode/` の `opencode.json` と `AGENTS.md`、`skills/`、`agent/`、`commands/`、`kata` を `~/.config/opencode/` へ個別リンクして管理し、kata の Skill と agent は `agent-shared/kata/dist/opencode` からリンクされます。`/kata-mode` コマンドから kata を起動できます。
+  独立レビューは `/review-gate` で依頼できます。
 - `deslop` は上流の `cursor-team-kit` にあり、Claude Code と Codex に managed skill として入れ、Antigravity も共有 skill として読み込みます。
 
 上流を更新するときは、`node agent-shared/kata/scripts/sync.mjs --update-pin` で検証を通った候補を採用し、`node agent-shared/kata/scripts/build.mjs` で 4 版を生成し直します。[上流の更新手順](../agent-shared/kata/docs/maintenance.md#上流の更新)に従って検証します。Codex は `bash agent-shared/bin/kata-codex-install.sh` で、Claude Code は `bash agent-shared/bin/kata-claude-install.sh` で入れ直します。OpenCode と Antigravity はリンク先の生成物を読みます。
