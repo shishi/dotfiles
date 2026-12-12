@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import argparse
-from collections import defaultdict
 import os
 from pathlib import Path, PureWindowsPath
 import subprocess
@@ -18,6 +17,8 @@ def is_local_file(skill, parts, root):
     path = skill
     for part in parts:
         path = path / part
+        if path.is_symlink():
+            raise ValueError(f"{path} はシンボリックリンクです")
     resolved = path.resolve()
     if not resolved.is_relative_to(root):
         raise ValueError(f"{path} はリポジトリ外を指すシンボリックリンクです")
@@ -29,7 +30,12 @@ def is_local_file(skill, parts, root):
 
 
 def read_rows(manifest, name, root):
-    skill = (manifest.parent / name).resolve()
+    if manifest.is_symlink():
+        raise ValueError(f"{manifest} はシンボリックリンクです")
+    skill_path = manifest.parent / name
+    if skill_path.is_symlink():
+        raise ValueError(f"{skill_path} はシンボリックリンクです")
+    skill = skill_path.resolve()
     if not manifest.is_file():
         raise ValueError(f"{manifest} は通常ファイルではありません")
     if not skill.is_relative_to(root):
@@ -65,13 +71,15 @@ def read_rows(manifest, name, root):
 
 
 def generate(root):
-    products = defaultdict(list)
-    for product in ("claude", "codex"):
-        skills = root / product / "skills"
+    # 共有 skill の実体は agent-shared/skills。各 CLI への配備はホーム側リンクの仕事であり、出典は実体で一度だけ数える。
+    # 片ホスト限定の fork を収録した旧配置 (claude/skills・codex/skills) の出典も、そのホスト名で載せる。
+    deployments = {}
+
+    def scan(skills, deployment):
         if skills.parent.is_symlink() or skills.is_symlink():
             raise ValueError(f"{skills} はシンボリックリンクを経由しています")
         if not skills.exists():
-            continue
+            return
         for manifest in skills.iterdir():
             if not manifest.name.endswith(SUFFIX):
                 continue
@@ -80,11 +88,20 @@ def generate(root):
                 continue
             if name.startswith("#") or not name.isprintable() or "\\" in name or PureWindowsPath(name).drive:
                 raise ValueError(f"不正な skill 名です: {name!r}")
+            if deployment == "codex" and manifest.is_symlink():
+                legacy = root / "claude" / "skills"
+                skill = skills / name
+                if (skill.is_symlink() and os.readlink(skill) == f"../../claude/skills/{name}"
+                        and os.readlink(manifest) == f"../../claude/skills/{manifest.name}"):
+                    manifest = legacy / manifest.name
             for row in read_rows(manifest, name, root):
-                if product not in products[row]:
-                    products[row].append(product)
+                deployments.setdefault(row, set()).add(deployment)
+
+    scan(root / "agent-shared" / "skills", "shared")
+    for product in ("claude", "codex"):
+        scan(root / product / "skills", product)
     return HEADER + "".join(
-        "\t".join((*row, ",".join(products[row]))) + "\n" for row in sorted(products)
+        "\t".join((*row, ",".join(sorted(deployments[row])))) + "\n" for row in sorted(deployments)
     )
 
 

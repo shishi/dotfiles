@@ -3286,7 +3286,7 @@
       "kind": "external-skill",
       "strategy": "replace",
       "kataPath": "review-gate",
-      "note": "置換先。dotfiles の codex/skills と claude/skills の review-gate を使い、kata 内へコピーしない。",
+      "note": "置換先。dotfiles の agent-shared/skills の review-gate を使い、kata 内へコピーしない。",
       "callers": [
         "kata-mode (review delegation)"
       ],

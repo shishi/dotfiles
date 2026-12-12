@@ -20,7 +20,7 @@ test -f "$config/agent/kata-agent.md"
 test -L "$config/kata"
 test -L "$config/AGENTS.md"
 test -f "$config/AGENTS.md"
-test -f "$config/commands/kata-mode.md"
+test -f "$config/plugin/shared-skills.js"
 case "$(readlink "$config/skills/kata-mode")" in
   /*) echo "FAIL: opencode skill links must be relative" >&2; exit 1 ;;
 esac
@@ -37,8 +37,11 @@ ln -s "$config/skills" "$test_home/.config/opencode/skills"
 ln -s "$config/agent" "$test_home/.config/opencode/agent"
 ln -s "$config/kata" "$test_home/.config/opencode/kata"
 ln -s "$config/AGENTS.md" "$test_home/.config/opencode/AGENTS.md"
-ln -s "$config/commands" "$test_home/.config/opencode/commands"
 ln -s "$config/plugin" "$test_home/.config/opencode/plugin"
+# 共有 skill は互換経路 (~/.agents/skills) からも届くため、vendor 側の形も合わせる。
+mkdir -p "$test_home/.agent-shared"
+ln -s "$repo/agent-shared/skills" "$test_home/.agent-shared/skills"
+ln -s "$test_home/.agent-shared" "$test_home/.agents"
 if command -v opencode >/dev/null; then
   cd "$test_home"
   export HOME="$test_home" XDG_CONFIG_HOME="$test_home/.config"
@@ -63,13 +66,39 @@ if command -v opencode >/dev/null; then
     fi
     sleep 0.2
   done
-  if ! jq -e '.data | any(.name == "kata-mode")' <<<"$commands" >/dev/null; then
-    echo "FAIL: OpenCode's command registry did not load /kata-mode" >&2
-    exit 1
-  fi
-  if ! jq -e '.data | any(.name == "review-gate")' <<<"$commands" >/dev/null; then
-    echo "FAIL: /review-gate is missing from OpenCode's command registry" >&2
-    exit 1
-  fi
-  echo "PASS: OpenCode registers /review-gate as a slash command"
+  for file in "$repo"/agent-shared/skills/*/SKILL.md "$config"/skills/*/SKILL.md; do
+    expected="$(basename "$(dirname "$file")")"
+    if ! jq -e --arg name "$expected" '.data | any(.name == $name)' <<<"$commands" >/dev/null; then
+      echo "FAIL: /$expected is missing from OpenCode's command registry" >&2
+      exit 1
+    fi
+  done
+  echo "PASS: OpenCode registers shared and kata skills as slash commands"
+
+  # 登録だけでなく、実行時に渡す文面まで確かめる (引数省略時の既定範囲と逐語性)。
+  mkdir -p "$test_home/node/node_modules/@opencode/plugin"
+  printf '{"name":"@opencode/plugin","version":"0.0.0","type":"module","main":"index.js"}\n' \
+    >"$test_home/node/node_modules/@opencode/plugin/package.json"
+  printf 'export const Plugin = { define: (value) => value }\n' \
+    >"$test_home/node/node_modules/@opencode/plugin/index.js"
+  cp "$config/plugin/shared-skills.js" "$test_home/node/shared-skills.js"
+  (
+    cd "$test_home/node"
+    node --input-type=module -e '
+      import plugin from "./shared-skills.js"
+      const registered = new Map()
+      const prompts = []
+      await plugin.setup({
+        command: { transform: async (fn) => fn({ add: (c) => registered.set(c.name, c) }) },
+        session: { prompt: async (arg) => prompts.push(arg) },
+      })
+      if (!registered.has("review-gate") || !registered.has("investigation-discipline")) process.exit(1)
+      await registered.get("review-gate").execute({ sessionID: "s1", prompt: { text: "" }, delivery: "queue" })
+      if (!prompts[0].text.includes("Review the current changes if no scope is specified.")) process.exit(2)
+      await registered.get("review-gate").execute({ sessionID: "s1", prompt: { text: "literal '\''quoted'\'' 日本語" }, delivery: "queue" })
+      if (!prompts[1].text.includes("Review the current changes if no scope is specified.")) process.exit(3)
+      if (!prompts[1].text.endsWith("literal '\''quoted'\'' 日本語")) process.exit(4)
+    '
+  ) || { echo "FAIL: plugin command text does not preserve arguments or the default scope" >&2; exit 1; }
+  echo "PASS: plugin commands pass literal arguments and the review-gate default scope"
 fi

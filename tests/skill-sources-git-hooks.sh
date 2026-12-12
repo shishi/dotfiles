@@ -16,11 +16,11 @@ git -C "$upstream" config user.email test@example.invalid
 git -C "$upstream" -c commit.gpgSign=false commit --allow-empty -qm old
 git -C "$upstream" branch old
 cd "$upstream"
-mkdir -p agent-shared/bin agent-shared/git-hooks codex/skills/sample
+mkdir -p agent-shared/bin agent-shared/git-hooks agent-shared/skills/sample
 cp "$root/agent-shared/bin/"{check-dotfiles-portability.py,install-dotfiles-hooks.sh,skill-sources.py} agent-shared/bin/
 cp "$root/agent-shared/git-hooks/"* agent-shared/git-hooks/
-echo '# Sample' > codex/skills/sample/SKILL.md
-source_file=codex/skills/sample.skill-source
+echo '# Sample' > agent-shared/skills/sample/SKILL.md
+source_file=agent-shared/skills/sample.skill-source
 printf './\tOriginal\thttps://example.org/one\n' > "$source_file"
 git add .
 git -c commit.gpgSign=false commit -qm original
@@ -58,21 +58,21 @@ fi
 installer=agent-shared/bin/install-dotfiles-hooks.sh
 bash "$installer"
 cache=.git/skill-sources.tsv
-grep -Fq $'sample/\tOriginal\thttps://example.org/one\tcodex' "$cache"
+grep -Fq $'sample/\tOriginal\thttps://example.org/one\tshared' "$cache"
 bash "$installer"
 before=$(git rev-parse HEAD)
 git pull -q --ff-only
 after=$(git rev-parse HEAD)
-grep -Fq $'sample/\tUpdated\thttps://example.org/two\tcodex' "$cache"
+grep -Fq $'sample/\tUpdated\thttps://example.org/two\tshared' "$cache"
 if "$native"; then test "$(cat previous-hook-calls)" = 'post-merge 0'; fi
 
 git checkout -q --detach "$before"
-grep -Fq $'sample/\tOriginal\thttps://example.org/one\tcodex' "$cache"
+grep -Fq $'sample/\tOriginal\thttps://example.org/one\tshared' "$cache"
 if "$native"; then test "$(tail -n 1 previous-hook-calls)" = "post-checkout $after $before 1"; fi
 git checkout -q old
 test ! -e "$cache"
 git checkout -q main
-grep -Fq $'sample/\tUpdated\thttps://example.org/two\tcodex' "$cache"
+grep -Fq $'sample/\tUpdated\thttps://example.org/two\tshared' "$cache"
 test ! -e worktree-generator-ran
 test ! -e worktree-runner-ran
 if "$native"; then test "$(wc -l < previous-hook-calls)" -eq 4; fi
@@ -80,10 +80,10 @@ if "$native"; then test "$(wc -l < previous-hook-calls)" -eq 4; fi
 linked="$tmp/linked checkout"
 git worktree add -q --detach "$linked" "$after"
 linked_cache=$(git -C "$linked" rev-parse --git-path skill-sources.tsv)
-grep -Fq $'sample/\tUpdated\thttps://example.org/two\tcodex' "$linked_cache"
+grep -Fq $'sample/\tUpdated\thttps://example.org/two\tshared' "$linked_cache"
 git -C "$linked" checkout -q "$before"
-grep -Fq $'sample/\tOriginal\thttps://example.org/one\tcodex' "$linked_cache"
-grep -Fq $'sample/\tUpdated\thttps://example.org/two\tcodex' "$cache"
+grep -Fq $'sample/\tOriginal\thttps://example.org/one\tshared' "$linked_cache"
+grep -Fq $'sample/\tUpdated\thttps://example.org/two\tshared' "$cache"
 test ! -e "$linked/worktree-generator-ran"
 test ! -e "$linked/worktree-runner-ran"
 
@@ -127,7 +127,7 @@ git config core.hooksPath "$tmp/empty legacy hooks"
 bash "$installer"
 bash "$installer"
 git checkout -q "$after"
-grep -Fq $'sample/\tUpdated\thttps://example.org/two\tcodex' "$cache"
+grep -Fq $'sample/\tUpdated\thttps://example.org/two\tshared' "$cache"
 test ! -e worktree-generator-ran
 test ! -e worktree-runner-ran
 echo 'ok: setup, checkout, pull, linked worktrees, installed generator, existing and shared hooks'

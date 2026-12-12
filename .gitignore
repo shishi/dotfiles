@@ -20,18 +20,32 @@
 /codex/state_5.sqlite*
 /codex/goals_1.sqlite*
 /codex/memories_1.sqlite*
-/codex/skills/.system/
 
 # ツール自身が生成する skill の link
-/claude/skills/terminal-browser
-/codex/skills/terminal-browser
+/agent-shared/skills/terminal-browser
 
+# 各 CLI が生成する専用ファイル
+/agent-shared/skills/.system/
+/agent-shared/skills/synced/
 
 # herdr-skills.sh が端末の Herdr の CLI から生成する skill
+/agent-shared/skills/herdr-core/
+/agent-shared/skills/herdr-app/
+
+# 移行前の旧配置に残る管理・生成コピーだけを除外する (片ホスト限定 fork の収録先は通常どおり追加できる)
+/claude/skills/deslop/
+/claude/skills/grilling/
 /claude/skills/herdr-core/
 /claude/skills/herdr-app/
+/claude/skills/terminal-browser
+/claude/skills/.system/
+/claude/skills/synced/
+/codex/skills/deslop
+/codex/skills/grilling
 /codex/skills/herdr-core
 /codex/skills/herdr-app
+/codex/skills/terminal-browser
+/codex/skills/.system/
 
 # 言語処理系が生成する一時ファイル
 __pycache__/
@@ -50,8 +64,6 @@ __pycache__/
 /docs/superpowers/*
 
 # BEGIN managed external skills
-/claude/skills/deslop/
-/claude/skills/grilling/
-/codex/skills/deslop
-/codex/skills/grilling
+/agent-shared/skills/deslop/
+/agent-shared/skills/grilling/
 # END managed external skills

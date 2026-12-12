@@ -4,7 +4,7 @@
 # 使い方: bash tests/agent-delegation-snippets.sh
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
-refs=$root/claude/skills/agent-delegation/references
+refs=$root/agent-shared/skills/agent-delegation/references
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-delegation snippets.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fail=0
@@ -28,7 +28,7 @@ printf '#!/bin/sh\necho stub-model\n' > "$home/.agent-shared/bin/codex-model"
 # 偽の秘密情報検査: prompt.md を --files-only で渡されなければ 2、STUB_LEAK=1 なら検出として 1。
 printf '#!/bin/sh\n[ "$1" = --files-only ] && [ "$2" = "$TEST_WORK/prompt.md" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' \
   > "$home/.agent-shared/bin/scan-agent-secrets.sh"
-cp "$root/codex/skills/agent-delegation/schema.json" "$home/.agent-shared/skills/agent-delegation/schema.json"
+cp "$root/agent-shared/skills/agent-delegation/schema.json" "$home/.agent-shared/skills/agent-delegation/schema.json"
 # 必要なコマンドが無ければ起動しない (jq だけを PATH から外した入れ物で確かめる)
 mkdir -p "$tmp/nojq"
 for tool in bash sh cat mkdir rmdir cp date dirname head tail printf tr sed awk grep env mktemp rm; do

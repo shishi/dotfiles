@@ -21,7 +21,7 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 DOTFILES="$TMP/dotfiles"
 mkdir -p "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/skill-overlays" \
-  "$DOTFILES/claude/skills" "$DOTFILES/codex/skills" "$TMP/bin"
+  "$DOTFILES/agent-shared/skills" "$TMP/bin"
 cp "$SCRIPT" "$DOTFILES/agent-shared/bin/herdr-skills.sh"
 
 printf -- '---\nname: herdr-core\ndescription: "local core policy"\n---\n\n## Local\n\nlocal core note\n' \
@@ -49,7 +49,7 @@ printf '# hc manual\n\nUse hc v1.\n' >"$MANUALS/hc.md"
 printf '# herdr-app manual\n\nUse herdr-app v1.\n' >"$MANUALS/herdr-app.md"
 
 run_sync() { # $1=PATH
-  PATH="$1" FAKE_MANUALS="$MANUALS" bash "$DOTFILES/agent-shared/bin/herdr-skills.sh" sync \
+  HOME="$TMP/home" PATH="$1" FAKE_MANUALS="$MANUALS" bash "$DOTFILES/agent-shared/bin/herdr-skills.sh" sync \
     >"$TMP/sync.log" 2>&1
 }
 
@@ -64,30 +64,57 @@ core_v2=$'---\nname: herdr-core\ndescription: "local core policy"\n---\n\n## Loc
 app_v1=$'---\nname: herdr-app\ndescription: "local app policy"\n---\n\n<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/herdr-app.md を編集します。 -->\n\n# herdr-app manual\n\nUse herdr-app v1.\n'
 
 assert "sync succeeds when both CLIs print their manuals" run_sync "$TMP/bin:$PATH"
-assert "Claude herdr-core skill puts the local overlay before the hc manual" \
-  has_content "$DOTFILES/claude/skills/herdr-core/SKILL.md" "$core_v1"
-assert "Codex herdr-core skill has the same generated content" \
-  has_content "$DOTFILES/codex/skills/herdr-core/SKILL.md" "$core_v1"
-assert "Claude herdr-app skill puts the local overlay before the herdr-app manual" \
-  has_content "$DOTFILES/claude/skills/herdr-app/SKILL.md" "$app_v1"
-assert "Codex herdr-app skill has the same generated content" \
-  has_content "$DOTFILES/codex/skills/herdr-app/SKILL.md" "$app_v1"
+assert "shared herdr-core skill puts the local overlay before the hc manual" \
+  has_content "$DOTFILES/agent-shared/skills/herdr-core/SKILL.md" "$core_v1"
+assert "shared herdr-app skill puts the local overlay before the herdr-app manual" \
+  has_content "$DOTFILES/agent-shared/skills/herdr-app/SKILL.md" "$app_v1"
 
 printf '# hc manual\n\nUse hc v2.\n' >"$MANUALS/hc.md"
 run_sync "$TMP/bin:$PATH"
 assert "a changed hc manual is taken in with the local overlay kept" \
-  has_content "$DOTFILES/claude/skills/herdr-core/SKILL.md" "$core_v2"
+  has_content "$DOTFILES/agent-shared/skills/herdr-core/SKILL.md" "$core_v2"
+
+mkdir -p "$TMP/home/.claude/skills"
+ln -s "$DOTFILES/agent-shared/skills/herdr-app" "$TMP/home/.claude/skills/herdr-app"
+ln -s "$DOTFILES/agent-shared/skills/gone-skill" "$TMP/home/.claude/skills/gone-skill"
+ln -s "$DOTFILES/agent-shared/skills/herdr-core" "$TMP/home/.claude/skills/my-herdr"
+run_sync "$TMP/bin:$PATH"
+assert "sync links generated herdr-core into a farm home" \
+  has_content "$TMP/home/.claude/skills/herdr-core/SKILL.md" "$core_v2"
+assert "sync cleans a dangling same-name farm link" sh -c 'test ! -L "$1"' sh "$TMP/home/.claude/skills/gone-skill"
+assert "sync preserves a valid alias farm link" test -L "$TMP/home/.claude/skills/my-herdr"
+rm "$TMP/home/.claude/skills/herdr-core"
+mkdir "$TMP/home/.claude/skills/herdr-core"
+printf 'custom herdr\n' >"$TMP/home/.claude/skills/herdr-core/SKILL.md"
+run_sync "$TMP/bin:$PATH"
+assert "sync preserves a custom herdr-core copy in the farm" has_content "$TMP/home/.claude/skills/herdr-core/SKILL.md" "custom herdr
+"
+rm "$TMP/home/.claude/skills/herdr-core"
+mkdir "$TMP/home/.claude/skills/herdr-core"
+printf 'prose mentioning herdr-skills.sh が生成します in a sentence.\n' >"$TMP/home/.claude/skills/herdr-core/SKILL.md"
+run_sync "$TMP/bin:$PATH"
+assert "sync preserves a prose-mentioned signature-like custom copy" \
+  has_content "$TMP/home/.claude/skills/herdr-core/SKILL.md" "prose mentioning herdr-skills.sh が生成します in a sentence.
+"
+assert "prose custom copy stays a real directory" sh -c 'test -d "$1" && test ! -L "$1"' sh "$TMP/home/.claude/skills/herdr-core"
+rm -rf "$TMP/home/.claude/skills/herdr-core"
+mkdir -p "$TMP/old-herdr"
+printf '<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/herdr-core.md を編集します。 -->\nold generated\n' >"$TMP/old-herdr/SKILL.md"
+ln -s "$TMP/old-herdr" "$TMP/home/.claude/skills/herdr-core"
+run_sync "$TMP/bin:$PATH"
+assert "sync replaces a stale generated link with the pool link" \
+  sh -c '[ "$(readlink "$1")" = "$2" ]' sh "$TMP/home/.claude/skills/herdr-core" "$DOTFILES/agent-shared/skills/herdr-core"
 
 : >"$MANUALS/hc.fail"
 assert "sync reports failure when hc cannot print its manual" test_failure "$TMP/bin:$PATH"
 assert "a failed hc keeps the previous herdr-core skill" \
-  has_content "$DOTFILES/claude/skills/herdr-core/SKILL.md" "$core_v2"
+  has_content "$DOTFILES/agent-shared/skills/herdr-core/SKILL.md" "$core_v2"
 rm -f "$MANUALS/hc.fail"
 
 : >"$MANUALS/hc.md"
 assert "sync reports failure when hc prints an empty manual" test_failure "$TMP/bin:$PATH"
 assert "an empty hc manual keeps the previous herdr-core skill" \
-  has_content "$DOTFILES/codex/skills/herdr-core/SKILL.md" "$core_v2"
+  has_content "$DOTFILES/agent-shared/skills/herdr-core/SKILL.md" "$core_v2"
 
 # CLI が入っていない端末では、既存の skill を残して正常終了する。
 mkdir -p "$TMP/no-herdr"
@@ -96,7 +123,7 @@ for tool in bash cat mktemp mv rm mkdir dirname; do
 done
 assert "sync succeeds without Herdr CLIs" run_sync "$TMP/no-herdr"
 assert "a missing hc keeps the previous herdr-core skill" \
-  has_content "$DOTFILES/claude/skills/herdr-core/SKILL.md" "$core_v2"
+  has_content "$DOTFILES/agent-shared/skills/herdr-core/SKILL.md" "$core_v2"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

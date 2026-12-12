@@ -84,9 +84,9 @@ command -v gitleaks >/dev/null 2>&1 || fail 'gitleaks is not available, so the s
 gitleaks git --staged --no-banner --redact --log-level warn . >&2 ||
   fail 'gitleaks reported a secret in the staged changes, or could not scan them (see the output above).'
 
-# 同期と生成物の検査は、作業ツリーではなく commit される内容 (index) の写しで行う。
+# 生成物の検査は、作業ツリーではなく commit される内容 (index) の写しで行う。
 # 別セッションの未コミット変更で止まらず、片側だけ stage した変更も見逃さない。
-if staged claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+if staged agent-shared/skills claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
   snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
   trap 'rm -rf "$snapshot"' EXIT
   git checkout-index -a --prefix="$snapshot/"
@@ -102,12 +102,8 @@ if staged claude/skills codex/skills docs claude/agents codex/agents codex/hooks
     done
     fail 'the staged reviewer agent or action rule changes need Python 3.11 or later (tomllib) to be checked.'
   }
-  if staged claude/skills codex/skills; then
-    check bash "$snapshot/tests/skills-sync.sh" ||
-      fail 'the staged claude/skills and codex/skills differ (see above); keep shared skills identical apart from agent names.'
-  fi
   # skill は docs/ の見出しにもリンクするので、docs だけの変更でもリンクを確かめる。
-  if staged claude/skills codex/skills docs claude/agents; then
+  if staged agent-shared/skills claude/skills codex/skills docs claude/agents; then
     check "$python" "$snapshot/tests/skill-lint.py" "$snapshot" ||
       fail 'the staged skills have a broken link, heading, or frontmatter (see above).'
   fi
@@ -131,7 +127,7 @@ fi
 refresh="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"
 if [ -x "$refresh" ] && {
   ! git diff --cached --quiet -- ':(glob)*/skills/*.skill-source' agent-shared/bin/skill-sources.py ||
-  ! git diff --cached --quiet --diff-filter=ADRT -- claude/skills codex/skills
+  ! git diff --cached --quiet --diff-filter=ADRT -- agent-shared/skills claude/skills codex/skills
 }; then
   "$refresh"
 fi

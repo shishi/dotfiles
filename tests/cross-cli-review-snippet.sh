@@ -3,7 +3,7 @@
 # 使い方: bash tests/cross-cli-review-snippet.sh
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
-skill=$root/claude/skills/cross-cli-review/SKILL.md
+skill=$root/agent-shared/skills/cross-cli-review/SKILL.md
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/cross-cli-review snippet.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fail=0

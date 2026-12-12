@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Herdr の CLI が出す手引き (--skill) に repo の上書きを重ね、Claude Code / Codex の skill を生成する。
+# Herdr の CLI が出す手引き (--skill) に repo の上書きを重ね、共有 skill を生成する。
 # 手引きは端末に入っている CLI の版に合わせて変わるため、生成物は Git で管理しない。
 set -uo pipefail
 
@@ -23,8 +23,8 @@ generate() { # $1=skill name, $2=CLI that prints the manual
     warn "$cli --skill did not print a manual; kept $name as is"
     return 1
   fi
-  # 手引きと上書きはホスト非依存のため、生成は Claude 側の実体だけに行い、Codex 側はリンクにする。
-  dir="$REPO_ROOT/claude/skills/$name"
+  # 手引きと上書きはホスト非依存のため、共有実体 (agent-shared/skills) だけに生成する。
+  dir="$REPO_ROOT/agent-shared/skills/$name"
   mkdir -p "$dir" || { rm -f "$manual"; return 1; }
   tmp="$(mktemp "$dir/.SKILL.md.XXXXXX")" || { rm -f "$manual"; return 1; }
   # 生成物を直しても次の生成で消えるため、読んだエージェントが編集先を取り違えないよう本文に示す。
@@ -32,16 +32,100 @@ generate() { # $1=skill name, $2=CLI that prints the manual
     rm -f "$tmp" "$manual"
     return 1
   fi
-  local codex_dir="$REPO_ROOT/codex/skills/$name"
-  if [ -L "$codex_dir" ]; then
-    [ "$(readlink "$codex_dir")" = "../../claude/skills/$name" ] || { rm -f "$manual"; return 1; }
-  elif [ -e "$codex_dir" ]; then
-    rm -rf "$codex_dir" || { rm -f "$manual"; return 1; }
-    ln -s "../../claude/skills/$name" "$codex_dir" || { rm -f "$manual"; return 1; }
-  else
-    ln -s "../../claude/skills/$name" "$codex_dir" || { rm -f "$manual"; return 1; }
-  fi
   rm -f "$manual"
+}
+
+# リンク先を存在しなくても解決できる形で返す (macOS の realpath は切れたリンクで失敗するため)。
+link_target_path() {
+  local target parent anc phys rest
+  target="$(readlink "$1" 2>/dev/null)" || return 1
+  case "$target" in
+    /*) : ;;
+    *) target="$(dirname "$1")/$target" ;;
+  esac
+  # 親だけを物理的に解決する。親が無い場合は字句のまま返す (旧配置へのリンク判定はこれで行う)。
+  if parent="$(cd -P "$(dirname "$target")" 2>/dev/null && pwd -P)"; then
+    printf '%s/%s\n' "$parent" "$(basename "$target")"
+  else
+    # 親が消えている場合は、存在する祖先を物理解決し、残りを字句で正規化する。
+    anc="$(dirname "$target")"
+    while [ ! -d "$anc" ] && [ "$anc" != "/" ]; do anc="$(dirname "$anc")"; done
+    phys="$(cd -P "$anc" 2>/dev/null && pwd -P)" || return 1
+    rest="${target#$anc/}"
+    [ "$anc" = "/" ] && rest="${target#/}"
+    if command -v python3 >/dev/null 2>&1; then
+      python3 -c 'import os,sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])))' "$phys" "$rest"
+    else
+      printf '%s/%s\n' "$phys" "$rest"
+    fi
+  fi
+}
+
+# 生成スクリプトが書いたコピーかを判定する (署名コメントの有無で自作コピーと分ける)。
+is_generated_copy() {
+  local line expected="${2:-$(basename "$1")}"
+  [ -f "$1/SKILL.md" ] || return 1
+  while IFS= read -r line; do
+    case "$line" in "<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/$expected.md を編集します。 -->") return 0 ;; esac
+  done <"$1/SKILL.md"
+  return 1
+}
+
+refresh_home_farms() {
+  local farm entry pool_phys is_farm backup backup_n resolved
+  pool_phys="$(cd "$REPO_ROOT/agent-shared/skills" 2>/dev/null && pwd -P)" || return 0
+  local farms=("$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.agents/skills")
+  if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" ]; then
+    farms+=("$CLAUDE_CONFIG_DIR/skills")
+  fi
+  for farm in "${farms[@]}"; do
+    [ -d "$farm" ] && [ ! -L "$farm" ] || continue
+    is_farm=0
+    for entry in "$farm"/*; do
+      [ -L "$entry" ] || continue
+      case "$(link_target_path "$entry")" in
+        "$pool_phys"/*) is_farm=1; break ;;
+      esac
+    done
+    [ "$is_farm" = 1 ] || continue
+    # 共有先が消えた同名の配備リンクだけを掃除する。壊れたリンクでないものは残す。
+    for entry in "$farm"/*; do
+      [ -L "$entry" ] || continue
+      [ "$(link_target_path "$entry")" = "$pool_phys/$(basename "$entry")" ] &&
+        [ ! -e "$entry" ] && rm -f "$entry"
+    done
+    for entry in herdr-core herdr-app; do
+      [ -e "$REPO_ROOT/agent-shared/skills/$entry" ] || continue
+      if [ -L "$farm/$entry" ] && [ ! -e "$farm/$entry" ]; then
+        # 移行で切れた旧配置へのリンクはプールへ付け替える。
+        rm -f "$farm/$entry" || return 1
+        ln -s "$REPO_ROOT/agent-shared/skills/$entry" "$farm/$entry" || return 1
+        continue
+      fi
+      if [ -L "$farm/$entry" ]; then
+        resolved="$(cd "$farm/$entry" 2>/dev/null && pwd -P)" || resolved=""
+        if [ -n "$resolved" ] && [ -f "$resolved/SKILL.md" ] && is_generated_copy "$resolved" "$entry" &&
+          [ "$resolved" != "$(cd "$REPO_ROOT/agent-shared/skills/$entry" 2>/dev/null && pwd -P)" ]; then
+          rm -f "$farm/$entry" || return 1
+          ln -s "$REPO_ROOT/agent-shared/skills/$entry" "$farm/$entry" || return 1
+        fi
+        continue
+      fi
+      if [ -d "$farm/$entry" ] && [ ! -L "$farm/$entry" ] && is_generated_copy "$farm/$entry" "$entry"; then
+        # 生成した旧コピーは退避してプールリンクに切り替える。自作コピーは残す。
+        mkdir -p "$farm.back.d" || return 1
+        backup="$farm.back.d/$entry"
+        backup_n=1
+        while [ -e "$backup" ] || [ -L "$backup" ]; do
+          backup="$farm.back.d/$entry.$backup_n"
+          backup_n=$((backup_n + 1))
+        done
+        mv "$farm/$entry" "$backup" || return 1
+      fi
+      { [ -e "$farm/$entry" ] || [ -L "$farm/$entry" ]; } ||
+        ln -s "$REPO_ROOT/agent-shared/skills/$entry" "$farm/$entry" || return 1
+    done
+  done
 }
 
 case "${1:-}" in
@@ -49,6 +133,7 @@ case "${1:-}" in
     failed=0
     generate herdr-core hc || failed=1
     generate herdr-app herdr-app || failed=1
+    refresh_home_farms || failed=1
     exit "$failed"
     ;;
   *)

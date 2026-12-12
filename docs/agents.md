@@ -14,13 +14,13 @@ bash setup.sh
 |---|---|
 | 共通の指示 | `codex/AGENTS.md` |
 | Claude Code の共通指示の読み込み | `claude/CLAUDE.md` |
-| OpenCode の設定 | `opencode/`（`opencode.json`、`AGENTS.md`、`skills/`、`agent/`、`commands/`、`kata` を `~/.config/opencode/` へ個別リンク。`cli.json` と `service.json` は端末ローカルのため管理外） |
+| OpenCode の設定 | `opencode/` の `opencode.json`・`AGENTS.md`・`skills/`・`agent/`・`plugin/`・`kata` を `~/.config/opencode/` へ個別にリンクします。`cli.json` と `service.json` は端末ごとに管理します。 |
 | 実行前ガードとイベント処理 | `agent-shared/hooks/` |
 | 操作の判定ルールの元ファイルと生成 | `agent-shared/policy/action-policy.json`、`agent-shared/bin/apply-action-policy` |
-| 作業別の手順 | `claude/skills/`、`codex/skills/`（共有分は codex 側を claude 側への相対リンクとし、編集は 1 か所に行う） |
+| 作業別の手順 | `agent-shared/skills/`。Claude Code と Codex は通常、ディレクトリ全体をリンクします。専用の skill がある場合は共有分だけを個別にリンクします。Antigravity は `skills.json`、OpenCode は `~/.agents/skills` から読み込みます。OpenCode のコマンドは [プラグイン](../opencode/plugin/shared-skills.js) が登録します。 |
 | 外部から取り込んだ skill・ファイル・節を表示 | `python3 agent-shared/bin/skill-sources.py` |
-| モデル間の委譲 | [agent-delegation](../codex/skills/agent-delegation/SKILL.md) |
-| 独立レビュー | [review-gate](../codex/skills/review-gate/SKILL.md)、[cross-cli-review](../claude/skills/cross-cli-review/SKILL.md) |
+| モデル間の委譲 | [agent-delegation](../agent-shared/skills/agent-delegation/SKILL.md) |
+| 独立レビュー | [review-gate](../agent-shared/skills/review-gate/SKILL.md)、[cross-cli-review](../agent-shared/skills/cross-cli-review/SKILL.md) |
 
 ## Antigravity CLI
 
@@ -32,11 +32,11 @@ sandbox で記憶リポジトリへの書き込みを許可するには、`write
 
 Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
-Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、要件整理・短い直接確認・委譲の組み立て・成果とテストの照合・利用者との対話を担当します。コード・設定・文書・テストの作成や編集と、別担当に渡す調査・確認・受入・検証は Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。pstack の読み取り調査やパネル役と `user-acceptance` の受入担当も同じモデルを使います。[委譲の手順](../codex/skills/agent-delegation/SKILL.md)
+Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、要件整理・短い直接確認・委譲の組み立て・成果とテストの照合・利用者との対話を担当します。コード・設定・文書・テストの作成や編集と、別担当に渡す調査・確認・受入・検証は Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。pstack の読み取り調査やパネル役と `user-acceptance` の受入担当も同じモデルを使います。[委譲の手順](../agent-shared/skills/agent-delegation/SKILL.md)
 
 並列作業では Herdr Core の複数の子端末か複数のコマンドで委譲先の CLI を起動します。組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を利用者に報告して判断を待ちます。Antigravity が直接編集するのは利用者が明示した場合だけです。
 
-`empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../codex/skills/review-gate/SKILL.md) の初回は Claude CLI (Opus / high) と Codex CLI (Sol / high) に spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../codex/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
+`empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../agent-shared/skills/review-gate/SKILL.md) の初回は Claude CLI (Opus / high) と Codex CLI (Sol / high) に spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../agent-shared/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
 
 [hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶と、Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
 
@@ -68,7 +68,7 @@ Claude Code の `allow` は、組み込みルールを `$defaults` で取り込�
 
 ## commit 時の検査
 
-`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性・master 以外のブランチでの commit・競合マーカー・gitleaks による秘密情報を検査します。既存ファイルの改行コードの切り替えと、CRLF の新しいファイル (HEAD にある最も近い祖先のディレクトリの下に同じ拡張子の CRLF ファイルがあれば認める。ルート直下は認めない) も止めます。`claude/` と `codex/` の skill と reviewer 定義の同期、skill と `claude/agents` の形 (`tests/skill-lint.py`)、操作の判定ルールの生成物とのずれも検査します。同期と生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。hook は `git rev-parse --git-path hooks` の示すディレクトリ (既定は `.git/hooks`) へ写した版が動きます。`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
+`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性・master 以外のブランチでの commit・競合マーカー・gitleaks による秘密情報を検査します。既存ファイルの改行コードの切り替えと、CRLF の新しいファイル (HEAD にある最も近い祖先のディレクトリの下に同じ拡張子の CRLF ファイルがあれば認める。ルート直下は認めない) も止めます。`agent-shared/skills` の形 (`tests/skill-lint.py`) と reviewer 定義の同期、操作の判定ルールの生成物とのずれも検査します。生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。hook は `git rev-parse --git-path hooks` の示すディレクトリ (既定は `.git/hooks`) へ写した版が動きます。`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
 
 エージェント (Claude Code・Codex・Antigravity) の commit は、どの repo でも個人の git 設定の hook が検査します。`.gitconfig.*` の `hook.agent-commit-msg` は、件名を Conventional Commit の形式と 50 字未満で検査します。`hook.agent-pre-commit` は、stage した Markdown の追加した行を writing-prose の日本語の表記で検査します。Cargo の repo に新しく追加した mod.rs と、ADR の置き換えで互いのリンクが無いことも止めます。Claude Code は `CLAUDECODE`、Codex は `CODEX_THREAD_ID` で判定します。Antigravity は `ANTIGRAVITY_AGENT` か `ANTIGRAVITY_CONVERSATION_ID` のどちらかに値があれば対象です。どの変数も空なら、人手の commit としてこれらの検査を省きます。エージェントの `!` によるシェル実行やエージェントが起動した端末はこの環境変数を引き継ぐので、そこでの commit も検査されます。個人記憶の repo と、merge・cherry-pick・revert の途中の commit は検査しません。設定による hook は Git 2.54 以降で動き、それより前の Git では検査されません。
 既存の `core.hooksPath` を尊重します。既存の pre-commit hook があれば保存し、検査に成功した後に呼び出します。
@@ -86,7 +86,7 @@ Hunk の手順も、固定した配布先への symlink ではなく、実行版
 
 ## skill の由来と編集先
 
-外部から取り込んだ範囲と出典は、repo のルートで次のコマンドを実行すると、配備先ごとに確認できます。
+外部から取り込んだ範囲と出典は、repo のルートで次のコマンドを実行すると確認できます。
 
 ```sh
 python3 agent-shared/bin/skill-sources.py
@@ -94,8 +94,8 @@ python3 agent-shared/bin/skill-sources.py
 
 自作 skill を追加するだけなら登録作業はありません。初めて扱う skill は配備先の実ファイル、Git の履歴・初版、必要なら前身を調べます。表に記載がないだけで自作と判断せず、自作と確認できた箇所を編集します。由来が確定しない箇所は読み取りに留めます。
 
-- [自動取得の manifest](../agent-shared/managed-skills.tsv) にある skill は [managed-skills](../codex/skills/managed-skills/SKILL.md) で更新します。`fork` すると、選んだ CLI の `skills/<名前>.skill-source` に配布元と取り込み範囲が自動で残ります。
-- 個別に外部の本文・補助ファイル・節を取り込む場合は、その出典が分かる時点で、同じ配備先の `<名前>.skill-source` に一度記録します。ファイルは skill ディレクトリの隣に置きます。1 行に「skill 内の相対パス（全体は `./`）・取り込んだ範囲・出典 URL」をタブ区切りで書きます。片側にだけ配備するものはその側だけに置きます。skill 名や対象ファイルを移すときは出典も移し、範囲を外すときは対応する宣言を消します。
+- [自動取得の manifest](../agent-shared/managed-skills.tsv) にある skill は [managed-skills](../agent-shared/skills/managed-skills/SKILL.md) で更新します。`fork` した共有版は `agent-shared/skills/<名前>` で編集します。特定の CLI だけが使う旧登録では `claude/skills/<名前>` または `codex/skills/<名前>` が編集先です。配布元と取り込み範囲はその隣の `<名前>.skill-source` に記録されます。
+- 個別に外部の本文・補助ファイル・節を取り込む場合は、その出典が分かる時点で、実体の隣の `<名前>.skill-source` に一度記録します。ファイルは skill ディレクトリの隣に置きます。1 行に「skill 内の相対パス（全体は `./`）・取り込んだ範囲・出典 URL」をタブ区切りで書きます。skill 名や対象ファイルを移すときは出典も移し、範囲を外すときは対応する宣言を消します。
 - 整理中は、記録された外部の部分を比較に使います。翻案版の更新を頼まれた場合は、上流の差分を確認して Git 管理中のローカル版に必要な変更を取り込みます。配布物の写しは更新時に差し替えます。
 - Herdr の生成元は各 CLI の手引きで、この repo が加える説明は [overlay](../agent-shared/skill-overlays) にあります。Hunk のように CLI から手引きを読む入口では、入口と CLI が返す本文の由来を分けます。
 
@@ -107,15 +107,15 @@ python3 agent-shared/bin/skill-sources.py
 
 checkout・merge ではセットアップ時に Git の管理領域に配置した生成器を使います。保存先は `git rev-parse --git-path skill-sources.tsv` で確認できます。表は Git のステージに追加されません。冒頭のコマンドでは commit 前の手元の変更もすぐに確認できます。設定から複数の hook を登録できない旧版の Git で既存の post-checkout または post-merge がある場合、インストーラーはその hook を保持し、追加できなかったイベント名を表示します。
 
-配布元の著作権表示と過去の出典は `claude/skills/*.LICENSE` と[追加の出典・ライセンス表示](../agent-shared/skill-sources.NOTICE)にあります。plugin と Codex の system skill の修復は [skill-source-overrides](../codex/skills/skill-source-overrides/SKILL.md) に従います。
+配布元の著作権表示と過去の出典は `agent-shared/skills/*.LICENSE` と[追加の出典・ライセンス表示](../agent-shared/skill-sources.NOTICE)にあります。plugin と Codex の system skill の修復は [skill-source-overrides](../agent-shared/skills/skill-source-overrides/SKILL.md) に従います。
 
 ## 外部 skill
 
-導入・同期・削除・fork の手順は [managed-skills](../codex/skills/managed-skills/SKILL.md) にあります。
+導入・同期・削除・fork の手順は [managed-skills](../agent-shared/skills/managed-skills/SKILL.md) にあります。
 
 ### Herdr の skill
 
-Herdr Core の端末で作業すると、エージェントは独立して進められる仕事を子端末に割り当て、親から進捗を確認して結果を回収します。作業や成果を画面に表示する依頼には Herdr App を使います。委譲の判断は [agent-delegation](../codex/skills/agent-delegation/SKILL.md)、端末と画面の手順は生成された各 skill にあります。
+Herdr Core の端末で作業すると、エージェントは独立して進められる仕事を子端末に割り当て、親から進捗を確認して結果を回収します。作業や成果を画面に表示する依頼には Herdr App を使います。委譲の判断は [agent-delegation](../agent-shared/skills/agent-delegation/SKILL.md)、端末と画面の手順は生成された各 skill にあります。
 
 herdr-core と herdr-app の skill は、各 CLI が `--skill` で出力する手引きを本文にして、`setup.sh` が生成します。手引きは端末に入っている CLI の版で変わるため、生成した SKILL.md は Git で管理しません。いつ使うかを決める description と、この repo の補足は `agent-shared/skill-overlays/<skill 名>.md` に書き、手引きの前に置きます。上流の手引きを取り込み直しても、この上書きは毎回重なります。CLI を更新したら、次のコマンドで手引きを取り込みます。
 
@@ -170,15 +170,14 @@ Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開い�
 - Claude Code は `kata@kata-local` を使います。[kata の Claude Code 用生成物](../agent-shared/kata/dist/claude)（共通変換を適用したツリー、その中の `docs/harness/claude-code.md` が読み替え表）をローカル marketplace として登録します。`setup.sh` の `kata-claude-install.sh` が登録と導入を行います。
 - Codex は `kata@kata-codex` を使います。[kata の Codex 用生成物](../agent-shared/kata/dist/codex) をローカル marketplace として登録します。`setup.sh` の `kata-codex-install.sh` が登録と導入を行います。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`kata-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
 - Antigravity は `~/.gemini/config/plugins/kata/skills/kata-mode/SKILL.md` を開きます。同じ上流コミットから kata 共通変換を適用してネイティブプラグインを生成し（`agent-shared/kata/dist/antigravity`）、[Antigravity 用の読み替え表](../agent-shared/kata/dist/antigravity.md) でツール・担当・パスを対応づけます。`setup.sh` がリンクを切り替えます。
-- OpenCode は kata の `kata-mode` を開きます。設定は `opencode/` の `opencode.json` と `AGENTS.md`、`skills/`、`agent/`、`commands/`、`kata` を `~/.config/opencode/` へ個別リンクして管理し、kata の Skill と agent は `agent-shared/kata/dist/opencode` からリンクされます。`/kata-mode` コマンドから kata を起動できます。
-  独立レビューは `/review-gate` で依頼できます。
-- `deslop` は上流の `cursor-team-kit` にあり、Claude Code と Codex に managed skill として入れ、Antigravity も共有 skill として読み込みます。
+- OpenCode は `agent-shared/kata/dist/opencode` へのリンクから kata の skill と agent を読み込みます。`opencode/plugin/shared-skills.js` が共有 skill と kata の skill をスラッシュコマンドとして登録します。`/kata-mode` で kata を起動し、`/review-gate` で独立レビューを依頼できます。旧登録で Claude Code 専用にした skill も OpenCode の互換機能で一覧に表示されますが、スラッシュコマンドには登録されません。
+- `deslop` は上流の `cursor-team-kit` にあり、共有プールに managed skill として入れます。Antigravity も共有 skill として読み込みます。
 
 上流を更新するときは、`node agent-shared/kata/scripts/sync.mjs --update-pin` で検証を通った候補を採用し、`node agent-shared/kata/scripts/build.mjs` で 4 版を生成し直します。[上流の更新手順](../agent-shared/kata/docs/maintenance.md#上流の更新)に従って検証します。Codex は `bash agent-shared/bin/kata-codex-install.sh` で、Claude Code は `bash agent-shared/bin/kata-claude-install.sh` で入れ直します。OpenCode と Antigravity はリンク先の生成物を読みます。
 
 pstack の手順には上流の本文を使います。「レビューして」と頼むと、どちらの CLI も `review-gate` を使います。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
 
-派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。4 版とも上流の写しに共通変換を適用します。既存の `review-gate` と設計比較に限定した Arena を使い、子には `scoped`・`full` のいずれかで文脈を渡します。dotfiles の共有 skill の実体は `claude/skills/` にあり、Codex や OpenCode の共有 skill から参照します。
+派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。4 版とも上流の写しに共通変換を適用します。既存の `review-gate` と設計比較に限定した Arena を使い、子には `scoped`・`full` のいずれかで文脈を渡します。dotfiles の共有 skill の実体は `agent-shared/skills/` にあり、各 CLI の配備先リンクから参照します。
 
 切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
 
@@ -198,7 +197,7 @@ pstack の手順には上流の本文を使います。「レビューして」�
 
 Claude Code の `UserPromptSubmit` hook は、すべての入力に同じ注記を添えます。注記は、回答や作業の前に必要な skill を選んで開き、選んだ理由の一覧は返答に含めないよう Claude に求めます。利用者の設定を読む `claude -p` でも、[同じ hook](../agent-shared/hooks/skill-check-note.sh) が動きます。
 
-注記の有無を比べるときは、同じ場面の会話を複製し、注記なしの側だけ `SKILL_CHECK_NOTE=off` で Claude Code を起動します。両側で Claude Code が起動し、利用者の依頼を受け取ったことを確認してください。必要な判断の前に skill の本文が届いたか、依頼した成果が得られたかをそれぞれ確かめます。詳しい手順は [empirical-prompt-tuning](../claude/skills/empirical-prompt-tuning/SKILL.md) にあります。
+注記の有無を比べるときは、同じ場面の会話を複製し、注記なしの側だけ `SKILL_CHECK_NOTE=off` で Claude Code を起動します。両側で Claude Code が起動し、利用者の依頼を受け取ったことを確認してください。必要な判断の前に skill の本文が届いたか、依頼した成果が得られたかをそれぞれ確かめます。詳しい手順は [empirical-prompt-tuning](../agent-shared/skills/empirical-prompt-tuning/SKILL.md) にあります。
 
 ## バックグラウンド処理の確認
 

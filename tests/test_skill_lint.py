@@ -22,15 +22,15 @@ class SkillLintTest(unittest.TestCase):
 
     def test_valid_links_and_headings_pass(self):
         result = self.run_lint({
-            "claude/skills/alpha/SKILL.md": self.skill("alpha", "[b](../beta/SKILL.md#由来と編集先) [self](#title) [web](https://example.org)"),
-            "claude/skills/beta/SKILL.md": self.skill("beta"),
+            "agent-shared/skills/alpha/SKILL.md": self.skill("alpha", "[b](../beta/SKILL.md#由来と編集先) [self](#title) [web](https://example.org)"),
+            "agent-shared/skills/beta/SKILL.md": self.skill("beta"),
         })
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_missing_file_and_heading_are_reported(self):
         result = self.run_lint({
-            "codex/skills/alpha/SKILL.md": self.skill("alpha", "[gone](references/gone.md) [bad](../beta/SKILL.md#無い見出し)"),
-            "codex/skills/beta/SKILL.md": self.skill("beta"),
+            "agent-shared/skills/alpha/SKILL.md": self.skill("alpha", "[gone](references/gone.md) [bad](../beta/SKILL.md#無い見出し)"),
+            "agent-shared/skills/beta/SKILL.md": self.skill("beta"),
         })
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("references/gone.md does not exist", result.stdout)
@@ -38,15 +38,15 @@ class SkillLintTest(unittest.TestCase):
 
     def test_links_in_code_are_ignored(self):
         result = self.run_lint({
-            "claude/skills/alpha/SKILL.md": self.skill("alpha", "`[x](missing.md)`\n\n```md\n[y](missing.md)\n```"),
+            "agent-shared/skills/alpha/SKILL.md": self.skill("alpha", "`[x](missing.md)`\n\n```md\n[y](missing.md)\n```"),
         })
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_frontmatter_name_and_description_are_checked(self):
         result = self.run_lint({
-            "claude/skills/alpha/SKILL.md": self.skill("other"),
-            "claude/skills/beta/SKILL.md": self.skill("beta", description="x" * 1025),
-            "claude/skills/gamma/SKILL.md": "# no frontmatter\n",
+            "agent-shared/skills/alpha/SKILL.md": self.skill("other"),
+            "agent-shared/skills/beta/SKILL.md": self.skill("beta", description="x" * 1025),
+            "agent-shared/skills/gamma/SKILL.md": "# no frontmatter\n",
         })
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("name 'other' differs from the directory 'alpha'", result.stdout)
@@ -55,9 +55,9 @@ class SkillLintTest(unittest.TestCase):
 
     def test_yaml_comments_and_quotes_are_read_as_yaml(self):
         result = self.run_lint({
-            "claude/skills/alpha/SKILL.md": "---\nname: alpha # comment\ndescription: Use when testing.\n---\n",
-            "claude/skills/beta/SKILL.md": "---\nname: beta\ndescription: # TODO\n---\n",
-            "claude/skills/gamma/SKILL.md": "---\nname: gamma\ndescription: \"broken\n---\n",
+            "agent-shared/skills/alpha/SKILL.md": "---\nname: alpha # comment\ndescription: Use when testing.\n---\n",
+            "agent-shared/skills/beta/SKILL.md": "---\nname: beta\ndescription: # TODO\n---\n",
+            "agent-shared/skills/gamma/SKILL.md": "---\nname: gamma\ndescription: \"broken\n---\n",
         })
         self.assertNotIn("alpha/SKILL.md", result.stdout)
         self.assertIn("beta/SKILL.md: description is missing", result.stdout)
@@ -66,11 +66,11 @@ class SkillLintTest(unittest.TestCase):
     def test_plain_values_with_colon_space_are_rejected(self):
         # 引用符の無い値に「: 」があると YAML として読めない (description を取得できない)
         result = self.run_lint({
-            "claude/skills/alpha/SKILL.md": self.skill("alpha", description="次の場面で使います: 作業のとき。"),
-            "claude/skills/beta/SKILL.md": self.skill("beta", description='"次の場面で使います: 作業のとき。"'),
-            "claude/skills/gamma/SKILL.md": self.skill("gamma", description="時刻 12:30 と URL https://example.org を含む。"),
-            "claude/skills/delta/SKILL.md": self.skill("delta", description="次の場面で使います:"),
-            "claude/skills/epsilon/SKILL.md": self.skill("epsilon", description="全角空白の前のコロン:　は区切りではない。"),
+            "agent-shared/skills/alpha/SKILL.md": self.skill("alpha", description="次の場面で使います: 作業のとき。"),
+            "agent-shared/skills/beta/SKILL.md": self.skill("beta", description='"次の場面で使います: 作業のとき。"'),
+            "agent-shared/skills/gamma/SKILL.md": self.skill("gamma", description="時刻 12:30 と URL https://example.org を含む。"),
+            "agent-shared/skills/delta/SKILL.md": self.skill("delta", description="次の場面で使います:"),
+            "agent-shared/skills/epsilon/SKILL.md": self.skill("epsilon", description="全角空白の前のコロン:　は区切りではない。"),
         })
         self.assertIn("alpha/SKILL.md: frontmatter description: quote the value", result.stdout)
         self.assertIn("delta/SKILL.md: frontmatter description: quote the value", result.stdout)
@@ -83,7 +83,7 @@ class SkillLintTest(unittest.TestCase):
                 '[root](/README.md) [enc](#%E7%94%B1%E6%9D%A5%E3%81%A8%E7%B7%A8%E9%9B%86%E5%85%88)')
         result = self.run_lint({
             "README.md": "# readme\n",
-            "claude/skills/alpha/SKILL.md": self.skill("alpha", body),
+            "agent-shared/skills/alpha/SKILL.md": self.skill("alpha", body),
         })
         self.assertIn("gone.md does not exist", result.stdout)
         self.assertNotIn("inside.md", result.stdout)
@@ -94,10 +94,10 @@ class SkillLintTest(unittest.TestCase):
 
     def test_name_rules_references_backslashes_and_agents(self):
         result = self.run_lint({
-            "claude/skills/claude-helper/SKILL.md": self.skill("claude-helper"),
-            "claude/skills/Bad_Name/SKILL.md": self.skill("Bad_Name"),
-            "claude/skills/alpha/SKILL.md": self.skill("alpha", "[a](references\\a.md)"),
-            "claude/skills/alpha/references/orphan.md": "# 孤立\n",
+            "agent-shared/skills/claude-helper/SKILL.md": self.skill("claude-helper"),
+            "agent-shared/skills/Bad_Name/SKILL.md": self.skill("Bad_Name"),
+            "agent-shared/skills/alpha/SKILL.md": self.skill("alpha", "[a](references\\a.md)"),
+            "agent-shared/skills/alpha/references/orphan.md": "# 孤立\n",
             "claude/agents/reviewer.md": "---\nname: other\ndescription: x\nmodel: gpt\n---\n",
         })
         self.assertIn("must not contain claude or anthropic", result.stdout)
@@ -107,17 +107,17 @@ class SkillLintTest(unittest.TestCase):
         self.assertIn("reviewer.md: name 'other' differs from the file name", result.stdout)
         self.assertIn("model 'gpt' is not an alias", result.stdout)
         ok = self.run_lint({
-            "claude/skills/alpha/SKILL.md": self.skill("alpha", "[a](references/a.md) [b](references/sub/b.md)"),
-            "claude/skills/alpha/references/a.md": "# a\n",
-            "claude/skills/alpha/references/sub/b.md": "# b\n",
+            "agent-shared/skills/alpha/SKILL.md": self.skill("alpha", "[a](references/a.md) [b](references/sub/b.md)"),
+            "agent-shared/skills/alpha/references/a.md": "# a\n",
+            "agent-shared/skills/alpha/references/sub/b.md": "# b\n",
             "claude/agents/reviewer.md": "---\nname: reviewer\ndescription: x\nmodel: claude-opus-5-5\n---\n",
         })
         self.assertEqual(ok.returncode, 0, ok.stdout)
         # インラインコードに書いたパスはリンクと数えない。下の階層の references も見る。空の説明は止める。
         bad = self.run_lint({
-            "claude/skills/alpha/SKILL.md": self.skill("alpha", "`references/a.md`"),
-            "claude/skills/alpha/references/a.md": "# a\n",
-            "claude/skills/alpha/references/sub/b.md": "# b\n",
+            "agent-shared/skills/alpha/SKILL.md": self.skill("alpha", "`references/a.md`"),
+            "agent-shared/skills/alpha/references/a.md": "# a\n",
+            "agent-shared/skills/alpha/references/sub/b.md": "# b\n",
             "claude/agents/reviewer.md": "---\nname: reviewer\ndescription: |\nmodel: opus\n---\n",
         })
         self.assertIn("references/a.md is not linked from SKILL.md", bad.stdout)

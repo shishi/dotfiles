@@ -17,11 +17,5 @@ for f in "$here"/bin/*; do
   [ -e "$f" ] || continue
   link "bin/$(basename "$f")" "$HOME/.local/bin/$(basename "$f")"
 done
-for d in "$here"/claude/skills/*/; do
-  name=$(basename "$d")
-  link "claude/skills/$name" "$HOME/.claude/skills/$name"
-done
-for d in "$here"/codex/skills/*/; do
-  name=$(basename "$d")
-  link "codex/skills/$name" "$HOME/.codex/skills/$name"
-done
+link "agent-shared/skills" "$HOME/.claude/skills"
+link "agent-shared/skills" "$HOME/.codex/skills"

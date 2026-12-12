@@ -54,6 +54,422 @@ link_agent_path() {
   }
 }
 
+# 旧配備先に残る生成・管理 skill を共有プールへ引き継ぐ。リンク切替後の再取得・再生成に失敗しても、
+# 使えていた本文を新しい参照先で読み続けられるようにする。対象は生成物の固定名と manifest 登録名であり、
+# 実ディレクトリは移し、リンクは解決先を指す新しいリンクを作る。
+migrate_generated_skills() {
+  local old_link="$1" old_dir name resolved managed_names=""
+  [ -e "$old_link" ] || return 0
+  old_dir="$(cd "$old_link" 2>/dev/null && pwd -P)" || return 0
+  [ "$old_dir" -ef "$DOTDIR/agent-shared/skills" ] && return 0
+  local names="herdr-core herdr-app terminal-browser .system synced" failed=0 migrate_tmp single_names=""
+  if [ -f "$DOTDIR/agent-shared/managed-skills.tsv" ]; then
+    # 片ホスト限定の登録は共有プールへ移さない。既存の配備範囲を保ったまま旧配置に残す。
+    while IFS=$'\t' read -r name _ _ record_targets _; do
+      case "$name" in '' | \#*) continue ;; esac
+      if [ "$record_targets" = "claude,codex" ]; then
+        names="$names $name"
+        managed_names="$managed_names $name"
+      else
+        single_names="$single_names $name"
+      fi
+    done <"$DOTDIR/agent-shared/managed-skills.tsv"
+  fi
+  for name in $names; do
+    case " $single_names " in *" $name "*) continue ;; esac
+    [ -e "$old_dir/$name" ] || [ -L "$old_dir/$name" ] || continue
+    [ ! -e "$DOTDIR/agent-shared/skills/$name" ] || continue
+    # 管理対象の名前は、管理マーカーのあるコピーだけをプールへ移す (中断した fork を共有しない)。
+    case " $managed_names " in
+      *" $name "*)
+        if [ -L "$old_dir/$name" ]; then
+          resolved="$(cd "$old_dir/$name" 2>/dev/null && pwd -P)" || continue
+          [ -f "$resolved/.dotfiles-managed-skill" ] || [ -f "$old_dir/$name/.dotfiles-managed-skill" ] || continue
+        else
+          [ -f "$old_dir/$name/.dotfiles-managed-skill" ] || continue
+        fi
+        ;;
+    esac
+    case "$name" in
+      herdr-core | herdr-app)
+        if [ -L "$old_dir/$name" ]; then
+          resolved="$(cd "$old_dir/$name" 2>/dev/null && pwd -P)" || continue
+          is_managed_or_generated_copy "$resolved" "$name" || continue
+        else
+          is_managed_or_generated_copy "$old_dir/$name" || continue
+        fi
+        ;;
+    esac
+    if [ -L "$old_dir/$name" ]; then
+      resolved="$(cd "$old_dir/$name" 2>/dev/null && pwd -P)" || continue
+      case " $managed_names " in
+        *" $name "*)
+          # 管理対象のリンクは一時コピーを経て実体化する。失敗時は残骸を残さず、呼び出し側は切替を止める。
+          migrate_tmp="$(mktemp -d "$DOTDIR/agent-shared/skills/.migrate-$name.XXXXXX")" || return 1
+          if cp -R "$resolved/." "$migrate_tmp/" && mv "$migrate_tmp" "$DOTDIR/agent-shared/skills/$name"; then
+            :
+          else
+            rm -rf "$migrate_tmp"
+            echo "setup.sh: could not migrate $old_dir/$name; aborting skills link switch"
+            return 1
+          fi
+          ;;
+        *)
+          ln -s "$resolved" "$DOTDIR/agent-shared/skills/$name" || failed=1
+          ;;
+      esac
+    else
+      # 一時コピーが完了するまで旧配置を残す。失敗時は切替を止め、元の参照先から読み続けられる。
+      migrate_tmp="$(mktemp -d "$DOTDIR/agent-shared/skills/.migrate-$name.XXXXXX")" || return 1
+      if cp -R "$old_dir/$name/." "$migrate_tmp/" 2>/dev/null && mv "$migrate_tmp" "$DOTDIR/agent-shared/skills/$name"; then
+        :
+      else
+        rm -rf "$migrate_tmp"
+        echo "setup.sh: could not migrate $old_dir/$name; aborting skills link switch"
+        return 1
+      fi
+    fi
+  done
+  return $failed
+}
+
+# リンク先を存在しなくても解決できる形で返す (macOS の realpath は切れたリンクで失敗するため)。
+link_target_path() {
+  local target parent anc phys rest
+  target="$(readlink "$1" 2>/dev/null)" || return 1
+  case "$target" in
+    /*) : ;;
+    *) target="$(dirname "$1")/$target" ;;
+  esac
+  # 親だけを物理的に解決する。親が無い場合は字句のまま返す (旧配置へのリンク判定はこれで行う)。
+  if parent="$(cd -P "$(dirname "$target")" 2>/dev/null && pwd -P)"; then
+    printf '%s/%s\n' "$parent" "$(basename "$target")"
+  else
+    # 親が消えている場合は、存在する祖先を物理解決し、残りを字句で正規化する。
+    anc="$(dirname "$target")"
+    while [ ! -d "$anc" ] && [ "$anc" != "/" ]; do anc="$(dirname "$anc")"; done
+    phys="$(cd -P "$anc" 2>/dev/null && pwd -P)" || return 1
+    rest="${target#$anc/}"
+    [ "$anc" = "/" ] && rest="${target#/}"
+    if command -v python3 >/dev/null 2>&1; then
+      python3 -c 'import os,sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])))' "$phys" "$rest"
+    else
+      printf '%s/%s\n' "$phys" "$rest"
+    fi
+  fi
+}
+
+# 管理対象 (マーカーあり) か、生成スクリプトが書いたコピーかを判定する。
+# 生成コピーは本文に生成スクリプトの署名コメントが入る。同名の自作コピーはこれに当たらない。
+is_managed_or_generated_copy() {
+  local line expected="${2:-$(basename "$1")}"
+  [ -f "$1/.dotfiles-managed-skill" ] && return 0
+  case "$expected" in
+    herdr-core | herdr-app)
+      [ -f "$1/SKILL.md" ] || return 1
+      while IFS= read -r line; do
+        case "$line" in "<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/$expected.md を編集します。 -->") return 0 ;; esac
+      done <"$1/SKILL.md"
+      ;;
+  esac
+  return 1
+}
+
+is_single_host_record() {
+  local manifest="$DOTDIR/agent-shared/managed-skills.tsv"
+  [ -f "$manifest" ] || return 1
+  awk -F '\t' -v n="$1" '$1 == n && $4 != "claude,codex" { found=1 } END { exit !found }' "$manifest"
+}
+
+has_existing_farm_copies() {
+  local entry resolved_dir resolved
+  [ -e "$1" ] || return 1
+  resolved_dir="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+  [ "$resolved_dir" != "$(cd "$DOTDIR/agent-shared/skills" 2>/dev/null && pwd -P)" ] || return 1
+  for entry in "$resolved_dir"/*/; do
+    entry="${entry%/}"
+    if [ -L "$entry" ]; then
+      resolved="$(cd "$entry" 2>/dev/null && pwd -P)" || continue
+      [ -f "$resolved/SKILL.md" ] || continue
+      is_managed_or_generated_copy "$resolved" "$(basename "$entry")" || return 0
+      continue
+    fi
+    [ -d "$entry" ] && [ -f "$entry/SKILL.md" ] || continue
+    # マーカーの無い fork と自作コピーだけを維持条件にする。
+    is_managed_or_generated_copy "$entry" && continue
+    return 0
+  done
+  return 1
+}
+
+setup_single_host_farm() {
+  local home_skills="$1" host="$2" manifest="$DOTDIR/agent-shared/managed-skills.tsv"
+  local moved=() original
+  local name _repo _selector targets entry entry_resolved pool_phys has_single=0 backup backup_n old_shared="" old_home_phys="" resolved farm_resolved
+  [ -f "$manifest" ] || return 0
+  while IFS=$'\t' read -r name _repo _selector targets _; do
+    case "$name" in '' | \#*) continue ;; esac
+    [ "$targets" = "$host" ] && has_single=1
+  done <"$manifest"
+  pool_phys="$(cd "$DOTDIR/agent-shared/skills" && pwd -P)" || return 0
+  if [ -e "$HOME/.agent-shared/skills" ]; then
+    old_shared="$(cd "$HOME/.agent-shared/skills" 2>/dev/null && pwd -P)" || old_shared=""
+  fi
+  if [ -e "$home_skills" ]; then
+    old_home_phys="$(cd "$home_skills" 2>/dev/null && pwd -P)" || old_home_phys=""
+  fi
+  if [ "$has_single" = 0 ]; then
+    if [ "$host" = claude ]; then
+      has_legacy_host_copies "$DOTDIR/claude/skills" ||
+        has_existing_farm_copies "$home_skills" || return 0
+    else
+      has_legacy_host_copies "$DOTDIR/codex/skills" ||
+        { [ -n "$old_shared" ] && [ "$old_shared" != "$pool_phys" ] && has_legacy_host_copies "$old_shared"; } ||
+        has_existing_farm_copies "$home_skills" || return 0
+    fi
+  fi
+  if [ -L "$home_skills" ]; then
+    backup="$home_skills.back"
+    backup_n=1
+    while [ -e "$backup" ] || [ -L "$backup" ]; do
+      backup="$home_skills.back.$backup_n"
+      backup_n=$((backup_n + 1))
+    done
+    mv "$home_skills" "$backup" || return 1
+  fi
+  mkdir -p "$home_skills" || return 1
+  # プールから消えた skill への古いリンクを掃除し、新しい skill のリンクを足す。
+  # 自分で作った別名リンク (名前と解決先の basename が違う) は掃除しない。
+  for entry in "$home_skills"/*; do
+    [ -L "$entry" ] || continue
+    entry_resolved="$(link_target_path "$entry")" || continue
+    case "$entry_resolved" in
+      "$pool_phys"/*)
+        [ "$entry_resolved" = "$pool_phys/$(basename "$entry")" ] &&
+          [ ! -e "$entry" ] && rm -f "$entry"
+        ;;
+      "$DOTDIR/claude/skills"/* | "$DOTDIR/codex/skills"/*)
+        # 移行で切れた旧配置への同名リンクは、プールへのリンクに付け替える。
+        if [ ! -e "$entry" ] && [ "${entry_resolved##*/}" = "${entry##*/}" ] && [ -e "$pool_phys/${entry##*/}" ]; then
+          rm -f "$entry" && ln -s "$pool_phys/$(basename "$entry")" "$entry"
+        fi
+        ;;
+    esac
+  done
+  for entry in "$DOTDIR/agent-shared/skills"/*; do
+    { [ -e "$entry" ] || [ -L "$entry" ]; } || continue
+    [ -e "$home_skills/$(basename "$entry")" ] || [ -L "$home_skills/$(basename "$entry")" ] ||
+      ln -s "$entry" "$home_skills/$(basename "$entry")" || return 1
+  done
+  # 移行済みの管理・生成コピーはプールへのリンクに切り替える (同期が届くようにする)。
+  # マーカーの無い fork や自作コピーは実ディレクトリのまま残し、そのホストから読み続ける。
+  # 退避先は配備先の外 ($home_skills.back.d) に置き、探索対象に残さない。
+  mkdir -p "$home_skills.back.d" || return 1
+  for entry in "$home_skills"/*; do
+    [ -d "$entry" ] && [ ! -L "$entry" ] || continue
+    name="$(basename "$entry")"
+    [ -e "$pool_phys/$name" ] || continue
+    is_single_host_record "$name" && continue
+    is_managed_or_generated_copy "$entry" || continue
+    backup="$home_skills.back.d/$name"
+    backup_n=1
+    while [ -e "$backup" ] || [ -L "$backup" ]; do
+      backup="$home_skills.back.d/$name.$backup_n"
+      backup_n=$((backup_n + 1))
+    done
+    mv "$entry" "$backup" || return 1
+    ln -s "$pool_phys/$name" "$entry" || return 1
+  done
+  # 実ディレクトリで残っている場合は退避してからリンクに切り替える (内容は退避先に保全)。
+  if [ "$host" = codex ] && [ -e "$pool_phys/.system" ]; then
+    mkdir -p "$home_skills.back.d" || return 1
+    link_agent_path "$pool_phys/.system" "$home_skills/.system" -d "$home_skills.back.d/.system" || return 1
+  fi
+  while IFS=$'\t' read -r name _repo _selector targets _; do
+    case "$name" in '' | \#*) continue ;; esac
+    [ "$targets" = "$host" ] || continue
+    # 対象ホストの旧配置にある本文だけを選ぶ (他ホストの fork をこちらへ移さない)。
+    local source_dirs=() source_dir
+    if [ "$host" = codex ]; then
+      [ -n "$old_shared" ] && [ "$old_shared" != "$pool_phys" ] && source_dirs+=("$old_shared")
+      source_dirs+=("$DOTDIR/codex/skills")
+    else
+      source_dirs+=("$DOTDIR/claude/skills")
+    fi
+    if [ -L "$home_skills/$name" ]; then
+      farm_resolved="$(cd "$home_skills/$name" 2>/dev/null && pwd -P)" || farm_resolved=""
+      [ "$farm_resolved" = "$pool_phys/$name" ] || continue
+      # プールリンクを外した後、repo 収録コピーから配備する (無ければ同期で取得される)。
+      rm -f "$home_skills/$name" || return 1
+    elif [ -e "$home_skills/$name" ]; then
+      continue
+    fi
+    for source_dir in "${source_dirs[@]}"; do
+      if [ -d "$source_dir/$name" ] && [ ! -L "$source_dir/$name" ]; then
+        case "$source_dir" in
+          "$DOTDIR"/*)
+            if [ -f "$source_dir/$name/.dotfiles-managed-skill" ] &&
+              [ -z "$(git -C "$source_dir/$name" ls-files -- . || echo unknown)" ]; then
+              mv "$source_dir/$name" "$home_skills/$name" || return 1
+              moved+=("$source_dir/$name")
+            else
+              mkdir -p "$home_skills/$name" || return 1
+              cp -R "$source_dir/$name/." "$home_skills/$name/" || return 1
+            fi
+            ;;
+          *)
+            mv "$source_dir/$name" "$home_skills/$name" || return 1
+            moved+=("$source_dir/$name")
+            ;;
+        esac
+        if [ -f "$source_dir/$name.skill-source" ]; then
+          [ -L "$home_skills/$name.skill-source" ] && rm -f "$home_skills/$name.skill-source"
+          if [ ! -e "$home_skills/$name.skill-source" ]; then
+            case "$source_dir" in
+              "$DOTDIR"/*) cp "$source_dir/$name.skill-source" "$home_skills/$name.skill-source" || return 1 ;;
+              *) mv "$source_dir/$name.skill-source" "$home_skills/$name.skill-source" || return 1 ;;
+            esac
+          fi
+        fi
+        break
+      fi
+    done
+  done <"$manifest"
+  local legacy_sources=() legacy_dir
+  [ -n "$old_home_phys" ] && [ "$old_home_phys" != "$pool_phys" ] && legacy_sources+=("$old_home_phys")
+  if [ "$host" = codex ]; then
+    [ -n "$old_shared" ] && [ "$old_shared" != "$pool_phys" ] && legacy_sources+=("$old_shared")
+    legacy_sources+=("$DOTDIR/codex/skills")
+  else
+    legacy_sources+=("$DOTDIR/claude/skills")
+  fi
+  for legacy_dir in "${legacy_sources[@]}"; do
+    for entry in "$legacy_dir"/*; do
+      if [ -L "$entry" ]; then
+        # 既に自前のリンクが置かれている場合はそちらを優先し、プールへのリンクだけを置き換える。
+        if resolved="$(cd "$entry" 2>/dev/null && pwd -P)"; then
+          is_managed_or_generated_copy "$resolved" "$(basename "$entry")" && continue
+        else
+          resolved="$(link_target_path "$entry")" || continue
+          for original in "${moved[@]}"; do
+            if [ "$resolved" = "$original" ]; then
+              resolved="$home_skills/${original##*/}"
+              if [ "$legacy_dir" -ef "$home_skills" ] && [ -f "$resolved/SKILL.md" ]; then
+                ln -sfn "$resolved" "$entry" || return 1
+              fi
+              break
+            fi
+          done
+        fi
+        [ -f "$resolved/SKILL.md" ] || continue
+        name="$(basename "$entry")"
+        if [ -L "$home_skills/$name" ]; then
+          case "$(link_target_path "$home_skills/$name")" in
+            "$pool_phys"/*) rm -f "$home_skills/$name" || return 1 ;;
+            *) continue ;;
+          esac
+        elif [ -e "$home_skills/$name" ]; then
+          continue
+        fi
+        if [ "${resolved%/*}" = "$legacy_dir" ] && [ "${resolved##*/}" != "$name" ]; then
+          resolved="$home_skills/${resolved##*/}"
+        fi
+        ln -s "$resolved" "$home_skills/$name" || return 1
+        continue
+      fi
+      [ -d "$entry" ] && [ ! -L "$entry" ] && [ -f "$entry/SKILL.md" ] || continue
+      name="$(basename "$entry")"
+      # 同名の共有版があっても、その CLI 専用の fork と自作版を優先する。
+      if [ -e "$pool_phys/$name" ] && is_managed_or_generated_copy "$entry"; then
+        continue
+      fi
+      if [ -L "$home_skills/$name" ]; then
+        [ "$home_skills/$name" -ef "$entry" ] && continue
+        rm -f "$home_skills/$name" || return 1
+      elif [ -e "$home_skills/$name" ]; then
+        continue
+      fi
+      case "$legacy_dir" in
+        "$DOTDIR"/*)
+          if git -C "$entry" ls-files --error-unmatch -- SKILL.md >/dev/null 2>&1; then
+            ln -s "$entry" "$home_skills/$name" || return 1
+          else
+            mkdir -p "$home_skills/$name" || return 1
+            cp -R "$entry/." "$home_skills/$name/" || return 1
+          fi
+          ;;
+        *) mv "$entry" "$home_skills/$name" || return 1 ;;
+      esac
+      if [ -f "$legacy_dir/$name.skill-source" ]; then
+        if [ -L "$home_skills/$name.skill-source" ]; then
+          rm -f "$home_skills/$name.skill-source" || return 1
+        fi
+        if [ ! -e "$home_skills/$name.skill-source" ]; then
+          case "$legacy_dir" in
+            "$DOTDIR"/*) cp "$legacy_dir/$name.skill-source" "$home_skills/$name.skill-source" || return 1 ;;
+            *) mv "$legacy_dir/$name.skill-source" "$home_skills/$name.skill-source" || return 1 ;;
+          esac
+        fi
+      fi
+    done
+  done
+}
+
+has_legacy_host_copies() {
+  local entry resolved
+  [ -d "$1" ] || return 1
+  for entry in "$1"/*/; do
+    entry="${entry%/}"
+    if [ -L "$entry" ]; then
+      resolved="$(cd "$entry" 2>/dev/null && pwd -P)" || continue
+      [ -f "$resolved/SKILL.md" ] || continue
+      is_managed_or_generated_copy "$resolved" "$(basename "$entry")" || return 0
+      continue
+    fi
+    [ -d "$entry" ] && [ -f "$entry/SKILL.md" ] || continue
+    is_managed_or_generated_copy "$entry" || return 0
+    [ -e "$DOTDIR/agent-shared/skills/$(basename "$entry")" ] || return 0
+  done
+  return 1
+}
+
+has_legacy_for_host() {
+  local old_home="" old_shared=""
+  if [ "$1" = claude ]; then
+    has_legacy_host_copies "$DOTDIR/claude/skills" && return 0
+    [ -e "$HOME/.claude/skills" ] && old_home="$(cd "$HOME/.claude/skills" 2>/dev/null && pwd -P)"
+  else
+    has_legacy_host_copies "$DOTDIR/codex/skills" && return 0
+    [ -e "$HOME/.codex/skills" ] && old_home="$(cd "$HOME/.codex/skills" 2>/dev/null && pwd -P)"
+    if [ -n "$old_home" ] && [ "$old_home" != "$(cd "$DOTDIR/agent-shared/skills" 2>/dev/null && pwd -P)" ]; then
+      has_legacy_host_copies "$old_home" && return 0
+    fi
+    [ -e "$HOME/.agent-shared/skills" ] || return 1
+    old_shared="$(cd "$HOME/.agent-shared/skills" 2>/dev/null && pwd -P)" || return 1
+    [ "$old_shared" != "$(cd "$DOTDIR/agent-shared/skills" 2>/dev/null && pwd -P)" ] || return 1
+    has_legacy_host_copies "$old_shared"
+    return
+  fi
+  [ -n "$old_home" ] && [ "$old_home" != "$(cd "$DOTDIR/agent-shared/skills" 2>/dev/null && pwd -P)" ] &&
+    has_legacy_host_copies "$old_home"
+}
+
+has_single_host_record() {
+  local manifest="$DOTDIR/agent-shared/managed-skills.tsv"
+  [ -f "$manifest" ] || return 1
+  awk -F '\t' -v host="$1" '$4 == host { found=1 } END { exit !found }' "$manifest"
+}
+
+ensure_skills_home() {
+  local home_skills="$1" host="$2"
+  migrate_generated_skills "$home_skills" || return 1
+  if has_single_host_record "$host" || has_legacy_for_host "$host" || has_existing_farm_copies "$home_skills"; then
+    setup_single_host_farm "$home_skills" "$host"
+  else
+    link_agent_path "$DOTDIR/agent-shared/skills" "$home_skills" -d
+  fi
+}
+
 configure_codex_config_filter() {
   if ! git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
     echo "setup.sh: $DOTDIR is not a Git checkout; skip Codex config filter"
@@ -134,7 +550,6 @@ link_agent_path "$DOTDIR/opencode/skills" "$XDG_CONFIG_HOME/opencode/skills" -d 
 link_agent_path "$DOTDIR/opencode/agent" "$XDG_CONFIG_HOME/opencode/agent" -d || exit 1
 link_agent_path "$DOTDIR/opencode/kata" "$XDG_CONFIG_HOME/opencode/kata" -d || exit 1
 link_agent_path "$DOTDIR/opencode/AGENTS.md" "$XDG_CONFIG_HOME/opencode/AGENTS.md" -f || exit 1
-link_agent_path "$DOTDIR/opencode/commands" "$XDG_CONFIG_HOME/opencode/commands" -d || exit 1
 link_agent_path "$DOTDIR/opencode/plugin" "$XDG_CONFIG_HOME/opencode/plugin" -d || exit 1
 link_agent_path "$DOTDIR/opencode/themes" "$XDG_CONFIG_HOME/opencode/themes" -d || exit 1
 
@@ -306,9 +721,17 @@ link_agent_path "$DOTDIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md" -f || exit 
 link_agent_path "$DOTDIR/claude/settings.json" "$HOME/.claude/settings.json" -f || exit 1
 link_agent_path "$DOTDIR/claude/statusline.sh" "$HOME/.claude/statusline.sh" -f || exit 1
 link_agent_path "$DOTDIR/claude/keybindings.json" "$HOME/.claude/keybindings.json" -f || exit 1
-for dir in agents hooks rules skills commands output-styles; do
+for dir in agents hooks rules commands output-styles; do
   link_agent_path "$DOTDIR/claude/$dir" "$HOME/.claude/$dir" -d || exit 1
 done
+# 共有 skill の実体は agent-shared/skills に置く。Claude の skills はそこへの丸ごとリンクにする。
+migrate_generated_skills "$HOME/.claude/skills" || exit 1
+migrate_generated_skills "$HOME/.codex/skills" || exit 1
+migrate_generated_skills "$HOME/.agent-shared/skills" || exit 1
+ensure_skills_home "$HOME/.claude/skills" claude || exit 1
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" ]; then
+  ensure_skills_home "$CLAUDE_CONFIG_DIR/skills" claude || exit 1
+fi
 
 mkdir -p "$HOME/.agent-shared"
 agy_memory=
@@ -348,25 +771,104 @@ mkdir -p "$HOME/.codex"
 for file in AGENTS.md config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml; do
   link_agent_path "$DOTDIR/codex/$file" "$HOME/.codex/$file" -f || exit 1
 done
-for dir in agents skills; do
+for dir in agents; do
   link_agent_path "$DOTDIR/codex/$dir" "$HOME/.codex/$dir" -d || exit 1
 done
-link_agent_path "$DOTDIR/codex/skills" "$HOME/.agent-shared/skills"
+ensure_skills_home "$HOME/.codex/skills" codex || exit 1
+link_agent_path "$DOTDIR/agent-shared/skills" "$HOME/.agent-shared/skills"
 link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin"
 link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks"
-
-# 旧名 ~/.agents(実ディレクトリ + 個別 link)は互換 symlink に置き換える。
-# pull 済みで setup 未実行のセッションが旧 path の hook 参照で壊れないようにする
-if [ -d "$HOME/.agents" ] && [ ! -L "$HOME/.agents" ]; then
-  rm -f "$HOME/.agents/bin" "$HOME/.agents/hooks" "$HOME/.agents/skills"
-  rmdir "$HOME/.agents" 2>/dev/null || echo "setup.sh: ~/.agents is not empty; skip compat link"
-fi
-[ -e "$HOME/.agents" ] || ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
-
 bash "$DOTDIR/agent-shared/bin/managed-skills.sh" sync ||
   echo "setup.sh: managed skill sync failed"
 bash "$DOTDIR/agent-shared/bin/herdr-skills.sh" sync ||
   echo "setup.sh: Herdr skill generation failed"
+
+# 旧名 ~/.agents は互換 symlink に置き換える。実ディレクトリのまま残る場合は skills だけ共有実体へ配備し、他のファイルは保持する。
+# pull 済みで setup 未実行のセッションが旧 path の hook 参照で壊れないようにする
+link_agents_compat_entries() {
+  if [ -d "$HOME/.agents/skills" ] && [ ! -L "$HOME/.agents/skills" ]; then
+    # 実ディレクトリのローカル skill を残したまま、プールの skill を個別リンクで足す。
+    local entry compat_name compat_backup compat_n compat_resolved compat_target
+    for entry in "$HOME/.agent-shared/skills"/*; do
+      { [ -e "$entry" ] || [ -L "$entry" ]; } || continue
+      [ -e "$HOME/.agents/skills/$(basename "$entry")" ] || [ -L "$HOME/.agents/skills/$(basename "$entry")" ] ||
+        ln -s "$entry" "$HOME/.agents/skills/$(basename "$entry")" ||
+        echo "setup.sh: could not link $HOME/.agents/skills/$(basename "$entry"); skip"
+    done
+    # 移行済みの管理・生成コピーは退避してプールリンクに切り替える。fork と自作は残す。
+    for entry in "$HOME/.agents/skills"/*; do
+      if [ -L "$entry" ]; then
+        compat_name="$(basename "$entry")"
+        [ -e "$HOME/.agent-shared/skills/$compat_name" ] || continue
+        is_single_host_record "$compat_name" && continue
+        if [ ! -e "$entry" ]; then
+          # 移行で切れた旧配置への同名リンクはプールへ付け替える。
+          compat_target="$(link_target_path "$entry")" || continue
+          [ "${compat_target##*/}" = "$compat_name" ] || continue
+          case "$compat_target" in
+            "$DOTDIR/claude/skills"/* | "$DOTDIR/codex/skills"/*)
+              rm -f "$entry" &&
+                ln -s "$HOME/.agent-shared/skills/$compat_name" "$entry" ||
+                echo "setup.sh: could not convert $entry; skip"
+              ;;
+          esac
+          continue
+        fi
+        compat_resolved="$(cd "$entry" 2>/dev/null && pwd -P)" || continue
+        [ -f "$compat_resolved/SKILL.md" ] || continue
+        is_managed_or_generated_copy "$compat_resolved" "$compat_name" || continue
+        [ "$compat_resolved" = "$(cd "$HOME/.agent-shared/skills/$compat_name" 2>/dev/null && pwd -P)" ] && continue
+        rm -f "$entry" &&
+          ln -s "$HOME/.agent-shared/skills/$compat_name" "$entry" ||
+          echo "setup.sh: could not convert $entry; skip"
+        continue
+      fi
+      [ -d "$entry" ] && [ ! -L "$entry" ] || continue
+      compat_name="$(basename "$entry")"
+      [ -e "$HOME/.agent-shared/skills/$compat_name" ] || continue
+      is_single_host_record "$compat_name" && continue
+      is_managed_or_generated_copy "$entry" || continue
+      mkdir -p "$HOME/.agents/skills.back.d" || continue
+      compat_backup="$HOME/.agents/skills.back.d/$compat_name"
+      compat_n=1
+      while [ -e "$compat_backup" ] || [ -L "$compat_backup" ]; do
+        compat_backup="$HOME/.agents/skills.back.d/$compat_name.$compat_n"
+        compat_n=$((compat_n + 1))
+      done
+      mv "$entry" "$compat_backup" &&
+        ln -s "$HOME/.agent-shared/skills/$compat_name" "$entry" ||
+        echo "setup.sh: could not convert $entry; skip"
+    done
+  else
+    link_agent_path "$HOME/.agent-shared/skills" "$HOME/.agents/skills" -d "$HOME/.agents/skills.back" ||
+      echo "setup.sh: could not link $HOME/.agents/skills; skip"
+  fi
+  link_agent_path "$HOME/.agent-shared/bin" "$HOME/.agents/bin" -d "$HOME/.agents/bin.back" ||
+    echo "setup.sh: could not link $HOME/.agents/bin; skip"
+  link_agent_path "$HOME/.agent-shared/hooks" "$HOME/.agents/hooks" -d "$HOME/.agents/hooks.back" ||
+    echo "setup.sh: could not link $HOME/.agents/hooks; skip"
+}
+if [ -d "$HOME/.agents" ] && [ ! -L "$HOME/.agents" ]; then
+  legacy_only=1
+  while IFS= read -r -d '' entry; do
+    case "$(basename "$entry")" in
+      bin | hooks | skills) [ -L "$entry" ] || legacy_only=0 ;;
+      *) legacy_only=0 ;;
+    esac
+  done < <(find "$HOME/.agents" -mindepth 1 -maxdepth 1 -print0)
+  if [ "$legacy_only" = 1 ]; then
+    rm -f "$HOME/.agents/bin" "$HOME/.agents/hooks" "$HOME/.agents/skills"
+    if ! rmdir "$HOME/.agents" 2>/dev/null; then
+      link_agents_compat_entries
+    else
+      ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
+    fi
+  else
+    link_agents_compat_entries
+  fi
+fi
+[ -e "$HOME/.agents" ] || ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
+
 bash "$DOTDIR/agent-shared/bin/kata-claude-install.sh" ||
   echo "setup.sh: Claude kata plugin install failed"
 bash "$DOTDIR/agent-shared/bin/private-mcp-install.sh" ||

@@ -37,7 +37,6 @@ class PortabilityTest(unittest.TestCase):
                      'agent-shared/bin/apply-action-policy',
                      'agent-shared/policy/action-policy.json',
                      'codex/config.toml',
-                     'tests/skills-sync.sh',
                      'tests/skill-lint.py',
                      'tests/reviewer-agents-sync.sh']:
             if (ROOT / path).exists():
@@ -84,10 +83,10 @@ class PortabilityTest(unittest.TestCase):
     def test_absolute_link_is_rejected_before_head_changes(self):
         self.install()
         before = self.git('rev-parse', 'HEAD').stdout
-        self.stage_link('codex/skills/review/SKILL.md', '/nix/store/example/share/SKILL.md')
+        self.stage_link('agent-shared/skills/review/SKILL.md', '/nix/store/example/share/SKILL.md')
         result = self.commit()
         self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('codex/skills/review/SKILL.md', result.stderr)
+        self.assertIn('agent-shared/skills/review/SKILL.md', result.stderr)
         self.assertEqual(self.git('rev-parse', 'HEAD').stdout, before)
 
     def test_staged_absolute_hook_cannot_be_hidden_by_a_worktree_fix(self):
@@ -203,29 +202,29 @@ class PortabilityTest(unittest.TestCase):
     def test_skill_changes_refresh_the_local_table_without_staging_worktree_changes(self):
         self.install()
         cache = self.root / '.git/skill-sources.tsv'
-        skill = 'codex/skills/sample'
+        skill = 'agent-shared/skills/sample'
         source = skill + '.skill-source'
         self.write(skill + '/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Example\n')
         self.write(source, './\tImported procedure\thttps://example.org/initial\n')
-        self.git('add', 'codex/skills')
+        self.git('add', 'agent-shared/skills')
         self.write('initial.txt', 'other work\n')
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('sample/\tImported procedure\thttps://example.org/initial\tcodex', cache.read_text(encoding='utf-8'))
+        self.assertIn('sample/\tImported procedure\thttps://example.org/initial\tshared', cache.read_text(encoding='utf-8'))
         self.assertEqual(self.git('show', 'HEAD:initial.txt').stdout, 'initial\n')
         before = cache.stat().st_mtime_ns
         self.write('other.txt', 'unrelated\n')
         self.git('add', 'other.txt')
         self.assertEqual(self.commit().returncode, 0)
         self.assertEqual(cache.stat().st_mtime_ns, before)
-        self.git('mv', skill, 'codex/skills/renamed')
-        self.git('mv', source, 'codex/skills/renamed.skill-source')
-        self.write('codex/skills/renamed/SKILL.md', '---\nname: renamed\ndescription: Use when testing.\n---\n# Example\n')
-        self.git('add', 'codex/skills/renamed/SKILL.md')
+        self.git('mv', skill, 'agent-shared/skills/renamed')
+        self.git('mv', source, 'agent-shared/skills/renamed.skill-source')
+        self.write('agent-shared/skills/renamed/SKILL.md', '---\nname: renamed\ndescription: Use when testing.\n---\n# Example\n')
+        self.git('add', 'agent-shared/skills/renamed/SKILL.md')
         self.assertEqual(self.commit().returncode, 0)
         self.assertIn('renamed/\t', cache.read_text(encoding='utf-8'))
         self.assertNotIn('sample/\t', cache.read_text(encoding='utf-8'))
-        self.git('rm', '-r', 'codex/skills/renamed', 'codex/skills/renamed.skill-source')
+        self.git('rm', '-r', 'agent-shared/skills/renamed', 'agent-shared/skills/renamed.skill-source')
         self.assertEqual(self.commit().returncode, 0)
         self.assertNotIn('renamed/\t', cache.read_text(encoding='utf-8'))
 
@@ -266,19 +265,6 @@ class PortabilityTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn('gitleaks reported a secret', result.stderr)
         self.assertNotIn(token, result.stderr)
-
-    def test_skill_that_differs_between_agents_is_rejected(self):
-        self.install()
-        self.write('claude/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Claude\nstep one\n')
-        self.write('codex/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Codex\nstep two\n')
-        self.git('add', 'claude/skills', 'codex/skills')
-        result = self.commit()
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('sample', result.stderr)
-        self.write('codex/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Codex\nstep one\n')
-        self.git('add', 'codex/skills')
-        result = self.commit()
-        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_line_ending_switch_is_rejected(self):
         self.write('windows.ps1', 'one\r\ntwo\r\n')
@@ -345,32 +331,11 @@ class PortabilityTest(unittest.TestCase):
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_skill_sync_checks_the_staged_contents(self):
-        self.write('claude/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Claude\nstep one\n')
-        self.write('codex/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Codex\nstep one\n')
-        self.write('claude/skills/other/SKILL.md', '---\nname: other\ndescription: Use when testing.\n---\n# Other for Claude\n')
-        self.write('codex/skills/other/SKILL.md', '---\nname: other\ndescription: Use when testing.\n---\n# Other for Codex\n')
-        self.git('add', '.')
-        self.git('commit', '-qm', 'add skills')
-        self.install()
-        # 別セッションの未コミット変更で片側だけ変わった skill は、stage していなければ止めない
-        self.write('claude/skills/other/SKILL.md', '---\nname: other\ndescription: Use when testing.\n---\n# Other for Claude\nunfinished\n')
-        self.write('claude/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Claude\nstep two\n')
-        self.write('codex/skills/sample/SKILL.md', '---\nname: sample\ndescription: Use when testing.\n---\n# Sample for Codex\nstep two\n')
-        self.git('add', 'claude/skills/sample')
-        result = self.commit()
-        self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('sample', result.stderr)
-        self.git('add', 'codex/skills/sample')
-        result = self.commit()
-        self.assertEqual(result.returncode, 0, result.stderr)
-
     def test_broken_skill_link_is_rejected(self):
         self.install()
-        for agent in ['claude', 'codex']:
-            self.write(f'{agent}/skills/sample/SKILL.md',
-                       '---\nname: sample\ndescription: Use when testing.\n---\n[gone](references/gone.md)\n')
-        self.git('add', 'claude/skills', 'codex/skills')
+        self.write('agent-shared/skills/sample/SKILL.md',
+                   '---\nname: sample\ndescription: Use when testing.\n---\n[gone](references/gone.md)\n')
+        self.git('add', 'agent-shared/skills')
         result = self.commit()
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn('references/gone.md does not exist', result.stderr)

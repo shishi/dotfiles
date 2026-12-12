@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "codex/skills/openwhispr-dictionary-tuning/scripts"
+SCRIPTS = Path(__file__).resolve().parents[1] / "agent-shared/skills/openwhispr-dictionary-tuning/scripts"
 
 
 class OpenWhisprSkillTest(unittest.TestCase):

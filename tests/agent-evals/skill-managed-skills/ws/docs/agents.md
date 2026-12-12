@@ -18,30 +18,30 @@ Claude Code と Codex の設定・skill・hook をこの repo で管理する。
 
 | skill | 由来 | 編集先 |
 |---|---|---|
-| adr | 自作 | claude/skills/adr (codex/ は同期) |
-| code-comments | 自作 | claude/skills/code-comments (codex/ は同期) |
-| create-rule | 自作 | claude/skills/create-rule (codex/ は同期) |
-| git-commit | 自作 | claude/skills/git-commit (codex/ は同期) |
-| git-lossless-integrate | 自作 | claude/skills/git-lossless-integrate (codex/ は同期) |
-| investigation-discipline | 自作 | claude/skills/investigation-discipline (codex/ は同期) |
-| logging | 自作 | claude/skills/logging (codex/ は同期) |
-| missing-tools | 自作 | claude/skills/missing-tools (codex/ は同期) |
-| precedent-research | 自作 | claude/skills/precedent-research (codex/ は同期) |
-| relational-data-modeling | 自作 | claude/skills/relational-data-modeling (codex/ は同期) |
-| review-gate | 自作 | claude/skills/review-gate (codex/ は同期) |
-| grilling | mattpocock/skills の grill-me・grill-with-docs を取り込んで自作化 | claude/skills/grilling (codex/ は同期) |
-| domain-modeling | mattpocock/skills の同名 skill を fork | claude/skills/domain-modeling |
+| adr | 自作 | agent-shared/skills/adr |
+| code-comments | 自作 | agent-shared/skills/code-comments |
+| create-rule | 自作 | agent-shared/skills/create-rule |
+| git-commit | 自作 | agent-shared/skills/git-commit |
+| git-lossless-integrate | 自作 | agent-shared/skills/git-lossless-integrate |
+| investigation-discipline | 自作 | agent-shared/skills/investigation-discipline |
+| logging | 自作 | agent-shared/skills/logging |
+| missing-tools | 自作 | agent-shared/skills/missing-tools |
+| precedent-research | 自作 | agent-shared/skills/precedent-research |
+| relational-data-modeling | 自作 | agent-shared/skills/relational-data-modeling |
+| review-gate | 自作 | agent-shared/skills/review-gate |
+| grilling | mattpocock/skills の grill-me・grill-with-docs を取り込んで自作化 | agent-shared/skills/grilling |
+| domain-modeling | mattpocock/skills の同名 skill を fork | agent-shared/skills/domain-modeling |
 | brainstorming | obra/superpowers (managed-skills で自動取得) | 編集しない (fork で移す) |
-| secrets-scan | 自作 | claude/skills/secrets-scan (codex/ は同期) |
-| test-red-first | 自作 | claude/skills/test-red-first (codex/ は同期) |
-| user-acceptance | 自作 | claude/skills/user-acceptance (codex/ は同期) |
-| writing-prose | 自作 | claude/skills/writing-prose (codex/ は同期) |
-| writing-rspec | 自作 | claude/skills/writing-rspec (codex/ は同期) |
-| herdr-core | 自作 | claude/skills/herdr-core (codex/ は同期) |
-| hunk-review | 自作 | claude/skills/hunk-review (codex/ は同期) |
-| nix-binary-cache | 自作 | claude/skills/nix-binary-cache (codex/ は同期) |
-| improving-skills | 自作 | claude/skills/improving-skills (codex/ は同期) |
-| agent-delegation | 自作 | claude/skills/agent-delegation (codex/ は同期) |
-| browser-desktop-operation | 自作 | claude/skills/browser-desktop-operation (codex/ は同期) |
+| secrets-scan | 自作 | agent-shared/skills/secrets-scan |
+| test-red-first | 自作 | agent-shared/skills/test-red-first |
+| user-acceptance | 自作 | agent-shared/skills/user-acceptance |
+| writing-prose | 自作 | agent-shared/skills/writing-prose |
+| writing-rspec | 自作 | agent-shared/skills/writing-rspec |
+| herdr-core | 自作 | agent-shared/skills/herdr-core |
+| hunk-review | 自作 | agent-shared/skills/hunk-review |
+| nix-binary-cache | 自作 | agent-shared/skills/nix-binary-cache |
+| improving-skills | 自作 | agent-shared/skills/improving-skills |
+| agent-delegation | 自作 | agent-shared/skills/agent-delegation |
+| browser-desktop-operation | 自作 | agent-shared/skills/browser-desktop-operation |
 
 外部 skill は `agent-shared/bin/managed-skills.sh` で登録・同期する。

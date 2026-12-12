@@ -113,7 +113,18 @@ if [ "$with" = 1 ]; then
   case $type in
     skill)
       name=$(conf name)
-      source_path=claude/skills/$name
+      source_path=agent-shared/skills/$name
+      # 移行前の版では実体が旧配置にあるため、指定された版に実在する候補を選ぶ。
+      if [ -n "$rev" ]; then
+        source_path=
+        for candidate in "agent-shared/skills/$name" "claude/skills/$name" "codex/skills/$name"; do
+          if git -C "$repo" cat-file -e "$rev:$candidate/SKILL.md" 2>/dev/null; then
+            source_path=$candidate
+            break
+          fi
+        done
+        [ -n "$source_path" ] || { echo "no skill $name at $rev" >&2; exit 2; }
+      fi
       mkdir -p "$out/kit/skills"
       echo '{"name":"local-skills","version":"1.0.0","description":"Local skills"}' > "$out/kit/plugin.json"
       extract "$source_path" "$out/kit/skills/$name" ;;

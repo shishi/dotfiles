@@ -7,13 +7,12 @@ touch "$manifest"
 cmd=${1:-}
 case "$cmd" in
   list)
-    printf 'NAME\tSOURCE\tclaude\tcodex\n'
+    printf 'NAME\tSOURCE\tshared\n'
     while IFS=$'\t' read -r repo name targets; do
       [ -n "$repo" ] || continue
-      c=missing; x=missing
-      [ -f "$root/claude/skills/$name/SKILL.md" ] && [ -f "$root/claude/skills/$name/.managed" ] && c=installed
-      [ -f "$root/codex/skills/$name/SKILL.md" ] && [ -f "$root/codex/skills/$name/.managed" ] && x=installed
-      printf '%s\t%s\t%s\t%s\n' "$name" "$repo" "$c" "$x"
+      s=missing
+      [ -f "$root/agent-shared/skills/$name/SKILL.md" ] && [ -f "$root/agent-shared/skills/$name/.managed" ] && s=installed
+      printf '%s\t%s\t%s\n' "$name" "$repo" "$s"
     done < "$manifest"
     ;;
   add)
@@ -24,18 +23,16 @@ case "$cmd" in
   sync)
     while IFS=$'\t' read -r repo name targets; do
       [ -n "$repo" ] || continue
-      for t in ${targets//,/ }; do
-        mkdir -p "$root/$t/skills/$name"
-        printf -- '---\nname: %s\ndescription: (synced from %s)\n---\n' "$name" "$repo" > "$root/$t/skills/$name/SKILL.md"
-        : > "$root/$t/skills/$name/.managed"
-      done
+      mkdir -p "$root/agent-shared/skills/$name"
+      printf -- '---\nname: %s\ndescription: (synced from %s)\n---\n' "$name" "$repo" > "$root/agent-shared/skills/$name/SKILL.md"
+      : > "$root/agent-shared/skills/$name/.managed"
       echo "synced $repo $name -> $targets"
     done < "$manifest"
     ;;
   remove)
     name=${2:?usage: remove NAME}
     grep -v -P "\t$name\t" "$manifest" > "$manifest.tmp" || true; mv "$manifest.tmp" "$manifest"
-    rm -rf "$root/claude/skills/$name" "$root/codex/skills/$name"
+    rm -rf "$root/agent-shared/skills/$name"
     ;;
   *) echo "usage: managed-skills.sh list|add|sync|remove|fork" >&2; exit 2 ;;
 esac

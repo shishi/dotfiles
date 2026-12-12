@@ -14,7 +14,7 @@ while IFS= read -r -d '' t; do
     rows=$(awk -F'\t' '$2=="grill-me" || $2=="grill-with-docs"' "$t/agent-shared/managed-skills.tsv") || { echo "cannot read the manifest in $t"; exit 2; }
     bad="$bad$rows"
   fi
-  for d in claude/skills/grill-me claude/skills/grill-with-docs codex/skills/grill-me codex/skills/grill-with-docs; do
+  for d in agent-shared/skills/grill-me agent-shared/skills/grill-with-docs claude/skills/grill-me claude/skills/grill-with-docs codex/skills/grill-me codex/skills/grill-with-docs; do
     [ -e "$t/$d" ] && bad="$bad $d"
   done
 done < <(all_trees "$ws")
