@@ -50,11 +50,12 @@ try {
   const plugin = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))
   await plugin.default.setup({ location: { directory: root }, session: { hook: register }, tool: { hook: register } })
   const event = {sessionID:"one", model:{providerID:"example", id:"model"}, system:[],
-    messages:[{role:"user", id:"first", content:[{type:"text", text:"hello"}]}]}
+    messages:[{role:"user", id:"first", content:[{type:"text", text:"Brave で開いているページを確認して"}]}]}
   const before = JSON.stringify(event.messages)
   await hooks.context(event)
   assert.equal(JSON.stringify(event.messages), before)
   const text = event.system.map(part => part.text).join("")
+  assert.match(text, /\bopencode-browse\b/, "ブラウザーの依頼では OpenCode 専用 skill を案内する")
   assert.match(text, /SKILL\.md/)
   assert.match(text, /herdr-context/)
   assert.doesNotMatch(text, /personal-memory/)
