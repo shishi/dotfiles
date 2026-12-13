@@ -18,8 +18,7 @@ test -f "$config/skills/kata-mode/SKILL.md"
 test -L "$config/agent/kata-agent.md"
 test -f "$config/agent/kata-agent.md"
 test -L "$config/kata"
-test -L "$config/AGENTS.md"
-test -f "$config/AGENTS.md"
+test -f "$repo/agent-shared/AGENTS.md"
 test -f "$config/plugin/shared-skills.js"
 case "$(readlink "$config/skills/kata-mode")" in
   /*) echo "FAIL: opencode skill links must be relative" >&2; exit 1 ;;
@@ -36,7 +35,7 @@ ln -s "$config/opencode.json" "$test_home/.config/opencode/opencode.json"
 ln -s "$config/skills" "$test_home/.config/opencode/skills"
 ln -s "$config/agent" "$test_home/.config/opencode/agent"
 ln -s "$config/kata" "$test_home/.config/opencode/kata"
-ln -s "$config/AGENTS.md" "$test_home/.config/opencode/AGENTS.md"
+ln -s "$repo/agent-shared/AGENTS.md" "$test_home/.config/opencode/AGENTS.md"
 ln -s "$config/plugin" "$test_home/.config/opencode/plugin"
 # 共有 skill は互換経路 (~/.agents/skills) からも届くため、vendor 側の形も合わせる。
 mkdir -p "$test_home/.agent-shared"

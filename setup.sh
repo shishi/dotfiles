@@ -19,7 +19,9 @@ link_agent_path() {
     echo "setup.sh: missing $source_path" >&2
     return 1
   fi
-  if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then return 0; fi
+  if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then
+    if [ "$source_path" != "${shared_instructions:-}" ] || [ "$(readlink "$target_path")" = "$source_path" ]; then return 0; fi
+  fi
   if [ "${source_path##*/}" = "${target_path##*/}" ] &&
     [ "${source_path%/*}" -ef "${target_path%/*}" ]; then
     echo "setup.sh: source and destination are the same path: $target_path" >&2
@@ -636,13 +638,15 @@ export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-n
 # Shells
 link_agent_path "$DOTDIR/fish" "$XDG_CONFIG_HOME/fish" || exit 1
 
+shared_instructions="$DOTDIR/agent-shared/AGENTS.md"
+
 # OpenCode (設定ファイルと kata の入口だけをリンクし、端末ローカルな状態は実ディレクトリに残す)
 prepare_config_home "$XDG_CONFIG_HOME/opencode" opencode.json skills agent kata AGENTS.md plugin themes || exit 1
 link_agent_path "$DOTDIR/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json" -f || exit 1
 link_agent_path "$DOTDIR/opencode/skills" "$XDG_CONFIG_HOME/opencode/skills" -d || exit 1
 link_agent_path "$DOTDIR/opencode/agent" "$XDG_CONFIG_HOME/opencode/agent" -d || exit 1
 link_agent_path "$DOTDIR/opencode/kata" "$XDG_CONFIG_HOME/opencode/kata" -d || exit 1
-link_agent_path "$DOTDIR/opencode/AGENTS.md" "$XDG_CONFIG_HOME/opencode/AGENTS.md" -f || exit 1
+link_agent_path "$shared_instructions" "$XDG_CONFIG_HOME/opencode/AGENTS.md" -f || exit 1
 link_agent_path "$DOTDIR/opencode/plugin" "$XDG_CONFIG_HOME/opencode/plugin" -d || exit 1
 link_agent_path "$DOTDIR/opencode/themes" "$XDG_CONFIG_HOME/opencode/themes" -d || exit 1
 
@@ -796,19 +800,20 @@ done
 # Agent homes and shared memory
 # Claude は設定ファイルと管理対象ディレクトリだけを個別にリンクし、実行時状態は実ディレクトリに残す。
 # マウントされた ~/.claude の中にも同じリンクを張れる。
-claude_files=(CLAUDE.md settings.json statusline.sh keybindings.json)
+claude_files=(settings.json statusline.sh keybindings.json)
 claude_dirs=(agents hooks rules commands output-styles)
-codex_files=(AGENTS.md config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml)
+codex_files=(config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml)
 codex_dirs=(agents)
-prepare_config_home "$HOME/.claude" "${claude_files[@]}" "${claude_dirs[@]}" || exit 1
+prepare_config_home "$HOME/.claude" CLAUDE.md "${claude_files[@]}" "${claude_dirs[@]}" || exit 1
 # 稼働中の Codex が使うロックと一時ファイルは新しいホームで作り直される。
-prepare_config_home "$HOME/.codex" "${codex_files[@]}" "${codex_dirs[@]}" \
+prepare_config_home "$HOME/.codex" AGENTS.md "${codex_files[@]}" "${codex_dirs[@]}" \
   .sqlite-maintenance.lock thread-writer-locks tmp || exit 1
 shared_dirs=(bin hooks)
 if [ "$HOME/.agent-shared/skills" -ef "$DOTDIR/agent-shared/skills" ]; then
   shared_dirs+=(skills)
 fi
 prepare_config_home "$HOME/.agent-shared" "${shared_dirs[@]}" || exit 1
+link_agent_path "$shared_instructions" "$HOME/.claude/CLAUDE.md" -f || exit 1
 for file in "${claude_files[@]}"; do
   link_agent_path "$DOTDIR/claude/$file" "$HOME/.claude/$file" -f || exit 1
 done
@@ -857,6 +862,7 @@ if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
     exit 1
   }
 fi
+link_agent_path "$shared_instructions" "$HOME/.codex/AGENTS.md" -f || exit 1
 for file in "${codex_files[@]}"; do
   link_agent_path "$DOTDIR/codex/$file" "$HOME/.codex/$file" -f || exit 1
 done
@@ -997,7 +1003,7 @@ if [ -n "$py_bin" ]; then
 else
   echo "setup.sh: Python unavailable; skip Antigravity settings, hooks and Git filter installation" >&2
 fi
-link_agent_path "$DOTDIR/codex/AGENTS.md" "$agy_config/AGENTS.md" -f || exit 1
+link_agent_path "$shared_instructions" "$agy_config/AGENTS.md" -f || exit 1
 for file in GEMINI.md skills.json; do
   link_agent_path "$DOTDIR/antigravity/$file" "$agy_config/$file" -f || exit 1
 done

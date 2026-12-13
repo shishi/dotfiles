@@ -36,7 +36,6 @@ mkdir -p \
 
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
-printf 'claude\n' >"$DOTFILES/claude/CLAUDE.md"
 printf '{}\n' >"$DOTFILES/claude/settings.json"
 printf '{}' >"$DOTFILES/claude/keybindings.json"
 printf '#!/bin/sh\n' >"$DOTFILES/claude/statusline.sh"
@@ -52,7 +51,7 @@ cp -R "$REPO/antigravity" "$DOTFILES/"
 cp "$TMP/public-settings.json" "$DOTFILES/antigravity/settings.json"
 mkdir -p "$DOTFILES/agent-shared/kata/dist"
 cp -R "$REPO/agent-shared/kata/dist/antigravity" "$DOTFILES/agent-shared/kata/dist/"
-cp "$REPO/codex/AGENTS.md" "$DOTFILES/codex/"
+cp "$REPO/agent-shared/AGENTS.md" "$DOTFILES/agent-shared/"
 for file in config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml; do
   printf '' >"$DOTFILES/codex/$file"
 done
@@ -70,16 +69,22 @@ for skill in agent-delegation review-gate; do
   mkdir -p "$DOTFILES/agent-shared/skills/$skill"
   cp "$REPO/agent-shared/skills/$skill/SKILL.md" "$DOTFILES/agent-shared/skills/$skill/" || exit 1
 done
-path="opencode/AGENTS.md"
-target="../codex/AGENTS.md"
-case "$(uname -s)" in
-  MINGW* | MSYS*)
-    printf %s "$target" >"$DOTFILES/$path"
-    oid=$(git -C "$DOTFILES" hash-object -w -- "$path") || exit 1
-    git -C "$DOTFILES" update-index --add --cacheinfo "120000,$oid,$path" || exit 1
-    ;;
-  *) ln -s "$target" "$DOTFILES/$path" || exit 1 ;;
-esac
+instruction_paths=(codex/AGENTS.md claude/CLAUDE.md opencode/AGENTS.md)
+for path in "${instruction_paths[@]}"; do
+  case "$(uname -s)" in
+    MINGW* | MSYS*)
+      if [ -L "$REPO/$path" ]; then
+        printf %s "$(readlink "$REPO/$path")" >"$DOTFILES/$path"
+      else
+        cp "$REPO/$path" "$DOTFILES/$path" || exit 1
+      fi
+      oid=$(git -C "$DOTFILES" hash-object -w -- "$path") || exit 1
+      git -C "$DOTFILES" update-index --add --cacheinfo "120000,$oid,$path" || exit 1
+      ;;
+    *) cp -P "$REPO/$path" "$DOTFILES/$path" || exit 1 ;;
+  esac
+done
+ln -s "$DOTFILES/codex/AGENTS.md" "$HOME_DIR/.codex/AGENTS.md"
 printf '{"mcpServers":{"local":{"command":"example"}}}\n' >"$TMP/mcp-original"
 cp "$TMP/mcp-original" "$agy_config/mcp_config.json"
 echo runtime >"$agy_config/config.json"
@@ -260,6 +265,11 @@ resolves_to() {
   [ "$actual" = "$expected" ]
 }
 
+directly_links_to() {
+  [ -L "$1" ] || return 1
+  [ "$(readlink "$1")" = "$2" ]
+}
+
 memory_path=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().as_posix())' "$MEMORY_DIR")
 export REAL_PYTHON="$(command -v python3)"
 for interpreter in python3 python; do
@@ -303,13 +313,17 @@ if [ -n "${persist_home:-}" ]; then
     assert "Scoop persist has $mod manifest" resolves_to "$persist_home/mods/$mod/mod.json" "$DOTFILES/herdr-app/mods/$mod/mod.json"
   done
 fi
-assert "Claude CLAUDE.md is linked" resolves_to "$HOME_DIR/.claude/CLAUDE.md" "$DOTFILES/claude/CLAUDE.md"
+for path in "${instruction_paths[@]}"; do
+  assert "checkout $path shares the instructions" resolves_to "$DOTFILES/$path" "$DOTFILES/agent-shared/AGENTS.md"
+done
+assert "Claude CLAUDE.md is linked" directly_links_to "$HOME_DIR/.claude/CLAUDE.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Claude settings are linked" resolves_to "$HOME_DIR/.claude/settings.json" "$DOTFILES/claude/settings.json"
 assert "Claude skills are linked" test -f "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
 assert "Claude commands are linked" resolves_to "$HOME_DIR/.claude/commands" "$DOTFILES/claude/commands"
-assert "OpenCode reads the shared instructions" resolves_to "$CONFIG_DIR/opencode/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
+assert "Claude rules are linked" resolves_to "$HOME_DIR/.claude/rules" "$DOTFILES/claude/rules"
+assert "OpenCode reads the shared instructions" directly_links_to "$CONFIG_DIR/opencode/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "OpenCode plugins are linked" resolves_to "$CONFIG_DIR/opencode/plugin" "$DOTFILES/opencode/plugin"
-assert "Codex AGENTS.md is linked" resolves_to "$HOME_DIR/.codex/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
+assert "Codex AGENTS.md is linked" directly_links_to "$HOME_DIR/.codex/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Codex config is linked" resolves_to "$HOME_DIR/.codex/config.toml" "$DOTFILES/codex/config.toml"
 assert "Codex skills are linked" test -f "$HOME_DIR/.codex/skills/review-gate/SKILL.md"
 assert "personal skills are linked" resolves_to "$HOME_DIR/.agent-shared/skills" "$DOTFILES/agent-shared/skills"
@@ -383,7 +397,7 @@ assert "Claude memory uses the canonical private repo" resolves_to "$HOME_DIR/.c
 assert "Codex memory uses the canonical private repo" resolves_to "$HOME_DIR/.codex/memory" "$MEMORY_DIR"
 assert "shared memory uses the canonical private repo" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
 assert "compatibility link resolves to shared tools" resolves_to "$HOME_DIR/.agents" "$HOME_DIR/.agent-shared"
-assert "Antigravity uses shared instructions" resolves_to "$agy_config/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
+assert "Antigravity uses shared instructions" directly_links_to "$agy_config/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Antigravity hook adapter is linked" resolves_to "$agy_config/hooks" "$DOTFILES/antigravity/hooks"
 for file in GEMINI.md hooks.json skills.json; do
   assert "Antigravity uses the tracked $file" resolves_to "$agy_config/$file" "$DOTFILES/antigravity/$file"
