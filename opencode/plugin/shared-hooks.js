@@ -61,6 +61,9 @@ export default Plugin.define({
       }
       add(herdr)
       add(skill)
+      add(`ブラウザーの操作や画面確認が必要になったら、操作前に opencode-browse skill を開いて従ってください。
+一覧に出ない場合は、読み取りが許可されている OpenCode 設定ディレクトリの skills/opencode-browse/SKILL.md を read ツールで開いてください。設定ディレクトリは通常 ~/.config/opencode です。XDG_CONFIG_HOME があればその配下の opencode です。
+PowerShell で読む場合は [Console]::OutputEncoding = [Text.Encoding]::UTF8 を設定してから Get-Content -Encoding utf8 -LiteralPath を使ってください。本文を読めない場合はブラウザー操作を止めてください。`)
       // モデル切替後も毎回確認し、個人記憶は会話履歴に書き込まない。
       if (!memoryEnabled(event.model)) {
         sessions.delete(event.sessionID)
