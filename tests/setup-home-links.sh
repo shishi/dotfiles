@@ -41,6 +41,7 @@ printf '{}\n' >"$DOTFILES/claude/settings.json"
 printf '{}' >"$DOTFILES/claude/keybindings.json"
 printf '#!/bin/sh\n' >"$DOTFILES/claude/statusline.sh"
 cp "$SETUP" "$DOTFILES/setup.sh"
+cp "$REPO/Brewfile" "$DOTFILES/" || exit 1
 cp "$REPO/.gitattributes" "$DOTFILES/"
 agy_config="$HOME_DIR/.gemini/config"
 mkdir -p "$agy_config/projects" "$agy_config/plugins/kata" "$agy_config/plugins/local"
