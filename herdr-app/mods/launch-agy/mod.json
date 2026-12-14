@@ -5,7 +5,7 @@
     "props": {
       "name": "Antigravity",
       "fish": ["fish", "-lic", "agy"],
-      "nushell": ["nu", "-e", "agy"]
+      "pwsh": ["pwsh", "-NoExit", "-Command", "agy"]
     }
   }
 }

@@ -5,7 +5,7 @@
     "props": {
       "name": "Claude Code",
       "fish": ["fish", "-lic", "claude"],
-      "nushell": ["nu", "-e", "claude"]
+      "pwsh": ["pwsh", "-NoExit", "-Command", "claude"]
     }
   }
 }
