@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 set -eu
 [ "$(git config --local --get dotfiles.portabilityCheck || :)" = true ] || exit 0
 repo_root=$(git rev-parse --show-toplevel)

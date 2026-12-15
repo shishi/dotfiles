@@ -166,7 +166,7 @@ class MemoryDecisionTest(unittest.TestCase):
 
     def test_default_set_returns_before_push_and_consecutive_saves_all_publish(self):
         hook = self.remote / "hooks/pre-receive"
-        hook.write_text("#!/bin/sh\nsleep 3\n", encoding="utf-8")
+        hook.write_text("#!/usr/bin/env bash\nsleep 3\n", encoding="utf-8")
         hook.chmod(0o755)
         for key, value in ((KEY, "Choose D.\n"), ("shell.second", "Second.\n"), ("shell.third", "Third.\n")):
             started = time.monotonic()

@@ -55,7 +55,7 @@ out=$(tm_excerpt "$work/claude.jsonl" 8)
 ok "抜粋は指定した長さで切る"
 
 if [ -d /proc/self/fd ]; then
-  sh -c 'printf started; sleep 30; :' > "$work/task.output" 2>&1 &
+  bash -c 'printf started; sleep 30; :' > "$work/task.output" 2>&1 &
   task=$!
   sleep 1
   out=$(tm_activity "$work/task.output")

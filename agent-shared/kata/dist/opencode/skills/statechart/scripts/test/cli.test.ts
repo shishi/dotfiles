@@ -172,7 +172,7 @@ const unsetNode = () => {
   const bin = launcherTools();
   fs.writeFileSync(
     path.join(bin, "node"),
-    '#!/bin/sh\necho "No version is set for node." >&2\nexit 1\n',
+    '#!/usr/bin/env bash\necho "No version is set for node." >&2\nexit 1\n',
     { mode: 0o755 },
   );
   return bin;
@@ -182,7 +182,7 @@ const fakeBun = (version: string) => () => {
   const bin = launcherTools();
   fs.writeFileSync(
     path.join(bin, "bun"),
-    `#!/bin/sh\n[ "$1" = --version ] && echo ${version} && exit\necho "$1"\n`,
+    `#!/usr/bin/env bash\n[ "$1" = --version ] && echo ${version} && exit\necho "$1"\n`,
     { mode: 0o755 },
   );
   return bin;
@@ -1188,7 +1188,7 @@ test("a file that appears in --out while TLC runs is kept, and the command stops
   const java = path.join(path.dirname(out), "java.sh");
   fs.writeFileSync(
     java,
-    `#!/bin/sh\nmkdir -p ${JSON.stringify(out)}\n` +
+    `#!/usr/bin/env bash\nmkdir -p ${JSON.stringify(out)}\n` +
       `[ -e ${JSON.stringify(mine)} ] || echo mine > ${JSON.stringify(mine)}\n` +
       `exec ${JSON.stringify(path.join(here, "java.ts"))} "$@"\n`,
     { mode: 0o755 },

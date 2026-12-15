@@ -33,7 +33,7 @@ install_hook() (
   dispatcher=$(mktemp "$hook_dir/$name.install.XXXXXX")
   trap 'rm -f "$dispatcher"; if [ -n "$previous" ] && [ ! -e "$hook" ]; then mv "$previous" "$hook"; fi' EXIT
   {
-    printf '#!/bin/sh\n%s\nset -eu\n' "$marker"
+    printf '#!/usr/bin/env bash\n%s\nset -eu\n' "$marker"
     printf 'hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)\n'
     printf '"$hook_dir/%s.dotfiles" "$@"\n' "$name"
     if [ -n "$previous" ]; then
@@ -109,7 +109,7 @@ else
       continue
     fi
     (set -C; cat > "$hook") <<'SH'
-#!/bin/sh
+#!/usr/bin/env bash
 # managed by dotfiles: skill sources
 if git hook list "$(basename "$0")" 2>/dev/null | grep -Fxq dotfiles-skill-sources; then exit 0; fi
 runner="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"

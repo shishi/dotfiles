@@ -29,9 +29,9 @@ class AgentGitHooksTest(unittest.TestCase):
         self.config = Path(self.temporary.name) / "gitconfig"
         self.config.write_text("", encoding="utf-8")
         for key, value in [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgSign", "false"),
-                           ("hook.agent-commit-msg.command", "sh " + shlex.quote((BIN / "agent-commit-msg.sh").as_posix())),
+                           ("hook.agent-commit-msg.command", "bash " + shlex.quote((BIN / "agent-commit-msg.sh").as_posix())),
                            ("hook.agent-commit-msg.event", "commit-msg"),
-                           ("hook.agent-pre-commit.command", "sh " + shlex.quote((BIN / "agent-pre-commit.sh").as_posix())),
+                           ("hook.agent-pre-commit.command", "bash " + shlex.quote((BIN / "agent-pre-commit.sh").as_posix())),
                            ("hook.agent-pre-commit.event", "pre-commit")]:
             subprocess.run(["git", "config", "--file", str(self.config), key, value], check=True)
         config = self.config
@@ -118,7 +118,7 @@ class AgentGitHooksTest(unittest.TestCase):
 
     def test_repository_hook_still_runs(self):
         hook = self.root / ".git/hooks/commit-msg"
-        hook.write_text("#!/bin/sh\necho repo >> \"$(git rev-parse --git-dir)/ran\"\n")
+        hook.write_text("#!/usr/bin/env bash\necho repo >> \"$(git rev-parse --git-dir)/ran\"\n")
         hook.chmod(0o755)
         self.assertEqual(self.commit("fix: run both hooks").returncode, 0)
         self.assertTrue((self.root / ".git/ran").exists())

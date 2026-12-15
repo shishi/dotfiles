@@ -20,10 +20,10 @@ awk '/既定はこの形/ { want = 1; next }
 
 mkdir -p "$tmp/home/.agent-shared/bin" "$tmp/bin"
 ln -s "$root/agent-shared/bin/agent-run-record.sh" "$tmp/home/.agent-shared/bin/agent-run-record.sh"
-printf '#!/bin/sh\necho stub-model\n' > "$tmp/home/.agent-shared/bin/codex-model"
+printf '#!/usr/bin/env bash\necho stub-model\n' > "$tmp/home/.agent-shared/bin/codex-model"
 # 偽の codex: -o の後ろのファイルへ本文を書き、イベントを 1 行出し、STUB_RC で終わる。
 cat > "$tmp/bin/codex" <<'STUB'
-#!/bin/sh
+#!/usr/bin/env bash
 : > "$REVIEW_OUTPUT.started"
 while [ "$#" -gt 0 ]; do
   [ "$1" = -o ] && { shift; printf 'レビュー本文\n' > "$1"; }
@@ -34,7 +34,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
 exit "${STUB_RC:-0}"
 STUB
 # 偽の秘密情報検査: 入力ファイルを --files-only で渡されなければ 2、STUB_LEAK が 1 なら検出したとして 1 で終わる。
-printf '#!/bin/sh\n[ "$1" = --files-only ] && [ "$2" = "$REVIEW_INPUT" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' > "$tmp/home/.agent-shared/bin/scan-agent-secrets.sh"
+printf '#!/usr/bin/env bash\n[ "$1" = --files-only ] && [ "$2" = "$REVIEW_INPUT" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' > "$tmp/home/.agent-shared/bin/scan-agent-secrets.sh"
 chmod +x "$tmp/home/.agent-shared/bin/codex-model" "$tmp/bin/codex"
 
 run() { # shell stub_rc [tee-fails] → 終了コードを出力し、記録の exit_code を $tmp/last、標準出力の最終行を $tmp/body に残す
@@ -45,7 +45,7 @@ run() { # shell stub_rc [tee-fails] → 終了コードを出力し、記録の 
   printf 'prompt\n' > "$dir/input"
   REVIEW_INPUT=$dir/input REVIEW_OUTPUT=$dir/out REVIEW_EVENTS=$dir/events REVIEW_LOG=$dir/log \
     HOME=$tmp/home XDG_STATE_HOME=$dir/state PATH=$tmp/bin:$PATH STUB_RC=$rc \
-    "$shell" "$tmp/snippet" > "$dir/stdout" 2>/dev/null
+    "$shell" $([ "$shell" = zsh ] && echo -d) "$tmp/snippet" > "$dir/stdout" 2>/dev/null
   echo $?
   tail -n 1 "$dir/stdout" > "$tmp/body"
   record=$(cat "$dir/out.run-record" 2>/dev/null)

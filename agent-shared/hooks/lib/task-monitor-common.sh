@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 tm_progress_criteria() {
   sed -n '/^<!-- shared-progress -->$/,/^<!-- end-shared-progress -->$/ { /^<!-- /d; p; }' \
     "$HOOK_DIR/task-monitor-judge-prompt.md"

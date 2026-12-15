@@ -58,7 +58,7 @@ for candidate in python3 python; do
 done
 printf '#!/usr/bin/env bash\nexit 9\n' >"$TMP/nopy/python3"
 # ホストに python が無くても、起動できる python を 1 つ用意して試す
-printf '#!/bin/sh\nexec "%s" "$@"\n' "$real_python" >"$TMP/nopy/python"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$real_python" >"$TMP/nopy/python"
 chmod +x "$TMP/nopy/python3" "$TMP/nopy/python"
 out=$(PATH="$TMP/nopy:$PATH" observe 'gh pr edit 1 --body-file -')
 check '起動できない python3 があっても、起動できる python で確認する' "$out" '本文を取得した'

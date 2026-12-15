@@ -406,7 +406,7 @@ jobs_drained() {
     && [ ! -e "$CLONE/.git/memory-write-jobs.lock" ] && [ ! -e "$CLONE/.git/memory-write.lock" ]
 }
 failed_job() { [ -n "$(ls -A "$CLONE/.git/memory-write-failed" 2>/dev/null)" ]; }
-slow_push() { printf '#!/bin/sh\nsleep %s\n' "$1" >"$ORIGIN/hooks/pre-receive"; chmod +x "$ORIGIN/hooks/pre-receive"; }
+slow_push() { printf '#!/usr/bin/env bash\nsleep %s\n' "$1" >"$ORIGIN/hooks/pre-receive"; chmod +x "$ORIGIN/hooks/pre-receive"; }
 seed_patch() { # $1=CORE.md に追記する行 $2=出力先。$SEED の HEAD を基準にする
   git -C "$SEED" checkout -q -- CORE.md
   printf '\n- %s\n' "$1" >>"$SEED/CORE.md"

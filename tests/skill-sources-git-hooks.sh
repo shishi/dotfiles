@@ -28,7 +28,7 @@ git clone -q "$upstream" "$checkout"
 
 printf './\tUpdated\thttps://example.org/two\n' > "$source_file"
 printf 'from pathlib import Path\nPath("worktree-generator-ran").touch()\n' > agent-shared/bin/skill-sources.py
-printf '#!/bin/sh\ntouch worktree-runner-ran\n' > agent-shared/git-hooks/refresh-skill-sources
+printf '#!/usr/bin/env bash\ntouch worktree-runner-ran\n' > agent-shared/git-hooks/refresh-skill-sources
 git add .
 git -c commit.gpgSign=false commit -qm updated
 
@@ -37,7 +37,7 @@ write_existing_hooks() {
   mkdir -p "$directory"
   for name in post-checkout post-merge; do
     cat > "$directory/$name" <<'SH'
-#!/bin/sh
+#!/usr/bin/env bash
 set -eu
 name=$(basename "$0")
 test -f "$(dirname "$0")/$name.support"
@@ -106,7 +106,7 @@ export ORIGINAL_GIT
 ORIGINAL_GIT=$(command -v git)
 mkdir "$tmp/legacy-bin"
 cat > "$tmp/legacy-bin/git" <<'SH'
-#!/bin/sh
+#!/usr/bin/env bash
 previous=
 for arg do
   if [ "$previous" = hook ] && [ "$arg" = list ]; then exit 129; fi
