@@ -3,6 +3,23 @@
 set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
+# macOS の OS 付属 bash (/bin/bash) が起こしたプロセスは、SIP のため ps -E で環境変数を読めない。
+# この試験は hook が見る「Codex 役のこのスクリプト」の子プロセスの環境変数を読むので、スクリプト自身も
+# 環境変数を読める bash (Nix や Homebrew 製) で動かす。見つからなければ、確かめようがないので skip する
+if [ "$(uname -s)" = Darwin ]; then
+  case $(realpath "$BASH" 2>/dev/null || echo "$BASH") in
+    /bin/* | /usr/bin/*)
+      for candidate in $(type -aP bash) /run/current-system/sw/bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash; do
+        real=$(realpath "$candidate" 2>/dev/null) || real=$candidate
+        case $real in /bin/* | /usr/bin/*) continue ;; esac
+        [ -x "$candidate" ] && exec "$candidate" "$0" "$@"
+      done
+      echo "skip: 環境変数を読める bash が無い (macOS 付属の bash は ps -E で環境変数を出さない)"
+      exit 0 ;;
+  esac
+fi
+
 HOOK="$HOOK_DIR/task-monitor.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor-codex-test.XXXXXX")
 pids=()

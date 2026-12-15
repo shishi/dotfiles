@@ -36,7 +36,7 @@ def main():
     for entry in (data.get("extraKnownMarketplaces") or {}).values():
         source = entry.get("source") or {}
         if source.get("source") == "directory" and is_absolute(source.get("path") or ""):
-            source["path"] = Path(os.path.relpath(source["path"], base)).as_posix()
+            source["path"] = Path(os.path.relpath(os.path.realpath(source["path"]), base)).as_posix()
     sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return 0
 
