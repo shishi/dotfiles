@@ -8,6 +8,20 @@ case "$hook_dir" in /* | ?:/*) ;; *) hook_dir="$repo_root/$hook_dir" ;; esac
 mkdir -p "$hook_dir"
 git config --local dotfiles.portabilityCheck true
 
+migrate_dispatcher() (
+  hook="$hook_dir/$1"
+  [ -f "$hook" ] && [ ! -L "$hook" ] || exit 0
+  {
+    IFS= read -r shebang && [ "$shebang" = '#!/bin/sh' ] || exit 0
+    IFS= read -r marker && [ "$marker" = "# managed by dotfiles: $2" ] || exit 0
+  } < "$hook"
+  dispatcher=$(mktemp "$hook.install.XXXXXX")
+  trap 'rm -f "$dispatcher"' EXIT
+  cp -p "$hook" "$dispatcher"
+  sed '1s|^#!/bin/sh$|#!/usr/bin/env bash|' "$hook" > "$dispatcher"
+  mv -f "$dispatcher" "$hook"
+)
+
 # $1 の hook を、既存の hook を残したまま、この repo の検査を先に呼ぶ入口に置き換える。
 install_hook() (
   name=$1
@@ -51,6 +65,7 @@ install_hook() (
 )
 
 install_hook pre-commit
+migrate_dispatcher pre-commit 'portability dispatcher'
 
 # 以前の版がこの repo に入れた commit-msg の入口を外す。件名の検査は個人の git 設定の hook
 # (hook.agent-commit-msg) がどの repo でも行う。入口が保存していた元の hook があれば元の名前に戻す。
@@ -69,6 +84,10 @@ retire_hook() (
   rm -f "$hook.dotfiles"
 )
 retire_hook commit-msg
+migrate_dispatcher commit-msg 'portability dispatcher'
+for name in post-checkout post-merge; do
+  migrate_dispatcher "$name" 'skill sources'
+done
 
 runtime="$(git rev-parse --git-common-dir)/dotfiles-hooks"
 if [ -L "$runtime" ]; then
