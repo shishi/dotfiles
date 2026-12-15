@@ -32,25 +32,39 @@ description: 継続して使う個人方針・好み・訂正や、環境の知�
 ## 決定の取得と保存
 
 1. キーと出典は `~/.agent-shared/bin/memory-decision list`、値は `~/.agent-shared/bin/memory-decision get KEY` で取得します。両方に同じ `--scope` を指定できます。範囲は `global`・`project:SLUG`・`env:NAME`・`project:SLUG/env:NAME` です。環境名は明示します。プロジェクトと環境を指定すると、両方 → プロジェクト → 環境 → 全体の順で値を探します。
-2. 一件だけなら、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡します。未登録の決定を既存の話題に加えるには `--file FILE.md` を付けます。撤回は `unset KEY --scope SCOPE` です。どちらもコマンド自身が下記の `--patch` helper で保存するので、helper を重ねて実行しません。複数の決定と事例を直す場合は一時 clone でまとめて編集し、一度だけ保存します。
+2. 一件だけなら、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡します。未登録の決定を既存の話題に加えるには `--file FILE.md` を付けます。撤回は `unset KEY --scope SCOPE` です。どちらもコマンド自身が下記の helper で保存し、push を待たずに返るので、helper を重ねて実行しません。完了まで待つ必要があるときだけ `--wait` を付けます。複数の決定と事例を直す場合は一時 clone でまとめて編集し、一度だけ保存します。
 3. Markdown では値の段落・箇条の直前に `<!-- decision: KEY -->` を置きます。`projects/SLUG.md` の既定は `project:SLUG`、ほかは `global` です。異なる範囲は `<!-- decision: KEY scope=project:SLUG -->` のように指定します。値や行番号が変わっても同じキーを使います。更新・撤回は印の直後の段落・箇条全体に及ぶため、事例は別の段落に印なしで残します。
 
 ## 書き込み
 
 以下の `~/.agent-shared/memory` は記憶 repo の場所です。更新後に `setup.sh` を実行していない端末や、そこが記憶 repo を指さない場合は、`~/.claude/memory`・`~/.codex/memory` または `bash ~/.agent-shared/bin/resolve-memory-dir.sh` の出力から記憶 repo を選びます。以降のコマンドにもそのパスを使います。
 
-明示的な記憶依頼と小規模更新は親が実行します。日常の保存は元の作業と並行できて親の待ち時間が減る場合だけ委譲し、親のターン内に完了と lock 解放を確認します。対象がなければ空ファイルや no-op commit は作りません。
+保存で利用者を待たせません。保存すると決めたら、保存を始めたことと、失敗したときは次の入力で知らせることを 1 秒以内に利用者へ返し、元の作業か対話へ戻ります。保存済みとは書きません。保存は `~/.agent-shared/bin/memory-write-queue.sh` が記憶 repo の `.git/memory-write-jobs/` に積み、端末から切り離した 1 つの worker が積まれた順に同期・commit・push します。
 
-1. 記憶 repo で `git rev-parse 'main^{commit}'` を実行し、完全な commit ID を控えます。その版の `CONVENTIONS.md` で保存基準・形式・ブランチ制約を確認します。同じ版を読んでいれば再読は不要です。記憶 repo は直接編集せず、Git 管理外の一時 clone の `main` を基準版にそろえます。
+- 子を待たずにターンを終えられる CLI (Claude Code) では、先に `bash ~/.agent-shared/bin/memory-write-queue.sh pending "<保存する内容の要旨>"` で保存予定の印を残し、出力されたパスを控えます。そのうえで下記の手順 1〜3 を背景で動く子エージェントに渡します。子には保存する内容・適用範囲・置き先・印のパスとこの手順を渡し、判断が要るときは patch を作る前に親へ返させます。親は判断を済ませて保存を続けるなら印を引き継ぎ、保存をやめるなら印を消します。前の保存の子が `QUEUED` を返すまで次の保存の子は起動せず、その間に決まった保存は完了通知の後に渡します。子の完了通知で分かるのは積んだところまでです。push の失敗は次の入力で警告されます。
+- 実行中の子が残るとターンを終えられない CLI (Codex) では、親が手順 1〜3 を行います。印は不要です。
+- 単独の `memory-decision set`・`unset` は操作を積んで直ちに返るので、そのまま実行します。直後に `get` で値を確かめるときなど、完了まで待つ必要があるときだけ `--wait` を付けます。
+
+対象がなければ空ファイルや no-op commit は作りません。
+
+1. 先に積まれた保存より古い版で編集しないよう、`bash ~/.agent-shared/bin/memory-write-queue.sh wait-idle` で裏の保存が終わるのを待ちます。積まれた保存が無ければ直ちに返ります。次に記憶 repo で `git rev-parse 'main^{commit}'` を実行し、完全な commit ID を控えます。その版の `CONVENTIONS.md` で保存基準・形式・ブランチ制約を確認します。同じ版を読んでいれば再読は不要です。記憶 repo は直接編集せず、Git 管理外の一時 clone の `main` を基準版にそろえます。
 2. [improving-memory](../improving-memory/SKILL.md) で決定・事例を編集し、使う場面で取得できることを確かめます。一時 clone のルートで、新規ファイルには `git add -N -- <新規の相対パス>...` を実行します。`git diff --binary --no-renames <基準 commit> -- <変更する相対パス>...` で `a/` と `b/` のパスを持つ patch を作ります。通常の `diff -u` や一時パスを含む差分は渡しません。
-3. 次のコマンドを一度実行します。helper が preflight・同期・基準版の照合・patch 適用・指定パスの stage・commit・push・remote ancestry の検証・lock 解放を担います。単独の preflight や `git add -A`、`commit -a` は使いません。判断待ちに lock を保持しません。
+3. 次のコマンドを一度実行します。印を残していなければ `--pending` を省きます。コマンドは patch の範囲を確かめて job に積み、印を消して `QUEUED <job>` を返します。worker は `memory-write-finish.sh` で preflight・同期・patch 適用・指定パスの stage・commit・push・remote ancestry の検証・lock 解放を行います。同期後の版が基準版と違えば (別の端末や別のセッションが先に保存した場合)、判断をやり直すために失敗として残します。1 件の処理は 15 分で打ち切ります。単独の preflight や `git add -A`、`commit -a` は使いません。判断待ちに lock を保持しません。
 
    ```bash
-   bash ~/.agent-shared/bin/memory-write-finish.sh --patch ~/.agent-shared/memory "$memory_base_commit" "$memory_patch_file" "memory: <WHY>" <変更する相対パス>...
+   bash ~/.agent-shared/bin/memory-write-queue.sh patch --pending "$memory_pending_mark" ~/.agent-shared/memory "$memory_base_commit" "$memory_patch_file" "memory: <WHY>" <変更する相対パス>...
    ```
 
-**基準版が変わった場合**、helper は適用前に終了します。新しい確定版を取り、増減・変更した資料が編集先・参照先・同じ判断を扱う記述に及ぶか調べます。根拠が変わった判断と検証だけをやり直し、原文・適用条件・比較相手が同じ結果は再利用します。全体整理では [memory-consolidate](../memory-consolidate/SKILL.md) の監査も新しい版で行います。変更と検証結果を確かめて patch を作り直します。
+**`QUEUED` が返った場合**、自分の一時 patch と clone を削除します。patch は job に複写済みです。完了の確認に diff・status・log・remote を見直したり、独立レビューを重ねたりしません。
 
-**helper が非ゼロで終了した場合**、patch を保持し、stderr と記憶 repo の dirty・ahead・lock を確認します。未適用なら同期後の基準版からやり直します。適用後なら未公開内容を保全し、状態と patch の場所を報告して `CONVENTIONS.md` の復旧条件に従います。dirty・ahead で停止する規約なら本人の判断を待ちます。lock 外で restore・reset・rebase せず、release 失敗後の recovery 状態も無断で削除しません。
+**コマンドが非ゼロで終了した場合**、job は積まれていません。stderr から原因を直して呼び直します。
 
-**成功した場合**、自分の一時 patch と clone を削除します。小規模更新は status 0 で完了です。異常出力があるときだけ、helper が確認できなかった対象を調べます。diff・status・log・全文や remote の再確認、独立レビューは重ねません。
+**裏の保存の失敗・滞留を警告された場合**、毎入力の記憶検索の先頭に出る場所を調べます。
+
+- `memory-write-failed/` の job は、`log` と `patch` (`memory-decision` の操作なら `args` と `stdin`) を読みます。
+  - patch が当たらなかった場合や基準版が変わって止まった場合は、最新の確定版を取ります。増減・変更した資料が編集先・参照先・同じ判断を扱う記述に及ぶか調べ、根拠が変わった判断と検証だけをやり直して patch を作り直し、手順 3 で積み直します。原文・適用条件・比較相手が同じ結果は再利用します。全体整理では [memory-consolidate](../memory-consolidate/SKILL.md) の監査も新しい版で行います。
+  - commit 後に失敗した場合 (push の失敗など) は、未公開内容を保全し、状態と patch の場所を報告して `CONVENTIONS.md` の復旧条件に従います。dirty・ahead で停止する規約なら本人の判断を待ちます。lock 外で restore・reset・rebase せず、release 失敗後の recovery 状態も無断で削除しません。
+- `memory-write-jobs/` に 10 分以上残る job は、まず `memory-write-jobs.lock/pid` の worker が生きているかを確かめます。生きていれば処理中か順番待ちなので job を消さず、`memory-write-worker.log` と各 job の `log` で待っている相手を調べます。worker がいなければ `bash ~/.agent-shared/bin/memory-write-queue.sh resume` で切り離した worker を起動し直します。
+- 10 分以上残る `.pending-*` の印のうち、自分や実行中の子が持つものでない印は、積まれる前に止まった保存です。印の要旨から手順 1 をやり直し、積んだら印を消します。
+
+復旧を終えた `memory-write-failed/` の job と印は削除します。

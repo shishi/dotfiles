@@ -109,6 +109,9 @@ def main():
             sub.add_argument("--scope", default="global", required=name in ("set", "unset"))
         if name == "audit":
             sub.add_argument("--patch", type=Path, help="check the proposed patch against committed main")
+        if name in ("set", "unset"):
+            sub.add_argument("--wait", action="store_true",
+                             help="sync before reading and wait until the decision is pushed")
         if name == "set":
             sub.add_argument("--file", help="existing indexed Markdown file for a new decision")
     args = parser.parse_args()
@@ -118,7 +121,16 @@ def main():
         parser.error("invalid scope")
     repo = resolve_repo()
     writing = args.command in ("set", "unset")
+    # 既定は操作を裏の worker に積んで直ちに返る。worker が最新版で --wait として実行するので、
+    # 続けて保存しても互いの差分は衝突しない。
+    if writing and not args.wait:
+        argv = [a for a in sys.argv[1:]]
+        value = sys.stdin.buffer.read() if args.command == "set" else b""
+        subprocess.run([BASH, BIN / "memory-write-queue.sh", "decision", *argv],
+                       input=value, stdout=subprocess.DEVNULL, check=True)
+        return
     if writing:
+        subprocess.run([BASH, BIN / "memory-write-queue.sh", "wait-idle"], check=True)
         subprocess.run([BASH, BIN / "memory-write-preflight.sh", repo, "--read-sync"],
                        stdout=subprocess.DEVNULL, check=True)
     snapshot = git(repo, "rev-parse", "--verify", "main^{commit}").strip()

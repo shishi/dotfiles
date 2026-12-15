@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -49,6 +50,8 @@ class MemoryDecisionTest(unittest.TestCase):
         self.git("-C", self.repo, "commit", "-am", "fixture")
 
     def cli(self, *args, value=None, status=0):
+        if args and args[0] in ("set", "unset"):
+            args = (*args, "--wait")
         result = subprocess.run([sys.executable, CLI, *args], input=value, text=True, capture_output=True, env=self.env)
         self.assertEqual(result.returncode, status, result.stderr)
         return result.stdout
@@ -160,6 +163,27 @@ class MemoryDecisionTest(unittest.TestCase):
         self.assertEqual(self.git("-C", self.remote, "show", "main:shell.md"), "New experience.\n")
         self.assertIn(MARK + "New local choice.", self.git("-C", self.remote, "show", "main:projects/demo.md"))
         self.assertEqual(self.cli("get", KEY, "--scope", "project:other"), "Use A.\n")
+
+    def test_default_set_returns_before_push_and_consecutive_saves_all_publish(self):
+        hook = self.remote / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nsleep 3\n", encoding="utf-8")
+        hook.chmod(0o755)
+        for key, value in ((KEY, "Choose D.\n"), ("shell.second", "Second.\n"), ("shell.third", "Third.\n")):
+            started = time.monotonic()
+            result = subprocess.run([sys.executable, CLI, "set", key, "--scope", "global"], input=value,
+                                    text=True, capture_output=True, env=self.env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertLess(time.monotonic() - started, 1.0)
+        jobs = self.repo / ".git/memory-write-jobs"
+        deadline = time.monotonic() + 60
+        while any(not p.name.startswith(".") for p in jobs.iterdir()) or (self.repo / ".git/memory-write-jobs.lock").exists():
+            self.assertLess(time.monotonic(), deadline, "background saves did not finish")
+            time.sleep(0.1)
+        self.assertFalse((self.repo / ".git/memory-write-failed").exists())
+        core = self.git("-C", self.remote, "show", "main:CORE.md")
+        for expected in (MARK + "Choose D.", "<!-- decision: shell.second -->\nSecond.",
+                         "<!-- decision: shell.third -->\nThird."):
+            self.assertIn(expected, core)
 
 
 if __name__ == "__main__":
