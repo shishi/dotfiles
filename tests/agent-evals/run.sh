@@ -41,7 +41,7 @@ done
 command -v docker > /dev/null || { echo "docker is required" >&2; exit 2; }
 
 out=$(mktemp -d /tmp/agent-eval-XXXXXX)
-started=$(date -Iseconds)
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 run_id=${out##*/}
 
 # 起動した時点の Git のインデックスを tree として一度だけ固定する (git write-tree)。以後の種類の検査と書き出しは、
@@ -83,8 +83,10 @@ for f in agent-shared/bin/scan-agent-secrets.sh agent-shared/bin/codex-model; do
   mv "$out/index/$f" "$out/judge-bin/"
 done
 rm -rf "$out/index"
+sha256=(sha256sum)
+command -v sha256sum >/dev/null || sha256=(shasum -a 256)
 digest_of() { # $1=ディレクトリ。並べ替えはロケールによらない
-  (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+  (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 "${sha256[@]}" | "${sha256[@]}" | cut -d' ' -f1)
 }
 runner_digest=$(digest_of "$out/suite")
 udir=$out/suite/$unit
@@ -136,10 +138,10 @@ if [ "$with" = 1 ]; then
     *) echo "unknown type: $type" >&2; exit 2 ;;
   esac
 fi
-kit_digest=$( { [ -d "$out/kit" ] && find "$out/kit" -type f -print0 | LC_ALL=C sort -z | xargs -0 cat; [ -f "$out/instructions.md" ] && cat "$out/instructions.md"; true; } | sha256sum | cut -d' ' -f1)
+kit_digest=$( { [ -d "$out/kit" ] && find "$out/kit" -type f -print0 | LC_ALL=C sort -z | xargs -0 cat; [ -f "$out/instructions.md" ] && cat "$out/instructions.md"; true; } | "${sha256[@]}" | cut -d' ' -f1)
 
 # イメージ。Dockerfile と、イメージに入れる台本の内容から名前を決め、無ければ作る
-image_tag=$(cat "$out/suite/Dockerfile" "$out/suite/lib/browser-wrapper.sh" "$out/suite/lib/script-trace.py" | sha256sum | cut -c1-16)
+image_tag=$(cat "$out/suite/Dockerfile" "$out/suite/lib/browser-wrapper.sh" "$out/suite/lib/script-trace.py" | "${sha256[@]}" | cut -c1-16)
 image=agent-evals:$image_tag
 if ! docker image inspect "$image" > /dev/null 2>&1; then
   echo "building $image (first time only)" >&2
@@ -187,7 +189,10 @@ chmod 700 "$secrets"
 
 # 終了したら、この起動のコンテナーとログインの写しをすべて消す
 cleanup() {
-  docker ps -aq --filter "label=agent-eval-run=$run_id" | xargs -r docker rm -f > /dev/null 2>&1 || true
+  local cid
+  for cid in $(docker ps -aq --filter "label=agent-eval-run=$run_id"); do
+    docker rm -f "$cid" > /dev/null 2>&1 || true
+  done
   rm -rf "${secrets:?}"
 }
 # 中断されたら、止める印を置いて新しいコンテナーを作らせず、各試行のプロセスの組を止めて終わりを待ってから、
@@ -197,7 +202,7 @@ on_interrupt() {
   trap '' INT TERM
   touch "$out/stopping"
   local p
-  for p in "${pids[@]}"; do kill -TERM -- "-$p" 2> /dev/null || true; done
+  for p in ${pids[@]+"${pids[@]}"}; do kill -TERM -- "-$p" 2> /dev/null || true; done
   wait || true
   cleanup
   # 止めた docker の CLI が送った作成の要求を、デーモンがこの後で終えることがあるので、少し待ってもう一度回収する
@@ -237,7 +242,7 @@ judge() { # $1=記録先 (eval/)
     return
   fi
   rm -rf "${j:?}"
-  timeout 1200 docker start -a "$cid" > "$ev/judge-container.log" 2>&1 || true
+  bash "$out/suite/lib/timeout.sh" 1200 docker start -a "$cid" > "$ev/judge-container.log" 2>&1 || true
   receive "$cid" /judge/out/judge.json "$ev/judge.json" 100000 || jq -n '{status: "error", reason: "the judge wrote no result"}' > "$ev/judge.json"
   receive "$cid" /judge/out/judge-out.md "$ev/judge-out.md" 1000000 || true
   receive "$cid" /judge/out/judge-input.md "$ev/judge-input.md" 2000000 || true
@@ -268,7 +273,7 @@ run_one() { # $1=試行番号
       docker create --label "agent-eval-run=$run_id" -e CLAUDE_CODE_OAUTH_TOKEN --hostname eval "$image" bash /eval/private/trial.sh)
     docker cp "$d/in/." "$cid:/eval" > /dev/null
     rm -rf "$d/in"
-    timeout 6000 docker start -a "$cid" > "$ev/container.log" 2>&1 || true
+    bash "$out/suite/lib/timeout.sh" 6000 docker start -a "$cid" > "$ev/container.log" 2>&1 || true
     # 受け取るのは、試行がトークンの置き換えを済ませて返却用の場所 (return/) に置いたものだけ。verdict.json が
     # 無ければ (置き換えの失敗・コンテナーの異常終了)、ほかのファイルも受け取らない
     if receive "$cid" /eval/private/return/verdict.json "$ev/verdict.json" 100000; then
@@ -315,7 +320,7 @@ done
 condition=$([ "$with" = 1 ] && echo with || echo without)
 printf '%s\n' "${runs_json[@]}" | jq -s --arg unit "$unit" --arg condition "$condition" --arg rev "${rev:-index}" --arg tree "$index_tree" \
   --arg head "$(git -C "$repo" rev-parse HEAD)" --arg dirty "$( [ -n "$source_path" ] && [ -z "$rev" ] && git -C "$repo" status --porcelain -- "$source_path" | head -c 2000 || true)" \
-  --arg kit "$kit_digest" --arg runner "$runner_digest" --arg image "$image" --arg image_id "$image_id" --arg started "$started" --arg finished "$(date -Iseconds)" \
+  --arg kit "$kit_digest" --arg runner "$runner_digest" --arg image "$image" --arg image_id "$image_id" --arg started "$started" --arg finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   '{unit: $unit, condition: $condition, instructions_from: $rev, index_tree: $tree, repo_head: $head, uncommitted_instruction_changes: $dirty,
     instructions_sha256: $kit, tests_sha256: $runner, image: $image, image_id: $image_id, started: $started, finished: $finished, runs: .}' > "$out/record.json"
 printf '%s (%s): %s runs, %s failures, %s errors. artifacts: %s\n' "$unit" "$condition" "$count" "$fails" "$errors" "$out"

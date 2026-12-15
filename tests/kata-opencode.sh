@@ -45,8 +45,8 @@ if command -v opencode >/dev/null; then
   cd "$test_home"
   export HOME="$test_home" XDG_CONFIG_HOME="$test_home/.config"
   export XDG_DATA_HOME="$test_home/data" XDG_STATE_HOME="$test_home/state" XDG_CACHE_HOME="$test_home/cache"
-  timeout 120 opencode --standalone debug agents 2>/dev/null \
-    | grep -q '"id": "kata-agent"'
+  bash "$repo/tests/agent-evals/lib/timeout.sh" 120 opencode --standalone debug agents \
+    | grep '"id": "kata-agent"' >/dev/null
   echo "PASS: opencode discovers the kata-agent from the managed config tree"
 
   server_password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
