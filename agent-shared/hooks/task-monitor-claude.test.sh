@@ -4,10 +4,10 @@ set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 HOOK="$HOOK_DIR/task-monitor.sh"
-work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor-claude-test.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor claude.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export TASK_MONITOR_STATE_DIR="$work/state" TASK_MONITOR_TASKS_DIR="$work/tasks" TASK_MONITOR_MINUTE=0
-export TASK_MONITOR_JUDGE="bash $work/judge.sh"
+export TASK_MONITOR_JUDGE="$work/judge.sh"
 mkdir -p "$work/tasks"
 
 fail() { echo "not ok: $1" >&2; exit 1; }

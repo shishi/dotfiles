@@ -199,6 +199,31 @@ class PortabilityTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / 'custom-hook-calls').read_text(), 'ran\n')
 
+    def test_reinstall_migrates_managed_sh_hooks_to_bash(self):
+        self.git('config', 'core.hooksPath', 'custom hooks')
+        hooks = self.root / 'custom hooks'
+        hooks.mkdir()
+        previous = hooks / 'pre-commit.previous.abc123'
+        previous.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> calls\n', newline='')
+        previous.chmod(0o755)
+        dispatcher = hooks / 'pre-commit'
+        dispatcher.write_text('#!/bin/sh\n# managed by dotfiles: portability dispatcher\nset -eu\n'
+                              'hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)\n'
+                              '"$hook_dir/pre-commit.dotfiles" "$@"\n'
+                              'if [ -x "$hook_dir/pre-commit.previous.abc123" ]; then exec "$hook_dir/pre-commit.previous.abc123" "$@"; fi\n',
+                              newline='')
+        dispatcher.chmod(0o755)
+        for name in ['post-checkout', 'post-merge']:
+            self.write('custom hooks/' + name, '#!/bin/sh\n# managed by dotfiles: skill sources\nexit 0\n')
+            (hooks / name).chmod(0o755)
+        self.install()
+        self.install()
+        for name in ['pre-commit', 'post-checkout', 'post-merge']:
+            with self.subTest(name=name):
+                self.assertEqual((hooks / name).read_text().splitlines()[0], '#!/usr/bin/env bash')
+        self.git('hook', 'run', 'pre-commit', '--', 'one two', 'three')
+        self.assertEqual((self.root / 'calls').read_text(), 'one two\nthree\n')
+
     def test_skill_changes_refresh_the_local_table_without_staging_worktree_changes(self):
         self.install()
         cache = self.root / '.git/skill-sources.tsv'
