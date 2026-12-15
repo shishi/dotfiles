@@ -247,6 +247,9 @@ def main():
 
     lines = [f"[記憶検索] 確定済み記憶の語句検索: {len(documents)}件一致、本文取得{len(selected)}件。",
              "現在のユーザー指示と AGENTS.md が記憶より優先。候補外も索引で探す。"]
+    # inject-memory.sh が渡す、裏の保存 (memory-write-queue.sh) の失敗・滞留の警告。
+    if os.environ.get("MEMORY_QUEUE_WARNING"):
+        lines[:0] = os.environ["MEMORY_QUEUE_WARNING"].splitlines()
     hook = Path(__file__).resolve().parent.parent / "inject-memory.sh"
     lookup_command = f"bash {shlex.quote(str(hook))} {shlex.quote(repo)} lookup"
     # 索引は入力のたびに同じ本文を足すと、長い会話ではその繰り返しがコンテキストを埋める。同じ会話に

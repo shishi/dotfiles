@@ -2,7 +2,7 @@
 # CLI metadata を private な実行単位JSONLへ保存する振る舞いを確認する。
 set -eu
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-fixture=$(mktemp -d)
+fixture=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$fixture"' EXIT
 export XDG_STATE_HOME="$fixture/state"
 export RECORD_TEST_MKTEMP="$(command -v mktemp)"

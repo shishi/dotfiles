@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Re-sourcing config must preserve the running shell's environment.
 set -eu
+
+command -v fish >/dev/null 2>&1 || { echo "skip: fish が無い"; exit 0; }
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 fixture_dir="$(mktemp -d "${TMPDIR:-/tmp}/fish-reload.XXXXXX")"
 trap 'rm -rf "$fixture_dir"' EXIT

@@ -10,25 +10,38 @@ DOTFILES="$TMP/dotfiles"
 HOME_DIR="$TMP/home"
 CONFIG_DIR="$TMP/config"
 mkdir -p \
-  "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" \
-  "$DOTFILES/claude" "$DOTFILES/agent-shared/skills" \
-  "$DOTFILES/wezterm" "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" \
-  "$DOTFILES/nushell" \
-  "$HOME_DIR/.emacs.d" "$CONFIG_DIR"
-cp "$REPO/setup.sh" "$DOTFILES/setup.sh"
-printf 'user config\n' >"$HOME_DIR/.emacs.d/init.el"
-printf '' >"$DOTFILES/nushell/config.nu"
-printf '' >"$DOTFILES/nushell/env.nu"
-printf '#!/usr/bin/env bash\nexit 1\n' >"$DOTFILES/agent-shared/bin/resolve-memory-dir.sh"
+  "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/nushell" \
+  "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/opencode/kata" \
+  "$DOTFILES/opencode/plugin" "$DOTFILES/opencode/themes" \
+  "$HOME_DIR/.emacs.d" "$CONFIG_DIR" "$TMP/bin" || exit 1
+cp "$REPO/setup.sh" "$DOTFILES/setup.sh" || exit 1
+touch "$DOTFILES/opencode/opencode.json" "$DOTFILES/opencode/AGENTS.md" \
+  "$DOTFILES/nushell/config.nu" "$DOTFILES/nushell/env.nu" \
+  "$DOTFILES/.vimrc" "$DOTFILES/.gvimrc" "$TMP/gitconfig" || exit 1
+printf 'user config\n' >"$TMP/init.el" || exit 1
+cp "$TMP/init.el" "$HOME_DIR/.emacs.d/init.el" || exit 1
 
-# Keep the per-user app folders inside the fixture too, so the run never relinks real settings.
-HOME="$HOME_DIR" XDG_CONFIG_HOME="$CONFIG_DIR" REMOTE_CONTAINERS=false \
+cat >"$TMP/bin/fail-ssh" <<'EOF'
+#!/usr/bin/env bash
+printf 'SSH argument: %s\n' "$@" >&2
+exit 1
+EOF
+chmod +x "$TMP/bin/fail-ssh" || exit 1
+
+# The missing WezTerm directory stops setup after the Emacs step.
+HOME="$HOME_DIR" XDG_CONFIG_HOME="$CONFIG_DIR" REMOTE_CONTAINERS=false PATH="$TMP/bin:$PATH" \
   APPDATA="$TMP/appdata" LOCALAPPDATA="$TMP/localappdata" HERDR_APP_HOME="$TMP/herdr-app-home" \
-  GIT_SSH_COMMAND=false bash "$DOTFILES/setup.sh" >/dev/null 2>&1
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_COUNT=0 GIT_CONFIG_PARAMETERS= \
+  GIT_ALLOW_PROTOCOL=ssh GIT_SSH_COMMAND=fail-ssh GIT_SSH_VARIANT=ssh \
+  bash "$DOTFILES/setup.sh" >"$TMP/setup.log" 2>&1
 
-if [ -f "$HOME_DIR/.emacs.d/init.el" ] && [ ! -L "$HOME_DIR/.emacs.d" ]; then
+if grep -Fxq "SSH argument: git-upload-pack 'shishi/emacs.git'" "$TMP/setup.log" &&
+   [ ! -L "$HOME_DIR/.emacs.d" ] &&
+   [ ! -L "$HOME_DIR/.emacs.d/init.el" ] &&
+   cmp -s "$TMP/init.el" "$HOME_DIR/.emacs.d/init.el"; then
   echo "PASS=1 FAIL=0"
 else
+  cat "$TMP/setup.log" >&2
   echo "PASS=0 FAIL=1"
   exit 1
 fi

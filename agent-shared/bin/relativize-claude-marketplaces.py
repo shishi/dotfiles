@@ -31,7 +31,7 @@ def main():
             continue
         path = source.get("path") or ""
         if path and is_absolute(path):
-            source["path"] = Path(os.path.relpath(path, base)).as_posix()
+            source["path"] = Path(os.path.relpath(os.path.realpath(path), base)).as_posix()
             changed = True
     if changed:
         settings.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

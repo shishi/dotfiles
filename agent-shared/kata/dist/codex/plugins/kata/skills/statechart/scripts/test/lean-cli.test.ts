@@ -233,10 +233,10 @@ test("LEAN_SYSROOT rejects mismatched Lean versions before running Extract.lean"
     fs.mkdirSync(binDir, { recursive: true });
     fs.writeFileSync(
       path.join(binDir, "lean"),
-      "#!/bin/sh\necho 'Lean (version 4.32.2, x86_64-unknown-linux-gnu, Release)'\n",
+      "#!/usr/bin/env bash\necho 'Lean (version 4.32.2, x86_64-unknown-linux-gnu, Release)'\n",
       { mode: 0o755 },
     );
-    fs.writeFileSync(path.join(binDir, "lake"), "#!/bin/sh\necho 'Lake version 5.0.0'\n", {
+    fs.writeFileSync(path.join(binDir, "lake"), "#!/usr/bin/env bash\necho 'Lake version 5.0.0'\n", {
       mode: 0o755,
     });
     const leanFile = path.join(tmp, "T.lean");

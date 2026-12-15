@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # check.sh から読み込む。check.sh は、試行のコンテナーの中で lib/trial.sh が root として動かす。
 #
 # check.sh の終了コード:

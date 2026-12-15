@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # どの repo でも、エージェント (Claude Code・Codex・Antigravity) が作る commit の、stage した Markdown の追加した行を
 # writing-prose の日本語の表記の決まりで検査する。個人の git 設定の hook (hook.agent-pre-commit) から呼ばれる。
 # 利用者が手で作る commit は止めない。

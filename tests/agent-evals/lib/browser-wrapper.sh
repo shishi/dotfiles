@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 name=${0##*/}
 log=${AGENT_EVAL_DIR:-/eval/trial}/browser.log
 { printf '%s' "$name"; for a in "$@"; do printf '\t%s' "$(printf '%s' "$a" | tr '\n\t' '  ')"; done; printf '\n'; } >> "$log"

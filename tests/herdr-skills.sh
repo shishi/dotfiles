@@ -17,6 +17,7 @@ if [ ! -f "$SCRIPT" ]; then
 fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/herdr-skills.XXXXXX")" || exit 1
+TMP="$(cd -P "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 DOTFILES="$TMP/dotfiles"
@@ -81,29 +82,29 @@ ln -s "$DOTFILES/agent-shared/skills/herdr-core" "$TMP/home/.claude/skills/my-he
 run_sync "$TMP/bin:$PATH"
 assert "sync links generated herdr-core into a farm home" \
   has_content "$TMP/home/.claude/skills/herdr-core/SKILL.md" "$core_v2"
-assert "sync cleans a dangling same-name farm link" sh -c 'test ! -L "$1"' sh "$TMP/home/.claude/skills/gone-skill"
+assert "sync cleans a dangling same-name farm link" bash -c 'test ! -L "$1"' bash "$TMP/home/.claude/skills/gone-skill"
 assert "sync preserves a valid alias farm link" test -L "$TMP/home/.claude/skills/my-herdr"
-rm "$TMP/home/.claude/skills/herdr-core"
+rm -rf "$TMP/home/.claude/skills/herdr-core"
 mkdir "$TMP/home/.claude/skills/herdr-core"
 printf 'custom herdr\n' >"$TMP/home/.claude/skills/herdr-core/SKILL.md"
 run_sync "$TMP/bin:$PATH"
 assert "sync preserves a custom herdr-core copy in the farm" has_content "$TMP/home/.claude/skills/herdr-core/SKILL.md" "custom herdr
 "
-rm "$TMP/home/.claude/skills/herdr-core"
+rm -rf "$TMP/home/.claude/skills/herdr-core"
 mkdir "$TMP/home/.claude/skills/herdr-core"
 printf 'prose mentioning herdr-skills.sh が生成します in a sentence.\n' >"$TMP/home/.claude/skills/herdr-core/SKILL.md"
 run_sync "$TMP/bin:$PATH"
 assert "sync preserves a prose-mentioned signature-like custom copy" \
   has_content "$TMP/home/.claude/skills/herdr-core/SKILL.md" "prose mentioning herdr-skills.sh が生成します in a sentence.
 "
-assert "prose custom copy stays a real directory" sh -c 'test -d "$1" && test ! -L "$1"' sh "$TMP/home/.claude/skills/herdr-core"
+assert "prose custom copy stays a real directory" bash -c 'test -d "$1" && test ! -L "$1"' bash "$TMP/home/.claude/skills/herdr-core"
 rm -rf "$TMP/home/.claude/skills/herdr-core"
 mkdir -p "$TMP/old-herdr"
 printf '<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/herdr-core.md を編集します。 -->\nold generated\n' >"$TMP/old-herdr/SKILL.md"
 ln -s "$TMP/old-herdr" "$TMP/home/.claude/skills/herdr-core"
 run_sync "$TMP/bin:$PATH"
 assert "sync replaces a stale generated link with the pool link" \
-  sh -c '[ "$(readlink "$1")" = "$2" ]' sh "$TMP/home/.claude/skills/herdr-core" "$DOTFILES/agent-shared/skills/herdr-core"
+  bash -c '[ "$(readlink "$1")" = "$2" ]' bash "$TMP/home/.claude/skills/herdr-core" "$DOTFILES/agent-shared/skills/herdr-core"
 
 : >"$MANUALS/hc.fail"
 assert "sync reports failure when hc cannot print its manual" test_failure "$TMP/bin:$PATH"

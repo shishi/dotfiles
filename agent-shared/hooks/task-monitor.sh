@@ -120,13 +120,15 @@ monitor_codex() {
   # 別のセッションにも同じ名前の子がいるため、親 (parent_thread_id) がこのセッションのものだけを見る。
   # 同じ名前の子を作り直した場合に備え、いちばん新しい rollout の子を選ぶ
   resolve_agent() {
-    local r id best= newest=
+    local r id best= newest= rollouts
+    rollouts=$(find "$sessions" -name 'rollout-*.jsonl' -mmin -1440 2>/dev/null)
     while IFS= read -r r; do
+      [ -n "$r" ] || continue
       # Git Bash は / で始まる引数を Windows のパスに書き換えるため、宛先の agent_path を書き換えずに渡す
       id=$(head -n 1 "$r" | MSYS2_ARG_CONV_EXCL="*" jq -r --arg t "$1" --arg sid "$sid" '.payload | select(.parent_thread_id == $sid)
         | select(.id == $t or .agent_path == $t or (.agent_path // "" | endswith("/" + $t))) | .id' 2>/dev/null)
       [ -n "$id" ] && { [ -z "$newest" ] || [ "$r" -nt "$newest" ]; } && best=$id newest=$r
-    done < <(find "$sessions" -name 'rollout-*.jsonl' -mmin -1440 2>/dev/null)
+    done <<<"$rollouts"
     [ -n "$best" ] && printf '%s\n' "$best"
   }
   # プロセスの環境変数を 1 行 1 つで返す。プロセスが無ければ失敗する。読めなければ空を返す
@@ -252,7 +254,7 @@ monitor_codex() {
       [ -z "$notice" ] || notice=$'\n'"$notice"
       lines=0; [ -f "$transcript" ] && lines=$(wc -l < "$transcript")
       [ -f "$state/seen" ] || : > "$state/seen"
-      new=$(comm -23 <(printf '%s\n' "$items") "$state/seen")
+      new=$(printf '%s\n' "$items" | comm -23 - "$state/seen")
       if [ -n "$new" ]; then
         # 子の起動・再依頼は hook で 0 に戻している (その後の wait_agent で進んでいれば、それを使う)。
         # コマンドには起動時に戻す hook がないため、新しいコマンドがあればここで 0 に戻す
@@ -270,8 +272,8 @@ monitor_codex() {
       fi
       list=$(for i in $items; do
         case $i in
-          cmd-*) printf -- '- バックグラウンドのコマンド: %s\n' "$(jq -r .command "$run/$i")" ;;
-          agent-*) printf -- '- 子エージェント: %s\n' "${i#agent-}" ;;
+          (cmd-*) printf -- '- バックグラウンドのコマンド: %s\n' "$(jq -r .command "$run/$i")" ;;
+          (agent-*) printf -- '- 子エージェント: %s\n' "${i#agent-}" ;;
         esac
       done)
       if [ "$idle" -ge 3 ]; then
