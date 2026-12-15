@@ -15,7 +15,7 @@ monitor_claude() {
   cwd=$(jq -r '.cwd // empty' <<<"$in")
 
   # 新しいターン終了で数え直す。後から来た Stop が世代を書き換え、古い監視は次の 1 分の区切りで終わる。
-  gen=$(date +%s%N)
+  gen=$$
   printf '%s\n' "$gen" > "$state/gen"
 
   tasks=$(jq -c '[.background_tasks[]? | select(.type == "shell" or .type == "subagent")]' <<<"$in")
@@ -40,7 +40,7 @@ monitor_claude() {
 
   judge() {
     if [ -n "${TASK_MONITOR_JUDGE:-}" ]; then
-      $TASK_MONITOR_JUDGE
+      bash "$TASK_MONITOR_JUDGE"
     else
       "$py_bin" -I "$helper_dir/run-judge.py" "$JUDGE_TIMEOUT" "${cwd:-/}" claude -p --model haiku --setting-sources "" \
         --strict-mcp-config --tools "" --no-session-persistence \
