@@ -270,8 +270,8 @@ monitor_codex() {
       fi
       list=$(for i in $items; do
         case $i in
-          cmd-*) printf -- '- バックグラウンドのコマンド: %s\n' "$(jq -r .command "$run/$i")" ;;
-          agent-*) printf -- '- 子エージェント: %s\n' "${i#agent-}" ;;
+          (cmd-*) printf -- '- バックグラウンドのコマンド: %s\n' "$(jq -r .command "$run/$i")" ;;
+          (agent-*) printf -- '- 子エージェント: %s\n' "${i#agent-}" ;;
         esac
       done)
       if [ "$idle" -ge 3 ]; then
