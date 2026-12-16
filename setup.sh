@@ -732,6 +732,14 @@ fi
 install_herdr_app_files() {
   local dest="$1" mod
   [ -d "$dest" ] || prepare_config_home "$dest" || return 1
+  if [ "$(uname -s)" = Linux ] && [ ! -e "$dest/settings.json" ] && [ ! -L "$dest/settings.json" ]; then
+    (
+      settings=$(mktemp "$dest/.settings.json.XXXXXX") || exit 1
+      trap 'rm -f -- "$settings"' EXIT
+      cp -- "$DOTDIR/herdr-app/settings.linux.json" "$settings" &&
+        mv -nT -- "$settings" "$dest/settings.json"
+    ) || return 1
+  fi
   if [ "$herdr_config_os" = windows ]; then
     [ -d "$dest/mods" ] || prepare_config_home "$dest/mods" || return 1
     for mod in launch-codex launch-claude launch-agy; do

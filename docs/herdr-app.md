@@ -2,6 +2,8 @@
 
 `herdr-app/` には Herdr アプリのキー割当と mod を置いています。`setup.sh` が Herdr アプリのホーム (`~/.config/herdr-app`、または `HERDR_APP_HOME`) へ配備します。
 
+Linux では、アプリのホームに `settings.json` がないときだけ、`setup.sh` が `herdr-app/settings.linux.json` をコピーします。アプリでフォントや倍率を変更しても、保存した初期値は変わりません。`setup.sh` を再実行しても、既存の設定はそのままです。
+
 ## エージェントを新しいタブで起動する
 
 `Ctrl+;` に続けて `a` を押し、最後に起動するエージェントのキーを押します。

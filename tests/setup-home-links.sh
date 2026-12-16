@@ -115,6 +115,7 @@ printf '' >"$DOTFILES/herdr-core/config.unix.toml"
 printf '' >"$DOTFILES/herdr-core/config.windows.toml"
 printf '' >"$DOTFILES/herdr-core/hc-serve.herdr-env.conf"
 cp "$REPO/herdr-app"/keys.*.json "$DOTFILES/herdr-app/"
+cp "$REPO/herdr-app/settings.linux.json" "$DOTFILES/herdr-app/" || exit 1
 cp -R "$REPO/herdr-app/mods" "$DOTFILES/herdr-app/"
 app_home="$TMP/herdr-app-home"
 persist_home=
@@ -305,6 +306,15 @@ assert "Hunk config is linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTF
 assert "Hunk runtime stays local" grep -qx '{"local":true}' "$CONFIG_DIR/hunk/state.json"
 assert "herdr-core config is linked" resolves_to "$HERDR_CORE_CONFIG" "$HERDR_CORE_SOURCE"
 assert "Herdr app replaces the existing keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+if [ "$(uname -s)" = Linux ]; then
+  assert "Herdr App installs the Linux settings on first setup" cmp "$app_home/settings.json" "$REPO/herdr-app/settings.linux.json"
+  assert "Herdr App settings are a regular file" bash -c 'test -f "$1" && test ! -L "$1"' bash "$app_home/settings.json"
+  printf '{"font_size":19}\n' >"$TMP/herdr-app-local-settings.json"
+  rm -f "$app_home/settings.json"
+  cp "$TMP/herdr-app-local-settings.json" "$app_home/settings.json" || exit 1
+else
+  assert "Herdr App leaves settings to the app outside Linux" test ! -e "$app_home/settings.json"
+fi
 if [ -n "${persist_home:-}" ]; then
   assert "Scoop persist has the new keymap for the next upgrade" resolves_to "$persist_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
   for mod in launch-codex launch-claude launch-agy; do
@@ -465,6 +475,9 @@ assert "rerun keeps the installed kata link without another backup" test ! -e "$
 assert "rerun preserves real shared memory directory" grep -qx local "$HOME_DIR/.agent-shared/memory/keep"
 assert "setup reports skipped memory link" grep -Fq "$HOME_DIR/.agent-shared/memory is a real path; skip" "$TMP/setup.log"
 assert "rerun repairs a dangling keymap link" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+if [ "$(uname -s)" = Linux ]; then
+  assert "Herdr App keeps locally updated settings on rerun" cmp "$app_home/settings.json" "$TMP/herdr-app-local-settings.json"
+fi
 assert "rerun keeps Hunk config linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"
 if [ ! -e "$HOME_DIR/.claude.back.1" ] && [ ! -e "$HOME_DIR/.codex.back.1" ]; then
   ok "rerun keeps correct links without extra backups"
