@@ -89,9 +89,17 @@ Arena は設計案の比較に限定します。大規模な設計や複数の�
 
 ## モデルと推論強度
 
-設定は `profiles.json` にあり、生成物では `policies/models.json` です。設計・実装・調査・検証の役割ごとに、実行先の CLI とモデル・推論強度を指定できます。Arena では候補ごとに指定します。役割と CLI 別の既定値がどちらも `inherit` の場合は、同じ CLI では親セッションの設定を使い、別の CLI では既存の `agent-delegation` の担当・モデル設定を使います。
+設定は `profiles.json` にあり、生成物では `policies/models.json` です。設計・実装・調査・検証の役割ごとに、実行先の CLI とモデル・推論強度を指定できます。Arena では候補ごとに指定します。
 
-`kata-models` の役割設定が `profiles.json` に優先します。どちらにも指定がなければ継承設定を使います。共通 Skill は役割名を参照します。読み替え表は Claude Code では `model` と `effort`、Codex では `model` と `reasoning_effort` に変換します。Codex の現在のモデル名は dotfiles の `codex-model` スクリプトで解決します。設定したモデルが使えないときは、その旨を伝えます。別モデルへの切り替えには承認が必要です。上位モデルへの自動変更は行いません。`review-gate` は従来のモデル設定を使います。
+モデルと推論強度は個別に決めます。役割の設定が `inherit` なら、委譲先の CLI の既定値を使います。その値も `inherit` の場合は次の順で決めます。
+
+1. 別の CLI に渡す場合は、Arena の候補と判定役も含め、委譲先の手順で値を選んで起動時に渡します。
+2. 同じ CLI で動く Arena の候補は親から継承します。同じ CLI の子で利用者の `kata-models` に `inherit` と明記した項目も、起動引数を省いて親から継承します。
+3. その他の子には、Codex・Claude Code では委譲手順の作業別の表で値を選んで渡します。他の CLI では親から継承します。
+
+配布時の設定で作業別の選択に戻すには、該当する項目を `kata-models` から外します。
+
+`kata-models` の役割設定が `profiles.json` に優先します。共通 Skill は役割名を参照します。読み替え表は Claude Code では `model` と `effort`、Codex では `model` と `reasoning_effort` に変換します。Codex の現在のモデル名は dotfiles の `codex-model` スクリプトで解決します。設定したモデルが使えないときは、その旨を伝えます。別モデルへの切り替えには承認が必要です。上位モデルへの自動変更は行いません。`review-gate` は従来のモデル設定を使います。
 
 利用者が役割ごとのモデルを変えるときは `profiles.json` を直して再生成するか、`setup-kata` で `kata-models` ルールファイル (`~/.claude/rules/kata-models.md`、`~/.codex/kata-models.md`) を書きます。
 

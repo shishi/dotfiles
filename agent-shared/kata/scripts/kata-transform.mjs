@@ -369,8 +369,8 @@ Use [kata's installation procedure](../../docs/guide/01-setup.md#install-the-plu
 Open the installed adapter for your CLI and [Start a delegate](../../docs/harness/workflow.md#start-a-delegate). They define the role names, where the CLI reads its rule, and how settings reach the delegate.
 
 1. Read the existing per-CLI rule and the shipped \`policies/models.json\`. Show the effective settings for architecture, implementation, research, verification, the Arena candidates and the Arena cross-judge. Preserve existing values until the user changes them. Recognize older playbook names using the shipped legacy role map and keep the cross-judge separate from the candidates and general verification.
-2. Detect model and effort support in the target CLI. A budget changes the effort only for roles the user selects and may choose only a supported value. Keep inherited entries unless the user selects a value.
-3. Confirm the selections. In the CLI-specific rule, store a JSON code block with the profile structure, for example \`{"roles":{"research":{"harness":"inherit","model":"inherit","reasoning":"inherit"}}}\`. Preserve explicit per-playbook legacy lines for roles whose specialized choices were not changed. An omitted field keeps its profile value.
+2. Detect model and effort support in the target CLI. A budget changes the effort only for roles the user selects and may choose only a supported value. Keep existing overrides. Omit unselected fields instead of copying default values into the rule.
+3. Confirm the selections. In the CLI-specific rule, store a JSON code block with the profile structure, for example \`{"roles":{"research":{"reasoning":"medium"}}}\`. Preserve explicit per-playbook legacy lines for roles whose specialized choices were not changed. An omitted field keeps its profile value. For a native Codex or Claude Code child, write \`inherit\` only when the user wants the CLI default with parent inheritance as its fallback. Remove the override to return to task-based selection under the shipped defaults.
 4. Read the saved rule back and resolve the changed entries against the same CLI capability information before reporting what applies. Explain which settings can be verified only when the delegate runs.
 
 `);
@@ -431,7 +431,7 @@ Open [setup-kata](../../skills/setup-kata/SKILL.md) to configure the CLI, model 
     "If you accept, the skill creates a project-local verification skill using your CLI's project skill directory and proves it works. See [Verify and ship](./06-verify-and-ship.md#create-a-project-verification-skill) for when to create one.");
   replaceSection(files, guide01, "## Keep the cost in check", "Next: [Route work", `## Keep the cost in check
 
-Use [setup-kata](../../skills/setup-kata/SKILL.md) to choose a model and reasoning level for a role, or inherit the CLI's defaults. Arena runs only for design decisions that benefit from independent proposals. The existing review-gate chooses its own reviewers when the finished change needs code review.
+Use [setup-kata](../../skills/setup-kata/SKILL.md) to set a role's model or reasoning level. With the shipped defaults, native Codex and Claude Code work uses task-based selection for omitted fields. Explicitly inherited fields use the CLI default, then the parent setting. Arena runs only for design decisions that benefit from independent proposals. The existing review-gate chooses its own reviewers when the finished change needs code review.
 
 ## Run your first task
 
