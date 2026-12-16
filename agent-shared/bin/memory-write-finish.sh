@@ -76,6 +76,9 @@ link_physical="$(cd "$link" 2>/dev/null && pwd -P)" \
   || { warn "memory link does not resolve to the canonical repo"; exit 1; }
 
 if [ "$patch_mode" = true ]; then
+  # 前面の保存は、裏に積まれた保存が終わるまで待ってから lock を取る。
+  bash "$BIN_DIR/memory-write-queue.sh" wait-idle \
+    || { warn "queued memory saves are still running"; exit 1; }
   # Ownership stays in this process while the prepared patch is published.
   owns_lock=true
   handle="$(bash "$BIN_DIR/memory-write-preflight.sh" "$link")" \

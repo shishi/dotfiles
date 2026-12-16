@@ -36,10 +36,9 @@ mkdir -p \
 
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
 printf '{}\n' >"$DOTFILES/opencode/opencode.json"
-printf 'claude\n' >"$DOTFILES/claude/CLAUDE.md"
 printf '{}\n' >"$DOTFILES/claude/settings.json"
 printf '{}' >"$DOTFILES/claude/keybindings.json"
-printf '#!/bin/sh\n' >"$DOTFILES/claude/statusline.sh"
+printf '#!/usr/bin/env bash\n' >"$DOTFILES/claude/statusline.sh"
 cp "$SETUP" "$DOTFILES/setup.sh"
 cp "$REPO/Brewfile" "$DOTFILES/" || exit 1
 cp "$REPO/.gitattributes" "$DOTFILES/"
@@ -53,7 +52,7 @@ cp -R "$REPO/antigravity" "$DOTFILES/"
 cp "$TMP/public-settings.json" "$DOTFILES/antigravity/settings.json"
 mkdir -p "$DOTFILES/agent-shared/kata/dist"
 cp -R "$REPO/agent-shared/kata/dist/antigravity" "$DOTFILES/agent-shared/kata/dist/"
-cp "$REPO/codex/AGENTS.md" "$DOTFILES/codex/"
+cp "$REPO/agent-shared/AGENTS.md" "$DOTFILES/agent-shared/"
 for file in config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml; do
   printf '' >"$DOTFILES/codex/$file"
 done
@@ -71,16 +70,22 @@ for skill in agent-delegation review-gate; do
   mkdir -p "$DOTFILES/agent-shared/skills/$skill"
   cp "$REPO/agent-shared/skills/$skill/SKILL.md" "$DOTFILES/agent-shared/skills/$skill/" || exit 1
 done
-path="opencode/AGENTS.md"
-target="../codex/AGENTS.md"
-case "$(uname -s)" in
-  MINGW* | MSYS*)
-    printf %s "$target" >"$DOTFILES/$path"
-    oid=$(git -C "$DOTFILES" hash-object -w -- "$path") || exit 1
-    git -C "$DOTFILES" update-index --add --cacheinfo "120000,$oid,$path" || exit 1
-    ;;
-  *) ln -s "$target" "$DOTFILES/$path" || exit 1 ;;
-esac
+instruction_paths=(codex/AGENTS.md claude/CLAUDE.md opencode/AGENTS.md)
+for path in "${instruction_paths[@]}"; do
+  case "$(uname -s)" in
+    MINGW* | MSYS*)
+      if [ -L "$REPO/$path" ]; then
+        printf %s "$(readlink "$REPO/$path")" >"$DOTFILES/$path"
+      else
+        cp "$REPO/$path" "$DOTFILES/$path" || exit 1
+      fi
+      oid=$(git -C "$DOTFILES" hash-object -w -- "$path") || exit 1
+      git -C "$DOTFILES" update-index --add --cacheinfo "120000,$oid,$path" || exit 1
+      ;;
+    *) cp -P "$REPO/$path" "$DOTFILES/$path" || exit 1 ;;
+  esac
+done
+ln -s "$DOTFILES/codex/AGENTS.md" "$HOME_DIR/.codex/AGENTS.md"
 printf '{"mcpServers":{"local":{"command":"example"}}}\n' >"$TMP/mcp-original"
 cp "$TMP/mcp-original" "$agy_config/mcp_config.json"
 echo runtime >"$agy_config/config.json"
@@ -261,6 +266,11 @@ resolves_to() {
   [ "$actual" = "$expected" ]
 }
 
+directly_links_to() {
+  [ -L "$1" ] || return 1
+  [ "$(readlink "$1")" = "$2" ]
+}
+
 memory_path=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().as_posix())' "$MEMORY_DIR")
 export REAL_PYTHON="$(command -v python3)"
 for interpreter in python3 python; do
@@ -304,24 +314,28 @@ if [ -n "${persist_home:-}" ]; then
     assert "Scoop persist has $mod manifest" resolves_to "$persist_home/mods/$mod/mod.json" "$DOTFILES/herdr-app/mods/$mod/mod.json"
   done
 fi
-assert "Claude CLAUDE.md is linked" resolves_to "$HOME_DIR/.claude/CLAUDE.md" "$DOTFILES/claude/CLAUDE.md"
+for path in "${instruction_paths[@]}"; do
+  assert "checkout $path shares the instructions" resolves_to "$DOTFILES/$path" "$DOTFILES/agent-shared/AGENTS.md"
+done
+assert "Claude CLAUDE.md is linked" directly_links_to "$HOME_DIR/.claude/CLAUDE.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Claude settings are linked" resolves_to "$HOME_DIR/.claude/settings.json" "$DOTFILES/claude/settings.json"
 assert "Claude skills are linked" test -f "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
 assert "Claude commands are linked" resolves_to "$HOME_DIR/.claude/commands" "$DOTFILES/claude/commands"
-assert "OpenCode reads the shared instructions" resolves_to "$CONFIG_DIR/opencode/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
+assert "Claude rules are linked" resolves_to "$HOME_DIR/.claude/rules" "$DOTFILES/claude/rules"
+assert "OpenCode reads the shared instructions" directly_links_to "$CONFIG_DIR/opencode/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "OpenCode plugins are linked" resolves_to "$CONFIG_DIR/opencode/plugin" "$DOTFILES/opencode/plugin"
-assert "Codex AGENTS.md is linked" resolves_to "$HOME_DIR/.codex/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
+assert "Codex AGENTS.md is linked" directly_links_to "$HOME_DIR/.codex/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Codex config is linked" resolves_to "$HOME_DIR/.codex/config.toml" "$DOTFILES/codex/config.toml"
 assert "Codex skills are linked" test -f "$HOME_DIR/.codex/skills/review-gate/SKILL.md"
 assert "personal skills are linked" resolves_to "$HOME_DIR/.agent-shared/skills" "$DOTFILES/agent-shared/skills"
 assert "custom herdr-core copy stays readable from the claude farm" grep -Fxq 'custom herdr core' "$HOME_DIR/.claude/skills/herdr-core/SKILL.md"
-assert "custom herdr-core copy does not enter the pool" sh -c '! grep -Fxq "custom herdr core" "$1" 2>/dev/null' sh "$DOTFILES/agent-shared/skills/herdr-core/SKILL.md"
+assert "custom herdr-core copy does not enter the pool" bash -c '! grep -Fxq "custom herdr core" "$1" 2>/dev/null' bash "$DOTFILES/agent-shared/skills/herdr-core/SKILL.md"
 assert "custom herdr-app link stays readable from the claude farm" grep -Fxq 'custom herdr app' "$HOME_DIR/.claude/skills/herdr-app/SKILL.md"
 assert "custom codex herdr-core stays readable from the codex farm" grep -Fxq 'custom codex herdr' "$HOME_DIR/.codex/skills/herdr-core/SKILL.md"
 assert "setup migrates previously managed skills into the pool" test -f "$HOME_DIR/.claude/skills/deslop/.dotfiles-managed-skill"
 assert "setup migrates manifest-registered skills of any name into the pool" test -f "$HOME_DIR/.claude/skills/custom-managed/SKILL.md"
 assert "setup migrates the terminal-browser link into the pool" test -f "$HOME_DIR/.claude/skills/terminal-browser/SKILL.md"
-assert "setup materializes a linked managed skill into the pool" sh -c 'test -d "$1" && test ! -L "$1"' sh "$DOTFILES/agent-shared/skills/codexonly-managed"
+assert "setup materializes a linked managed skill into the pool" bash -c 'test -d "$1" && test ! -L "$1"' bash "$DOTFILES/agent-shared/skills/codexonly-managed"
 assert "previously codex-only managed skill is readable from the pool" test -f "$HOME_DIR/.codex/skills/codexonly-managed/SKILL.md"
 assert "setup migrates skills that only existed under .agent-shared/skills" test -f "$HOME_DIR/.claude/skills/agentonly-managed/SKILL.md"
 assert "single-host registered skills are not migrated into the pool" test ! -e "$DOTFILES/agent-shared/skills/single-only"
@@ -338,7 +352,7 @@ assert "same-name fork provenance replaces the pool link" grep -Fq 'https://exam
 assert "codex keeps the pool review-gate" test "$HOME_DIR/.codex/skills/review-gate/SKILL.md" -ef "$DOTFILES/agent-shared/skills/review-gate/SKILL.md"
 assert "claude fork provenance moves with the fork copy" test -f "$HOME_DIR/.claude/skills/forksrc.skill-source"
 assert "claude-only fork copy is preserved for claude when codex has no copy" grep -Fxq 'fork2 claude' "$HOME_DIR/.claude/skills/forksrc2/SKILL.md"
-assert "codex does not receive the claude fork copy" sh -c '! grep -Fxq "fork2 claude" "$1" 2>/dev/null' sh "$HOME_DIR/.codex/skills/forksrc2/SKILL.md"
+assert "codex does not receive the claude fork copy" bash -c '! grep -Fxq "fork2 claude" "$1" 2>/dev/null' bash "$HOME_DIR/.codex/skills/forksrc2/SKILL.md"
 assert "skill installed by sync on first setup reaches codex" test -f "$HOME_DIR/.codex/skills/freshsync/SKILL.md"
 assert "skill installed by sync on first setup reaches claude" test -f "$HOME_DIR/.claude/skills/freshsync/SKILL.md"
 assert "host farm links pool skills" test -f "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
@@ -358,17 +372,17 @@ assert "user subdir link in the farm is preserved" test -L "$HOME_DIR/.claude/sk
 ln -s "$DOTFILES/agent-shared/skills/gone-skill" "$HOME_DIR/.claude/skills/gone-skill"
 # gh skill --help を失敗させ、managed 同期の掃除に頼らず setup 自身の掃除で消えることを確かめる。
 mv "$TMP/bin/gh" "$TMP/bin/gh.real"
-printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/gh"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/bin/gh"
 chmod +x "$TMP/bin/gh"
 assert "setup rerun runs over a dangling farm link" run_setup
 mv "$TMP/bin/gh.real" "$TMP/bin/gh"
-assert "dangling same-name farm link is cleaned up" sh -c 'test ! -L "$1"' sh "$HOME_DIR/.claude/skills/gone-skill"
+assert "dangling same-name farm link is cleaned up" bash -c 'test ! -L "$1"' bash "$HOME_DIR/.claude/skills/gone-skill"
 mkdir -p "$DOTFILES/agent-shared/skills/adr"
 cp "$REPO/agent-shared/skills/adr/SKILL.md" "$DOTFILES/agent-shared/skills/adr/"
 ln -s "$DOTFILES/codex/skills/adr" "$HOME_DIR/.claude/skills/adr"
 assert "setup rerun runs over a dangling legacy farm link" run_setup
 assert "dangling legacy farm link is replaced with the pool link" \
-  sh -c '[ "$(readlink "$1")" = "$2" ]' sh "$HOME_DIR/.claude/skills/adr" "$DOTFILES/agent-shared/skills/adr"
+  bash -c '[ "$(readlink "$1")" = "$2" ]' bash "$HOME_DIR/.claude/skills/adr" "$DOTFILES/agent-shared/skills/adr"
 mkdir -p "$TMP/exttb/terminal-browser"
 ln -s "$TMP/exttb/terminal-browser" "$DOTFILES/agent-shared/skills/terminal-browser"
 ln -s "$DOTFILES/agent-shared/skills/terminal-browser/../gone-skill" "$HOME_DIR/.claude/skills/gone-skill"
@@ -384,7 +398,7 @@ assert "Claude memory uses the canonical private repo" resolves_to "$HOME_DIR/.c
 assert "Codex memory uses the canonical private repo" resolves_to "$HOME_DIR/.codex/memory" "$MEMORY_DIR"
 assert "shared memory uses the canonical private repo" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
 assert "compatibility link resolves to shared tools" resolves_to "$HOME_DIR/.agents" "$HOME_DIR/.agent-shared"
-assert "Antigravity uses shared instructions" resolves_to "$agy_config/AGENTS.md" "$DOTFILES/codex/AGENTS.md"
+assert "Antigravity uses shared instructions" directly_links_to "$agy_config/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Antigravity hook adapter is linked" resolves_to "$agy_config/hooks" "$DOTFILES/antigravity/hooks"
 for file in GEMINI.md hooks.json skills.json; do
   assert "Antigravity uses the tracked $file" resolves_to "$agy_config/$file" "$DOTFILES/antigravity/$file"
@@ -481,9 +495,9 @@ assert "real .agents bin link reaches shared tools" resolves_to "$HOME_DIR/.agen
 assert "real .agents hooks link reaches shared tools" resolves_to "$HOME_DIR/.agents/hooks" "$HOME_DIR/.agent-shared/hooks"
 assert "previous .agents skills files stay in place" test -f "$HOME_DIR/.agents/skills/junk.txt"
 assert "stale managed link under .agents/skills is replaced with the pool link" \
-  sh -c '[ "$(readlink "$1")" = "$2" ]' sh "$HOME_DIR/.agents/skills/deslop" "$HOME_DIR/.agent-shared/skills/deslop"
+  bash -c '[ "$(readlink "$1")" = "$2" ]' bash "$HOME_DIR/.agents/skills/deslop" "$HOME_DIR/.agent-shared/skills/deslop"
 assert "dangling legacy link under .agents/skills is replaced with the pool link" \
-  sh -c '[ "$(readlink "$1")" = "$2" ]' sh "$HOME_DIR/.agents/skills/review-gate" "$HOME_DIR/.agent-shared/skills/review-gate"
+  bash -c '[ "$(readlink "$1")" = "$2" ]' bash "$HOME_DIR/.agents/skills/review-gate" "$HOME_DIR/.agent-shared/skills/review-gate"
 rm -rf "$HOME_DIR/.agents"
 mkdir -p "$HOME_DIR/.agents/skills"
 printf 'junk2\n' >"$HOME_DIR/.agents/skills/junk2.txt"
@@ -491,13 +505,13 @@ ln -s "$DOTFILES/codex/skills/gone-parent/review-gate" "$HOME_DIR/.agents/skills
 ln -s "$HOME_DIR/.agent-shared/bin" "$HOME_DIR/.agents/bin"
 ln -s "$HOME_DIR/.agent-shared/hooks" "$HOME_DIR/.agents/hooks"
 assert "setup runs over .agents with only legacy links and a real skills directory" run_setup
-assert ".agents stays a real directory when skills is a real directory" sh -c 'test -d "$1" && test ! -L "$1"' sh "$HOME_DIR/.agents"
+assert ".agents stays a real directory when skills is a real directory" bash -c 'test -d "$1" && test ! -L "$1"' bash "$HOME_DIR/.agents"
 assert ".agents bin link is maintained beside a real skills directory" resolves_to "$HOME_DIR/.agents/bin" "$HOME_DIR/.agent-shared/bin"
 assert ".agents hooks link is maintained beside a real skills directory" resolves_to "$HOME_DIR/.agents/hooks" "$HOME_DIR/.agent-shared/hooks"
 assert ".agents skills reach the pool beside legacy links" test -f "$HOME_DIR/.agents/skills/review-gate/SKILL.md"
 assert "previous real skills directory files stay in place" test -f "$HOME_DIR/.agents/skills/junk2.txt"
 assert "dangling legacy link with a missing parent is replaced with the pool link" \
-  sh -c '[ "$(readlink "$1")" = "$2" ]' sh "$HOME_DIR/.agents/skills/review-gate" "$HOME_DIR/.agent-shared/skills/review-gate"
+  bash -c '[ "$(readlink "$1")" = "$2" ]' bash "$HOME_DIR/.agents/skills/review-gate" "$HOME_DIR/.agent-shared/skills/review-gate"
 rm -rf "$HOME_DIR/.agents"
 mkdir "$HOME_DIR/.agents"
 printf 'private\n' >"$HOME_DIR/.agents/..private"
@@ -506,7 +520,7 @@ ln -s "$HOME_DIR/.agent-shared/hooks" "$HOME_DIR/.agents/hooks"
 ln -s "$HOME_DIR/.agent-shared/skills" "$HOME_DIR/.agents/skills"
 assert "setup runs over .agents with a dotdot-prefixed file" run_setup
 assert "dotdot-prefixed file is preserved" test -f "$HOME_DIR/.agents/..private"
-assert ".agents stays real beside a dotdot-prefixed file" sh -c 'test -d "$1" && test ! -L "$1"' sh "$HOME_DIR/.agents"
+assert ".agents stays real beside a dotdot-prefixed file" bash -c 'test -d "$1" && test ! -L "$1"' bash "$HOME_DIR/.agents"
 assert ".agents bin link is maintained beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/bin" "$HOME_DIR/.agent-shared/bin"
 assert ".agents hooks link is maintained beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/hooks" "$HOME_DIR/.agent-shared/hooks"
 assert ".agents skills link reaches the pool beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/skills" "$HOME_DIR/.agent-shared/skills"
@@ -549,10 +563,10 @@ assert "setup rerun keeps the farm for migrated forks alone" run_setup
 assert "claude fork stays readable after rerun without single-host records" grep -Fxq 'fork claude' "$HOME_DIR/.claude/skills/forksrc/SKILL.md"
 assert "claude-only fork stays readable after rerun without single-host records" grep -Fxq 'fork2 claude' "$HOME_DIR/.claude/skills/forksrc2/SKILL.md"
 assert "same-name custom copy stays readable after rerun" grep -Fxq 'custom review-gate' "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
-assert "same-name custom copy stays a real directory" sh -c 'test -d "$1" && test ! -L "$1"' sh "$HOME_DIR/.claude/skills/review-gate"
+assert "same-name custom copy stays a real directory" bash -c 'test -d "$1" && test ! -L "$1"' bash "$HOME_DIR/.claude/skills/review-gate"
 assert "alias link to a migrated local skill stays readable" grep -Fxq 'z local' "$HOME_DIR/.claude/skills/a-local/SKILL.md"
 assert "alias link is repointed at the migrated copy" \
-  sh -c '[ "$(readlink "$1")" = "$2" ]' sh "$HOME_DIR/.claude/skills/a-local" "$HOME_DIR/.claude/skills/z-local"
+  bash -c '[ "$(readlink "$1")" = "$2" ]' bash "$HOME_DIR/.claude/skills/a-local" "$HOME_DIR/.claude/skills/z-local"
 assert "forksrc2 provenance moves with the fork copy" test -f "$HOME_DIR/.claude/skills/forksrc2.skill-source"
 
 # 配備前から利用者が許可していた場合を、新しい CLI 設定で試す。

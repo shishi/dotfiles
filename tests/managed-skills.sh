@@ -138,7 +138,7 @@ if run_manager add example/skills collision; then
   ng "add rejects an authored-skill collision before recording it"
 else
   assert "add rejects an authored-skill collision before recording it" \
-    sh -c '! grep -q "^collision[[:space:]]" "$1"' sh "$DOTFILES/agent-shared/managed-skills.tsv"
+    bash -c '! grep -q "^collision[[:space:]]" "$1"' bash "$DOTFILES/agent-shared/managed-skills.tsv"
 fi
 [ -n "$(grep '^collision[[:space:]]' "$DOTFILES/agent-shared/managed-skills.tsv" || true)" ] \
   && run_manager remove collision
@@ -192,9 +192,9 @@ if run_manager fork reviewer; then
   assert "retry preserves the recorded provenance" cmp "$TMP/expected-source" "$pool_reviewer.skill-source"
   assert "fork preserves a comment on the removed metadata fields" grep -Fxq 'metadata: {} # upstream metadata' "$pool_reviewer/SKILL.md"
   assert "fork preserves the current contents" grep -q '^local change$' "$pool_reviewer/SKILL.md"
-  assert "fork removes GitHub update metadata" sh -c '! grep -q "github-" "$1"' sh "$pool_reviewer/SKILL.md"
+  assert "fork removes GitHub update metadata" bash -c '! grep -q "github-" "$1"' bash "$pool_reviewer/SKILL.md"
   assert "fork makes the skill unmanaged" test ! -e "$pool_reviewer/.dotfiles-managed-skill"
-  assert "fork removes the desired-state record" sh -c '! grep -q "^reviewer[[:space:]]" "$1"' sh "$DOTFILES/agent-shared/managed-skills.tsv"
+  assert "fork removes the desired-state record" bash -c '! grep -q "^reviewer[[:space:]]" "$1"' bash "$DOTFILES/agent-shared/managed-skills.tsv"
 else
   ng "fork preserves the current contents"
   ng "fork removes GitHub update metadata"
@@ -211,7 +211,7 @@ printf 'local change\n' >>"$TMP/external-linkedfork/SKILL.md"
 run_manager list || ng "list completes for a linked pool copy"
 assert "list shows a linked pool copy as legacy" grep -Fq $'linkedfork\texample/skills\tlinkedfork\tclaude,codex\tshared=legacy' "$TMP/output"
 if run_manager fork linkedfork; then
-  assert "fork materializes a linked pool skill" sh -c 'test -d "$1" && test ! -L "$1"' sh "$POOL/linkedfork"
+  assert "fork materializes a linked pool skill" bash -c 'test -d "$1" && test ! -L "$1"' bash "$POOL/linkedfork"
   assert "materialized fork keeps local edits" grep -Fxq 'local change' "$POOL/linkedfork/SKILL.md"
   assert "materialized fork records provenance" test -f "$POOL/linkedfork.skill-source"
   assert "materialized fork is unmanaged" test ! -e "$POOL/linkedfork/.dotfiles-managed-skill"
@@ -365,7 +365,7 @@ printf 'mine agents\n' >"$HOME_DIR/.agents/skills/agentscollide/SKILL.md"
 if run_manager add example/skills agentscollide both; then
   ng "add rejects a same-name copy under .agents/skills"
 else
-  assert "add rejects a same-name copy under .agents/skills" sh -c '! grep -q "^agentscollide[[:space:]]" "$1"' sh "$DOTFILES/agent-shared/managed-skills.tsv"
+  assert "add rejects a same-name copy under .agents/skills" bash -c '! grep -q "^agentscollide[[:space:]]" "$1"' bash "$DOTFILES/agent-shared/managed-skills.tsv"
 fi
 
 mkdir -p "$HOME_DIR/.claude/skills/collidehome"
@@ -373,7 +373,7 @@ printf 'mine\n' >"$HOME_DIR/.claude/skills/collidehome/SKILL.md"
 if run_manager add example/skills collidehome both; then
   ng "add rejects a same-name farm copy"
 else
-  assert "add rejects a same-name farm copy" sh -c '! grep -q "^collidehome[[:space:]]" "$1"' sh "$DOTFILES/agent-shared/managed-skills.tsv"
+  assert "add rejects a same-name farm copy" bash -c '! grep -q "^collidehome[[:space:]]" "$1"' bash "$DOTFILES/agent-shared/managed-skills.tsv"
 fi
 
 mkdir -p "$HOME_DIR/.codex/skills/forksingle"
@@ -391,8 +391,8 @@ printf 'forksingle\texample/skills\tforksingle\tcodex\n' >>"$DOTFILES/agent-shar
 if run_manager fork forksingle; then
   assert "single-host fork releases the farm copy marker" test ! -e "$HOME_DIR/.codex/skills/forksingle/.dotfiles-managed-skill"
   assert "single-host fork records provenance beside the copy" test -f "$HOME_DIR/.codex/skills/forksingle.skill-source"
-  assert "single-host fork strips github metadata" sh -c '! grep -q "github-" "$1"' sh "$HOME_DIR/.codex/skills/forksingle/SKILL.md"
-  assert "single-host fork removes the manifest record" sh -c '! grep -q "^forksingle[[:space:]]" "$1"' sh "$DOTFILES/agent-shared/managed-skills.tsv"
+  assert "single-host fork strips github metadata" bash -c '! grep -q "github-" "$1"' bash "$HOME_DIR/.codex/skills/forksingle/SKILL.md"
+  assert "single-host fork removes the manifest record" bash -c '! grep -q "^forksingle[[:space:]]" "$1"' bash "$DOTFILES/agent-shared/managed-skills.tsv"
   assert "single-host fork is copied into the repo legacy dir" test -f "$DOTFILES/codex/skills/forksingle/SKILL.md"
   assert "single-host fork provenance is copied into the repo legacy dir" test -f "$DOTFILES/codex/skills/forksingle.skill-source"
   printf 'edited fork\n' >"$DOTFILES/codex/skills/forksingle/SKILL.md"
@@ -517,7 +517,7 @@ assert "remove releases a tracked marker" test ! -e "$TRACKED_SKILL/.dotfiles-ma
 if run_manager add example/skills brand-new claude; then
   ng "single-host add is rejected"
 else
-  assert "single-host add is rejected" sh -c '! grep -q "^brand-new[[:space:]]" "$1"' sh "$DOTFILES/agent-shared/managed-skills.tsv"
+  assert "single-host add is rejected" bash -c '! grep -q "^brand-new[[:space:]]" "$1"' bash "$DOTFILES/agent-shared/managed-skills.tsv"
 fi
 
 prepare_tracked_skill
@@ -531,7 +531,7 @@ assert "tracked add collision leaves the manifest unchanged" test "$(cat "$DOTFI
 
 mkdir -p "$DOTFILES/.git/dotfiles-hooks" "$HOME_DIR/.claude/skills/direct"
 cat > "$DOTFILES/.git/dotfiles-hooks/refresh-skill-sources" <<'SH'
-#!/bin/sh
+#!/usr/bin/env bash
 test -s "$HOME/.claude/skills/direct.skill-source" && printf 'ready\n' > .git/fork-refresh
 SH
 chmod +x "$DOTFILES/.git/dotfiles-hooks/refresh-skill-sources"
@@ -554,7 +554,7 @@ run_manager fork direct || ng "fork completes before refresh"
 assert "fork invokes the installed refresh hook with the new source available" test -s "$DOTFILES/.git/fork-refresh"
 assert "single-host fork does not enter the pool" test ! -e "$POOL/direct"
 assert "fork preserves the description and nested metadata examples" \
-  sh -c 'grep -Fxq "  github-repo-id: is required in our payload" "$1" && grep -Fxq "        github-ref: our example" "$1" && ! grep -Fq "12345" "$1"' sh "$HOME_DIR/.claude/skills/direct/SKILL.md"
+  bash -c 'grep -Fxq "  github-repo-id: is required in our payload" "$1" && grep -Fxq "        github-ref: our example" "$1" && ! grep -Fq "12345" "$1"' bash "$HOME_DIR/.claude/skills/direct/SKILL.md"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

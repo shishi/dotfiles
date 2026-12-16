@@ -24,19 +24,19 @@ extract "$refs/to-agy.md" "$tmp/to-agy.sh"
 home=$tmp/home
 mkdir -p "$home/.agent-shared/bin" "$home/.agent-shared/skills/agent-delegation" "$tmp/bin"
 ln -s "$root/agent-shared/bin/agent-run-record.sh" "$home/.agent-shared/bin/agent-run-record.sh"
-printf '#!/bin/sh\necho stub-model\n' > "$home/.agent-shared/bin/codex-model"
+printf '#!/usr/bin/env bash\necho stub-model\n' > "$home/.agent-shared/bin/codex-model"
 # 偽の秘密情報検査: prompt.md を --files-only で渡されなければ 2、STUB_LEAK=1 なら検出として 1。
-printf '#!/bin/sh\n[ "$1" = --files-only ] && [ "$2" = "$TEST_WORK/prompt.md" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' \
+printf '#!/usr/bin/env bash\n[ "$1" = --files-only ] && [ "$2" = "$TEST_WORK/prompt.md" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' \
   > "$home/.agent-shared/bin/scan-agent-secrets.sh"
 cp "$root/agent-shared/skills/agent-delegation/schema.json" "$home/.agent-shared/skills/agent-delegation/schema.json"
 # 必要なコマンドが無ければ起動しない (jq だけを PATH から外した入れ物で確かめる)
 mkdir -p "$tmp/nojq"
-for tool in bash sh cat mkdir rmdir cp date dirname head tail printf tr sed awk grep env mktemp rm; do
+for tool in bash cat mkdir rmdir cp date dirname head tail printf tr sed awk grep env mktemp rm; do
   found=$(command -v "$tool") && ln -sf "$found" "$tmp/nojq/$tool"
 done
 # 偽の codex: 起動の印を残し、-o の後ろへ STUB_OUT を書き、STUB_RC で終わる。
 cat > "$tmp/bin/codex" <<'STUB'
-#!/bin/sh
+#!/usr/bin/env bash
 : > "$TEST_WORK/started"
 while [ "$#" -gt 0 ]; do
   [ "$1" = -o ] && { shift; printf '%s\n' "$STUB_OUT" > "$1"; }
@@ -48,7 +48,7 @@ exit "${STUB_RC:-0}"
 STUB
 # 偽の claude: 起動の印を残し、STUB_OUT を結果として出し、STUB_RC で終わる。
 cat > "$tmp/bin/claude" <<'STUB'
-#!/bin/sh
+#!/usr/bin/env bash
 : > "$TEST_WORK/started"
 cat > "$TEST_WORK/received"
 printf '%s\n' "$STUB_OUT"
@@ -56,7 +56,7 @@ exit "${STUB_RC:-0}"
 STUB
 chmod +x "$home/.agent-shared/bin/codex-model" "$home/.agent-shared/bin/scan-agent-secrets.sh" "$tmp/bin/codex" "$tmp/bin/claude"
 cat > "$tmp/bin/agy" <<'STUB'
-#!/bin/sh
+#!/usr/bin/env bash
 while [ "$#" -gt 0 ]; do
   if [ -n "${AGY_HELP_FILE:-}" ]; then
     awk -v flag="$1" '$1 == flag {found=1} END {exit !found}' "$AGY_HELP_FILE" || exit 3

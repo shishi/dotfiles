@@ -1,1 +1,1 @@
-../codex/AGENTS.md
+../agent-shared/AGENTS.md

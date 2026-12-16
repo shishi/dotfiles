@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 self=$0
 while [ -L "$self" ]; do
   link=$(readlink "$self")

@@ -387,5 +387,193 @@ else
 fi
 bash "$LOCK_HELPER" release "$handle" || exit 1
 
+# memory-write-queue.sh は保存を job に積んで直ちに返り、切り離した worker が commit・push する。
+QUEUE="$REPO/agent-shared/bin/memory-write-queue.sh"
+# 条件が成り立つまで待ち、上限で失敗させる。
+wait_until() { # $1=上限秒 $2...=条件のコマンド
+  local limit=$1 waited=0
+  shift
+  until "$@"; do
+    [ "$waited" -ge $((limit * 10)) ] && return 1
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+}
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+origin_has() { git -C "$ORIGIN" show "main:${2:-CORE.md}" 2>/dev/null | grep -q "$1"; }
+jobs_drained() {
+  [ -z "$(find "$CLONE/.git/memory-write-jobs" -mindepth 1 -maxdepth 1 2>/dev/null)" ] \
+    && [ ! -e "$CLONE/.git/memory-write-jobs.lock" ] && [ ! -e "$CLONE/.git/memory-write.lock" ]
+}
+failed_job() { [ -n "$(ls -A "$CLONE/.git/memory-write-failed" 2>/dev/null)" ]; }
+slow_push() { printf '#!/usr/bin/env bash\nsleep %s\n' "$1" >"$ORIGIN/hooks/pre-receive"; chmod +x "$ORIGIN/hooks/pre-receive"; }
+seed_patch() { # $1=CORE.md に追記する行 $2=出力先。$SEED の HEAD を基準にする
+  git -C "$SEED" checkout -q -- CORE.md
+  printf '\n- %s\n' "$1" >>"$SEED/CORE.md"
+  git -C "$SEED" diff --binary HEAD -- CORE.md >"$2"
+  git -C "$SEED" checkout -q -- CORE.md
+}
+queue_patch() { # $1=patch $2...=path
+  local patch=$1
+  shift
+  AGENT_MEMORY_DIR="$CLONE" bash "$QUEUE" patch "$LINK" "$base" "$patch" "memory: queued" "$@"
+}
+
+make_fixture async_slow || exit 1
+slow_push 3
+base="$(git -C "$CLONE" rev-parse HEAD)"
+seed_patch "async durable rule" "$TMP/async.patch"
+mark="$(AGENT_MEMORY_DIR="$CLONE" bash "$QUEUE" pending "durable rule")"
+start=$(now_ms)
+AGENT_MEMORY_DIR="$CLONE" bash "$QUEUE" patch --pending "$mark" "$LINK" "$base" "$TMP/async.patch" \
+  "memory: capture async rule" CORE.md >"$TMP/async.out" 2>"$TMP/async.err"
+status=$?
+elapsed=$(( $(now_ms) - start ))
+if [ "$status" -eq 0 ] && [ "$elapsed" -lt 1000 ] && ! origin_has "async durable rule" && [ ! -e "$mark" ]; then
+  ok "queueing returns within one second before the slow push finishes (${elapsed}ms)"
+else
+  ng "queueing returns within one second before the slow push finishes (status=$status ${elapsed}ms)"
+fi
+if wait_until 30 origin_has "async durable rule" && wait_until 10 jobs_drained \
+  && [ -z "$(git -C "$CLONE" status --porcelain)" ] && ! failed_job; then
+  ok "the detached worker publishes the patch and leaves no job or lock"
+else
+  ng "the detached worker publishes the patch and leaves no job or lock"
+fi
+
+make_fixture async_queue || exit 1
+slow_push 1
+base="$(git -C "$CLONE" rev-parse HEAD)"
+seed_patch "first queued" "$TMP/queue1.patch"
+printf '# Topic\n' >"$SEED/TOPIC.md"
+git -C "$SEED" add -N TOPIC.md
+git -C "$SEED" diff --binary HEAD -- TOPIC.md >"$TMP/queue2.patch"
+git -C "$SEED" rm -q --cached TOPIC.md && rm "$SEED/TOPIC.md"
+queue_patch "$TMP/queue1.patch" CORE.md >/dev/null 2>&1
+s1=$?
+# 手順どおり、次の保存は先の保存が終わるのを待ってから最新版で作る。
+AGENT_MEMORY_DIR="$CLONE" bash "$QUEUE" wait-idle
+s2=$?
+base="$(git -C "$CLONE" rev-parse HEAD)"
+queue_patch "$TMP/queue2.patch" TOPIC.md >/dev/null 2>&1
+s3=$?
+if [ "$s1" -eq 0 ] && [ "$s2" -eq 0 ] && [ "$s3" -eq 0 ] && wait_until 30 jobs_drained && ! failed_job \
+  && origin_has "first queued" && origin_has "Topic" TOPIC.md; then
+  ok "a save made after wait-idle is published after the earlier one"
+else
+  ng "a save made after wait-idle is published after the earlier one"
+fi
+
+make_fixture async_foreground || exit 1
+base="$(git -C "$CLONE" rev-parse HEAD)"
+seed_patch "after foreground writer" "$TMP/fg.patch"
+handle="$(bash "$LOCK_HELPER" acquire "$CLONE")" || exit 1
+queue_patch "$TMP/fg.patch" CORE.md >/dev/null 2>&1
+sleep 2
+if ! origin_has "after foreground writer" && ! failed_job; then
+  bash "$LOCK_HELPER" release "$handle" || exit 1
+  if wait_until 30 origin_has "after foreground writer" && wait_until 10 jobs_drained && ! failed_job; then
+    ok "the worker waits for a foreground writer's lock and then publishes"
+  else
+    ng "the worker waits for a foreground writer's lock and then publishes"
+  fi
+else
+  bash "$LOCK_HELPER" release "$handle"
+  ng "the worker waits for a foreground writer's lock and then publishes"
+fi
+
+make_fixture async_foreign || exit 1
+base="$(git -C "$CLONE" rev-parse HEAD)"
+seed_patch "stale judgement" "$TMP/foreign.patch"
+other="$TMP/async_foreign-other"
+git clone -q "$ORIGIN" "$other"
+printf '# Other\n' >"$other/OTHER.md"
+git -C "$other" add OTHER.md && git_commit "$other" other && git -C "$other" push -q origin main
+queue_patch "$TMP/foreign.patch" CORE.md >/dev/null 2>&1
+if wait_until 30 failed_job && ! origin_has "stale judgement" \
+  && grep -q 'base commit changed' "$(ls -d "$CLONE/.git/memory-write-failed"/* | head -n 1)/log"; then
+  ok "a patch is not replayed over another terminal's change"
+else
+  ng "a patch is not replayed over another terminal's change"
+fi
+
+make_fixture async_noop_decision || exit 1
+base="$(git -C "$CLONE" rev-parse HEAD)"
+seed_patch "stale after noop" "$TMP/noop.patch"
+other="$TMP/async_noop-other"
+git clone -q "$ORIGIN" "$other"
+printf '# Other\n' >"$other/OTHER.md"
+git -C "$other" add OTHER.md && git_commit "$other" other && git -C "$other" push -q origin main
+# 変更の無い decision の job が、同期で取り込んだ別端末の commit を自分の公開分として記録しないこと。
+AGENT_MEMORY_DIR="$CLONE" bash "$QUEUE" decision unset missing.key --scope global </dev/null >/dev/null 2>&1
+queue_patch "$TMP/noop.patch" CORE.md >/dev/null 2>&1
+if wait_until 30 failed_job && wait_until 10 jobs_drained && ! origin_has "stale after noop"; then
+  ok "a no-op job does not let a later patch replay over another terminal's change"
+else
+  ng "a no-op job does not let a later patch replay over another terminal's change"
+fi
+
+make_fixture async_same_spot || exit 1
+slow_push 1
+base="$(git -C "$CLONE" rev-parse HEAD)"
+seed_patch "first at end" "$TMP/spot1.patch"
+seed_patch "second at end" "$TMP/spot2.patch"
+queue_patch "$TMP/spot1.patch" CORE.md >/dev/null 2>&1
+queue_patch "$TMP/spot2.patch" CORE.md >/dev/null 2>&1
+if wait_until 30 jobs_drained && origin_has "first at end" && ! origin_has "second at end" \
+  && failed_job && cmp -s "$TMP/spot2.patch" "$(ls -d "$CLONE/.git/memory-write-failed"/* | head -n 1)/patch"; then
+  ok "a second save to the same spot from a stale base is kept for recovery, not lost"
+else
+  ng "a second save to the same spot from a stale base is kept for recovery, not lost"
+fi
+
+make_fixture async_hung || exit 1
+slow_push 30
+base="$(git -C "$CLONE" rev-parse HEAD)"
+seed_patch "hung push" "$TMP/hung.patch"
+MEMORY_WRITE_JOB_LIMIT=2 queue_patch "$TMP/hung.patch" CORE.md >/dev/null 2>&1
+if wait_until 20 failed_job && wait_until 10 jobs_drained; then
+  ok "a hung push is stopped at the job limit and releases the locks"
+else
+  ng "a hung push is stopped at the job limit and releases the locks"
+fi
+rm -f "$ORIGIN/hooks/pre-receive"
+
+make_fixture async_hung_decision || exit 1
+slow_push 30
+AGENT_MEMORY_DIR="$CLONE" MEMORY_WRITE_JOB_LIMIT=2 bash "$QUEUE" decision set hung.key --scope global \
+  <<<"Hung value." >/dev/null 2>&1
+if wait_until 20 failed_job && wait_until 10 jobs_drained \
+  && [ "$(grep -c 'stopped after the time limit' "$(ls -d "$CLONE/.git/memory-write-failed"/* | head -n 1)/log")" -eq 1 ]; then
+  ok "a hung push inside a decision job is stopped at the job limit and releases the locks"
+else
+  ng "a hung push inside a decision job is stopped at the job limit and releases the locks"
+fi
+rm -f "$ORIGIN/hooks/pre-receive"
+
+make_fixture async_fail || exit 1
+base="$(git -C "$CLONE" rev-parse HEAD)"
+printf 'diff --git a/CORE.md b/CORE.md\n--- a/CORE.md\n+++ b/CORE.md\n@@ -1 +1 @@\n-# Missing\n+# Broken\n' >"$TMP/broken.patch"
+queue_patch "$TMP/broken.patch" CORE.md >/dev/null 2>&1
+failed_dir="$CLONE/.git/memory-write-failed"
+if wait_until 30 failed_job && job="$(ls -d "$failed_dir"/* | head -n 1)" \
+  && cmp -s "$TMP/broken.patch" "$job/patch" && grep -q 'could not be applied' "$job/log" \
+  && wait_until 10 jobs_drained; then
+  ok "a failed save keeps its patch and log for recovery and releases the locks"
+else
+  ng "a failed save keeps its patch and log for recovery and releases the locks"
+fi
+stale="$CLONE/.git/memory-write-jobs/.pending-0-0"
+printf 'lost capture\n' >"$stale"
+touch -t 202001010000 "$stale"
+lookup_out="$(printf '{"prompt":"Core","session_id":"t"}' | bash "$REPO/agent-shared/hooks/inject-memory.sh" "$LINK" lookup 2>/dev/null)"
+if context="$(printf '%s' "$lookup_out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')" \
+  && case "$context" in *"$failed_dir"*) true ;; *) false ;; esac \
+  && case "$context" in *"10 分以上"*) true ;; *) false ;; esac; then
+  ok "the next prompt carries failure and stale warnings inside valid hook JSON"
+else
+  ng "the next prompt carries failure and stale warnings inside valid hook JSON"
+fi
+
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

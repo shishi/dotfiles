@@ -18,11 +18,11 @@ home=$tmp/home
 mkdir -p "$home/.agent-shared/bin" "$tmp/bin"
 ln -s "$root/agent-shared/bin/agent-run-record.sh" "$home/.agent-shared/bin/agent-run-record.sh"
 # 偽の秘密情報検査: 入力ファイルを --files-only で渡されなければ 2、STUB_LEAK=1 なら検出として 1。
-printf '#!/bin/sh\n[ "$1" = --files-only ] && [ "$2" = "$REVIEW_INPUT" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' \
+printf '#!/usr/bin/env bash\n[ "$1" = --files-only ] && [ "$2" = "$REVIEW_INPUT" ] || exit 2\nexit "${STUB_LEAK:-0}"\n' \
   > "$home/.agent-shared/bin/scan-agent-secrets.sh"
 # 偽の claude: 起動の印と受け取った入力を残し、ストリームの最後に result を出して STUB_RC で終わる。
 cat > "$tmp/bin/claude" <<'STUB'
-#!/bin/sh
+#!/usr/bin/env bash
 : > "$REVIEW_INPUT.started"
 case " $* " in *" --output-format stream-json "*) ;; *) exit 64 ;; esac
 case " $* " in *" --tools Read,Grep,Glob "*) ;; *) exit 65 ;; esac

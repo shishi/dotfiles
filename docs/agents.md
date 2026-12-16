@@ -1,10 +1,12 @@
 # エージェントの設定
 
-Claude Code・Codex・Antigravity CLI・OpenCode は [共通指示](../codex/AGENTS.md) と作業別の skill を使います。`setup.sh` は設定と共有ツールへのリンクを作成します。
+Claude Code・Codex・Antigravity CLI・OpenCode は [共通指示](../agent-shared/AGENTS.md) と作業別の skill を使います。`setup.sh` は設定と共有ツールへのリンクを作成します。
 
 ```sh
 bash setup.sh
 ```
+
+旧配置から更新した端末でも `bash setup.sh` を再実行してください。`~/.claude/CLAUDE.md`・`~/.codex/AGENTS.md`・`~/.gemini/config/AGENTS.md`・`$XDG_CONFIG_HOME/opencode/AGENTS.md` はすべて `agent-shared/AGENTS.md` を直接指します。OpenCode の既定の設定先は `~/.config/opencode/` です。リンクを通常ファイルで置き換えないよう、共通指示は `agent-shared/AGENTS.md` を直接編集してください。Claude Code だけに適用する指示は `claude/rules/` に置きます。
 
 リンク先が異なる既存のエージェント用ディレクトリは `.back` に退避します。マウントされた `~/.claude` は保持します。fish・nvim・helix・Emacs・wezterm・ghostty をリンクする場合、既存の設定ディレクトリを `.back` に退避します。退避先がある場合は `.back.1` から順に空いている名前を使います。ghostty のリンクは macOS と Linux が対象です。
 
@@ -12,9 +14,9 @@ bash setup.sh
 
 | 用途 | 場所 |
 |---|---|
-| 共通の指示 | `codex/AGENTS.md` |
-| Claude Code の共通指示の読み込み | `claude/CLAUDE.md` |
-| OpenCode の設定 | `opencode/` の `opencode.json`・`AGENTS.md`・`skills/`・`agent/`・`plugin/`・`kata` を `~/.config/opencode/` へ個別にリンクします。`cli.json` と `service.json` は端末ごとに管理します。 |
+| 共通の指示 | `agent-shared/AGENTS.md` |
+| Claude Code の圧縮指示 | `claude/rules/compact.md` |
+| OpenCode の設定 | `opencode/` の `opencode.json`・`skills/`・`agent/`・`plugin/`・`kata` を `~/.config/opencode/` へ個別にリンクします。`cli.json` と `service.json` は端末ごとに管理します。 |
 | 実行前ガードとイベント処理 | `agent-shared/hooks/` |
 | 操作の判定ルールの元ファイルと生成 | `agent-shared/policy/action-policy.json`、`agent-shared/bin/apply-action-policy` |
 | 作業別の手順 | `agent-shared/skills/`。Codex は共有分を個別にリンクします。Codex CLI があれば、配備時に内蔵 skill を一時領域で展開します。Claude Code は専用の skill がある場合だけ個別にリンクし、通常はディレクトリ全体をリンクします。Antigravity は `skills.json`、OpenCode は `~/.agents/skills` から読み込みます。OpenCode のコマンドは [プラグイン](../opencode/plugin/shared-skills.js) が登録します。 |
@@ -221,7 +223,7 @@ Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開い�
 
 ## コンテキストの圧縮
 
-圧縮の要約に残す内容は、Claude Code では `claude/CLAUDE.md` の「Compact Instructions」で指定します (採用・却下した案と理由・現在の段階・承認範囲・任せた作業の状態)。Codex は OpenAI のサーバー側で圧縮するため、`compact_prompt` は使われず、要約の中身を指定できません。
+圧縮の要約に残す内容は、Claude Code では `claude/rules/compact.md` の「Compact Instructions」で指定します (採用・却下した案と理由・現在の段階・承認範囲・任せた作業の状態)。Codex は OpenAI のサーバー側で圧縮するため、`compact_prompt` は使われず、要約の中身を指定できません。
 
 圧縮の直後には、両エージェントで `agent-shared/hooks/compaction-recovery.sh` が SessionStart hook (matcher `compact`) として動きます。追加のコンテキストとして、次の 3 点を渡します。
 

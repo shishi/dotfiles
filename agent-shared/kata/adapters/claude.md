@@ -20,7 +20,7 @@ kata is derived from pstack (see `policies/upstream.json` for the adopted upstre
 | --- | --- |
 | `subagent_type: generalPurpose` | `subagent_type: "general-purpose"` |
 | `poteto-agent`, `comment-sicko` | `kata:kata-agent`, `kata:comment-sicko` |
-| The `model:` line in `kata-agent`'s file | Resolve `model` and `effort` from the kata profiles. Omit inherited arguments when spawning `kata:kata-agent`. |
+| The `model:` line in `kata-agent`'s file | Resolve `model` and `effort` through [Start a delegate](workflow.md#start-a-delegate). Omit only arguments that still inherit when spawning `kata:kata-agent`. |
 | `readonly: true` | `subagent_type: "Explore"`. It keeps `Bash`, so the brief also says "do not edit files", and you check `git status` afterward. |
 | `readonly: false` | `general-purpose`. It keeps the session's MCP servers. |
 | `environment: "cloud"` | `isolation: "worktree"`. Name the branch or commit the worker checks out. |

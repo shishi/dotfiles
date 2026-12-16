@@ -361,7 +361,20 @@ if [ "$mode" = lookup ]; then
   }
   snapshot=${snapshot%$'\r'}
   select_project_path || exit 2
-  if printf '%s' "$input" | "$py_bin" "$lookup_script" "$MEMORY_DIR" "$snapshot" lookup "$project_path" "$secret_pattern"; then
+  # 裏の保存 (memory-write-queue.sh) の失敗と、10 分を過ぎても残る job・保存予定の印を、
+  # 検索結果の先頭に入れて次の入力で伝える。
+  queue_warning=""
+  if gitdir=$(git -C "$MEMORY_DIR" rev-parse --absolute-git-dir 2>/dev/null); then
+    gitdir=${gitdir%$'\r'}
+    if [ -n "$(ls -A "$gitdir/memory-write-failed" 2>/dev/null)" ]; then
+      queue_warning="⚠ 裏で実行した記憶の保存が失敗しました: ${gitdir}/memory-write-failed。各 job の log と patch を確かめ、capturing-memory の「裏の保存の失敗・滞留を警告された場合」に従って復旧すること"
+    fi
+    if [ -n "$(find "$gitdir/memory-write-jobs" -mindepth 1 -maxdepth 1 -mmin +10 2>/dev/null)" ]; then
+      queue_warning="${queue_warning:+$queue_warning
+}⚠ 裏で実行した記憶の保存が 10 分以上終わっていません: ${gitdir}/memory-write-jobs。capturing-memory の「裏の保存の失敗・滞留を警告された場合」に従うこと"
+    fi
+  fi
+  if printf '%s' "$input" | MEMORY_QUEUE_WARNING="$queue_warning" "$py_bin" "$lookup_script" "$MEMORY_DIR" "$snapshot" lookup "$project_path" "$secret_pattern"; then
     trap - EXIT
     exit 0
   fi

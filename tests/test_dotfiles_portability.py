@@ -45,7 +45,7 @@ class PortabilityTest(unittest.TestCase):
                 shutil.copy2(ROOT / path, target)
         if not shutil.which('gitleaks'):
             # gitleaks の無い環境でも、ほかの検査を確かめられるよう、何も検出しない偽物を置く
-            self.write('fake-bin/gitleaks', '#!/bin/sh\nexit 0\n')
+            self.write('fake-bin/gitleaks', '#!/usr/bin/env bash\nexit 0\n')
             (self.root / 'fake-bin/gitleaks').chmod(0o755)
             self.env['PATH'] = str(self.root / 'fake-bin') + os.pathsep + self.env['PATH']
         self.write('initial.txt', 'initial\n')
@@ -165,8 +165,8 @@ class PortabilityTest(unittest.TestCase):
 
     def test_unusable_python3_falls_back_to_working_python(self):
         self.install()
-        self.write('bin/python3', '#!/bin/sh\nexit 1\n')
-        self.write('bin/python', '#!/bin/sh\nexec ' + shlex.quote(sys.executable) + ' "$@"\n')
+        self.write('bin/python3', '#!/usr/bin/env bash\nexit 1\n')
+        self.write('bin/python', '#!/usr/bin/env bash\nexec ' + shlex.quote(sys.executable) + ' "$@"\n')
         for name in ['python3', 'python']:
             (self.root / 'bin' / name).chmod(0o755)
         self.env['PATH'] = str(self.root / 'bin') + os.pathsep + self.env['PATH']
@@ -190,7 +190,7 @@ class PortabilityTest(unittest.TestCase):
 
     def test_custom_hook_survives_repeated_installation(self):
         self.git('config', 'core.hooksPath', 'custom-hooks')
-        self.write('custom-hooks/pre-commit', '#!/bin/sh\necho ran >> custom-hook-calls\n')
+        self.write('custom-hooks/pre-commit', '#!/usr/bin/env bash\necho ran >> custom-hook-calls\n')
         (self.root / 'custom-hooks/pre-commit').chmod(0o755)
         self.install()
         self.install()
@@ -198,6 +198,31 @@ class PortabilityTest(unittest.TestCase):
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / 'custom-hook-calls').read_text(), 'ran\n')
+
+    def test_reinstall_migrates_managed_sh_hooks_to_bash(self):
+        self.git('config', 'core.hooksPath', 'custom hooks')
+        hooks = self.root / 'custom hooks'
+        hooks.mkdir()
+        previous = hooks / 'pre-commit.previous.abc123'
+        previous.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> calls\n', newline='')
+        previous.chmod(0o755)
+        dispatcher = hooks / 'pre-commit'
+        dispatcher.write_text('#!/bin/sh\n# managed by dotfiles: portability dispatcher\nset -eu\n'
+                              'hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)\n'
+                              '"$hook_dir/pre-commit.dotfiles" "$@"\n'
+                              'if [ -x "$hook_dir/pre-commit.previous.abc123" ]; then exec "$hook_dir/pre-commit.previous.abc123" "$@"; fi\n',
+                              newline='')
+        dispatcher.chmod(0o755)
+        for name in ['post-checkout', 'post-merge']:
+            self.write('custom hooks/' + name, '#!/bin/sh\n# managed by dotfiles: skill sources\nexit 0\n')
+            (hooks / name).chmod(0o755)
+        self.install()
+        self.install()
+        for name in ['pre-commit', 'post-checkout', 'post-merge']:
+            with self.subTest(name=name):
+                self.assertEqual((hooks / name).read_text().splitlines()[0], '#!/usr/bin/env bash')
+        self.git('hook', 'run', 'pre-commit', '--', 'one two', 'three')
+        self.assertEqual((self.root / 'calls').read_text(), 'one two\nthree\n')
 
     def test_skill_changes_refresh_the_local_table_without_staging_worktree_changes(self):
         self.install()
@@ -343,7 +368,7 @@ class PortabilityTest(unittest.TestCase):
     def test_docs_commit_does_not_need_tomllib(self):
         self.install()
         # tomllib の無い Python 3.10 以前を、import tomllib だけ失敗する python3 で模す
-        self.write('old-python/python3', '#!/bin/sh\n[ "$1" = -c ] && [ "$2" = "import tomllib" ] && exit 1\nexec '
+        self.write('old-python/python3', '#!/usr/bin/env bash\n[ "$1" = -c ] && [ "$2" = "import tomllib" ] && exit 1\nexec '
                    + shlex.quote(sys.executable) + ' "$@"\n')
         (self.root / 'old-python/python3').chmod(0o755)
         (self.root / 'old-python/python').symlink_to('python3')
@@ -360,14 +385,14 @@ class PortabilityTest(unittest.TestCase):
     def test_install_retires_the_repo_commit_msg_entry(self):
         hooks = self.root / '.git/hooks'
         hooks.mkdir(exist_ok=True)
-        (hooks / 'commit-msg.previous.abc123').write_text('#!/bin/sh\necho mine\n')
-        (hooks / 'commit-msg').write_text('#!/bin/sh\n# managed by dotfiles: portability dispatcher\nset -eu\n'
+        (hooks / 'commit-msg.previous.abc123').write_text('#!/usr/bin/env bash\necho mine\n')
+        (hooks / 'commit-msg').write_text('#!/usr/bin/env bash\n# managed by dotfiles: portability dispatcher\nset -eu\n'
                                           'hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)\n'
                                           '"$hook_dir/commit-msg.dotfiles" "$@"\n'
                                           'if [ -x "$hook_dir/commit-msg.previous.abc123" ]; then exec "$hook_dir/commit-msg.previous.abc123" "$@"; fi\n')
-        (hooks / 'commit-msg.dotfiles').write_text('#!/bin/sh\n')
+        (hooks / 'commit-msg.dotfiles').write_text('#!/usr/bin/env bash\n')
         self.install()
-        self.assertEqual((hooks / 'commit-msg').read_text(), '#!/bin/sh\necho mine\n')
+        self.assertEqual((hooks / 'commit-msg').read_text(), '#!/usr/bin/env bash\necho mine\n')
         self.assertFalse((hooks / 'commit-msg.dotfiles').exists())
         self.assertFalse((hooks / 'commit-msg.previous.abc123').exists())
 

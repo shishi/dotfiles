@@ -3,10 +3,23 @@
 set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
+# macOS の標準 Bash では ps -E が環境変数を隠すため、識別できない場合も子の監視は試す。
+os=$(uname -s)
+if [ "$os" = Darwin ] && [ "$BASH" -ef /bin/bash ]; then
+  while IFS= read -r candidate; do
+    if [ -x "$candidate" ] && [ ! "$candidate" -ef /bin/bash ]; then
+      exec "$candidate" "$0" "$@"
+    fi
+  done < <(type -aP bash; printf '%s\n' /run/current-system/sw/bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash)
+  echo "skip: macOS の標準 Bash ではコマンドの環境変数を識別できません"
+  os=restricted
+fi
+
 HOOK="$HOOK_DIR/task-monitor.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor-codex-test.XXXXXX")
 pids=()
-stop_pids() { local p; for p in ${pids[@]+"${pids[@]}"}; do pkill -P "$p" 2>/dev/null || :; kill "$p" 2>/dev/null || :; done; pids=(); }
+stop_pids() { local p; for p in ${pids[@]+"${pids[@]}"}; do pkill -P "$p" 2>/dev/null || :; kill "$p" 2>/dev/null || :; wait "$p" 2>/dev/null || :; done; pids=(); }
 trap 'stop_pids; rm -rf "$work"' EXIT
 # 監視 hook は Codex が直接起動したプロセスを調べる。テストではこのスクリプトを Codex に見立てる
 export TASK_MONITOR_STATE_DIR="$work/state" CODEX_HOME="$work" TASK_MONITOR_CODEX_PID=$$ KATA_STATE_DIR="$work/kata"
@@ -28,7 +41,7 @@ toolcall() { echo '{"type":"response_item","payload":{"type":"custom_tool_call",
 running() { ls "$work/state/codex/s1/running" 2>/dev/null | wc -l | tr -d " "; }
 # Codex が実行中のコマンドのプロセスへ渡すのと同じ CODEX_TOOL_CALL_ID を持つプロセスを動かす。
 # macOS では OS 付属のコマンド (/bin/sleep など) の環境変数を読めないため、テストを動かしている bash を残す
-live() { CODEX_TOOL_CALL_ID=$1 "$BASH" -c 'sleep 600; :' & pids+=($!); }
+live() { CODEX_TOOL_CALL_ID=$1 "$BASH" -c 'sleep 600 & wait' & pids+=($!); }
 
 run pre-bash '{tool_use_id:"t1", tool_input:{command:"ls"}}'
 run post-bash '{tool_use_id:"t1", tool_response:"ok"}'
@@ -44,9 +57,9 @@ ok "旧計画の記録が残っていても、Stop が子の終了まで監視�
 
 # PreToolUse の別の hook や承認で止められたコマンドは実行されず、PostToolUse も来ない。
 # 動いているかをプロセスから確かめられるのは Linux と macOS だけなので、ここではその 2 つで確かめる
-case $(uname -s) in Linux | Darwin)
+case $os in Linux | Darwin)
   # 同時に動く別の hook (呼出し ID を持たない) が、環境変数を読めないコマンドを起動している場合も含めて確かめる
-  env -u CODEX_TOOL_CALL_ID "$BASH" -c "env -i $(command -v sleep) 600; :" & pids+=($!)
+  env -u CODEX_TOOL_CALL_ID "$BASH" -c 'env -i "$1" 600 & wait' _ "$(command -v sleep)" & pids+=($!)
   run pre-bash '{tool_use_id:"blocked", tool_input:{command:"cat SKILL.md"}}'
   [ -z "$(stop)" ] || fail "実行されなかったコマンドで止めた"
   [ "$(running)" = 0 ] || fail "実行されなかったコマンドの記録が残る"
@@ -84,12 +97,15 @@ case $(uname -s) in Linux | Darwin)
 ;; esac
 
 # 待機間隔の試験には、各 OS で実行中だと確かめられるタスクを使う。
-case $(uname -s) in
+case $os in
   Linux | Darwin)
     live t2
     run pre-bash '{tool_use_id:"t2", tool_input:{command:"make build"}}'
     wait_target='make build' ;;
   *)
+    if [ "$os" = restricted ]; then
+      env -i "$(command -v sleep)" 600 & pids+=($!)
+    fi
     run pre-bash '{tool_use_id:"unknown", tool_input:{command:"unidentified"}}'
     out=$(stop); has "$out" "unidentified" "起動結果の確認"
     [ -z "$(stop)" ] || fail "状態を確認できないコマンドを待ち続けた"
@@ -164,7 +180,7 @@ has "$o3" "報告" "解放"; [ "$(running)" = 0 ] || fail "解放後に記録が
 ok "見に行かないまま 3 回終えたら解放し、残った記録を消す"
 
 w >/dev/null; w >/dev/null
-case $(uname -s) in
+case $os in
   Linux | Darwin) live t3; run pre-bash '{tool_use_id:"t3", tool_input:{command:"sleep 1"}}' ;;
   *) run subagent-start '{agent_id:"new-child"}' ;;
 esac

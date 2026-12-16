@@ -22,7 +22,7 @@ Pass `fork_turns: "none"` on every `spawn_agent` call for a kata brief, so the b
 | --- | --- |
 | `subagent_type: generalPurpose` | Omit `agent_type`. |
 | `poteto-agent`, `comment-sicko` | `agent_type: "kata-agent"`, `agent_type: "comment-sicko"`. |
-| The `model:` line in `kata-agent`'s file | Resolve `model` and `reasoning_effort` from the kata profiles. Omit inherited arguments when spawning `kata-agent`. |
+| The `model:` line in `kata-agent`'s file | Resolve `model` and `reasoning_effort` through [Start a delegate](workflow.md#start-a-delegate). Omit only arguments that still inherit when spawning `kata-agent`. |
 | `readonly: true` | `agent_type: "explorer"`. The brief also says "do not edit files", and you check `git status` afterward. |
 | `readonly: false` | Omit `agent_type`, or keep the role the step names. |
 | `environment: "cloud"` | Tell the worker to create its own `git worktree` on the branch or commit it checks out, and to work only there. |
@@ -88,6 +88,8 @@ Never use Arena to race the same implementation task, compete finished implement
 ## Kata delegation
 
 Use [the shared workflow](workflow.md#start-a-delegate) for roles, model and effort, context modes, and brief contents. Use the native `spawn_agent` tool with `agent_type: "kata-agent"` and `fork_turns: "none"`. Give each writable slice its own worktree or working directory. Use `wait_agent` to collect results. Keep this role when omitting inherited model or effort arguments.
+
+If Codex reports that the role is unavailable and no child started, use a fresh `default` child only when it can run with the same permissions and restrictions. Keep the model, effort, context mode and brief. Include the body of the installed plugin's `agents/kata-agent.md` in the brief. Report the substitution. Never use this fallback for a permission denial or a required independent reviewer.
 
 For a delegate assigned to Claude, open the installed `agent-delegation` skill and use its `references/to-claude.md` procedure. Use the review-gate procedure for review; its coordinator chooses and runs the review lanes.
 

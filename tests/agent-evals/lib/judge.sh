@@ -65,7 +65,7 @@ timeout 300 bash "$J/bin/scan-agent-secrets.sh" --files-only "$in" > "$OUT/judge
   || result error "the secret scan blocked the judge input"
 
 export CODEX_HOME=$J/codex CODEX_REFRESH_TOKEN_URL_OVERRIDE=http://127.0.0.1:9/
-model=$(timeout 60 sh "$J/bin/codex-model" sol) || result error "cannot resolve the Codex model"
+model=$(timeout 60 bash "$J/bin/codex-model" sol) || result error "cannot resolve the Codex model"
 mkdir -p /tmp/judge-cwd
 cd /tmp/judge-cwd || result error "cannot enter the working directory"
 timeout 900 codex exec --ephemeral --disable hooks -s read-only --skip-git-repo-check --ignore-rules --model "$model" \

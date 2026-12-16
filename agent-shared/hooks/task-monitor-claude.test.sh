@@ -4,10 +4,10 @@ set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 HOOK="$HOOK_DIR/task-monitor.sh"
-work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor-claude-test.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor claude.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export TASK_MONITOR_STATE_DIR="$work/state" TASK_MONITOR_TASKS_DIR="$work/tasks" TASK_MONITOR_MINUTE=0
-export TASK_MONITOR_JUDGE="bash $work/judge.sh"
+export TASK_MONITOR_JUDGE="$work/judge.sh"
 mkdir -p "$work/tasks"
 
 fail() { echo "not ok: $1" >&2; exit 1; }
@@ -26,7 +26,7 @@ jq -cn --arg s "$a" '{type:"result",subtype:"success",is_error:false,structured_
 J
 answers() { printf '%s\n' "$@" > "$work/answers"; : > "$work/judge.in"; }
 stop() { jq -cn --arg sid "${2:-s1}" --argjson t "$1" '{session_id:$sid, cwd:"/tmp", hook_event_name:"Stop", background_tasks:$t}'; }
-SHELL_TASK='[{"id":"b1","type":"shell","status":"running","description":"依存の取得","command":"sh deps.sh"}]'
+SHELL_TASK='[{"id":"b1","type":"shell","status":"running","description":"依存の取得","command":"bash deps.sh"}]'
 printf '{"level":"warn","payload":{"msg":"Retrying (1/inf)..."}}\n' > "$work/tasks/b1.output"
 
 set +e
@@ -44,7 +44,7 @@ has "$out" "b1" "停滞の起床文"; has "$out" "stalled" "停滞の起床文";
 has "$out" "Retrying (1/inf)" "停滞の起床文"
 [ "$(grep -c '^---$' "$work/judge.in")" = 3 ] || fail "判定は 3 回のはず"
 has "$(cat "$work/judge.in")" "(first check)" "1 回目の判定入力"
-has "$(cat "$work/judge.in")" "sh deps.sh" "判定入力のコマンド"
+has "$(cat "$work/judge.in")" "bash deps.sh" "判定入力のコマンド"
 has "$(cat "$work/judge.in")" "CURRENT ACTIVITY:" "判定入力の動作状況"
 has "$out" "動作状況:" "停滞の起床文の動作状況"
 ok "進んでいる間は起こさず、停滞したら動作状況を添えて起こす"

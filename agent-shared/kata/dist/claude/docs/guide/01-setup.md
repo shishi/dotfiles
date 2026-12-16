@@ -33,7 +33,7 @@ After setup, start a new chat. The model rule applies to new sessions.
 
 ## Keep the cost in check
 
-Use [setup-kata](../../skills/setup-kata/SKILL.md) to choose a model and reasoning level for a role, or inherit the CLI's defaults. Arena runs only for design decisions that benefit from independent proposals. The existing review-gate chooses its own reviewers when the finished change needs code review.
+Use [setup-kata](../../skills/setup-kata/SKILL.md) to set a role's model or reasoning level. With the shipped defaults, native Codex and Claude Code work uses task-based selection for omitted fields. Explicitly inherited fields use the CLI default, then the parent setting. Arena runs only for design decisions that benefit from independent proposals. The existing review-gate chooses its own reviewers when the finished change needs code review.
 
 ## Run your first task
 

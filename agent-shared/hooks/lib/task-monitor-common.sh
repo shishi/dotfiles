@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 tm_progress_criteria() {
   sed -n '/^<!-- shared-progress -->$/,/^<!-- end-shared-progress -->$/ { /^<!-- /d; p; }' \
     "$HOOK_DIR/task-monitor-judge-prompt.md"
@@ -76,7 +77,7 @@ tm_activity() {
     return 0
   fi
   tick=$(getconf CLK_TCK 2>/dev/null || echo 100)
-  declare -A parent=() comm=() ticks=() roots=()
+  local -a parent=() comm=() ticks=() roots=()
   for p in /proc/[0-9]*; do
     pid=${p#/proc/}
     # comm は括弧内に空白を含みうるため、最後の ") " より後を欄として読む
@@ -93,15 +94,15 @@ tm_activity() {
   local first=${!roots[*]} wins=() w wn wnames wcpu
   first=${first%% *}
   if [ -n "$first" ] && [ -r "/proc/$first/winpid" ] && command -v powershell.exe >/dev/null; then
-    for pid in "${!roots[@]}"; do read -r w < "/proc/$pid/winpid" 2>/dev/null && wins+=("$w"); done
-    if IFS="|" read -r wn wnames wcpu < <(powershell.exe -NoProfile -ExecutionPolicy Bypass \
+    for pid in "${!roots[@]}"; do read -r w 2>/dev/null < "/proc/$pid/winpid" && wins+=("$w"); done
+    if [ "${#wins[@]}" -gt 0 ] && IFS="|" read -r wn wnames wcpu < <(powershell.exe -NoProfile -ExecutionPolicy Bypass \
          -File "$(cygpath -w "$helper_dir/task-monitor-wintree.ps1")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
        [ -n "$wn" ] && [ "$wn" -gt 0 ]; then
       printf 'processes: %s alive (%s), cpu %ss total\n' "$wn" "$wnames" "$wcpu"
       return 0
     fi
   fi
-  local -A seen=()
+  local -a seen=()
   local queue=("${!roots[@]}") names=() total=0
   while [ ${#queue[@]} -gt 0 ]; do
     pid=${queue[0]}; queue=("${queue[@]:1}")

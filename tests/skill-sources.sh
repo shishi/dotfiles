@@ -11,7 +11,7 @@ for source_file in agent-shared/skills/*.skill-source; do
   skill_dir=${source_file%.skill-source}
   while IFS=$'\t' read -r target scope url || [[ -n "$target" ]]; do
     case "$target" in '' | \#*) continue ;; ./) target=SKILL.md ;; esac
-    resolved_target="$(realpath -m "$skill_dir/$target")"
+    resolved_target="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$skill_dir/$target")"
     [[ -f "$skill_dir/$target" ]] &&
       git ls-files --error-unmatch -- "${resolved_target#"$REPO"/}" >/dev/null 2>&1 ||
       fail "$source_file: missing tracked target $target"

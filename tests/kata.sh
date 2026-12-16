@@ -182,10 +182,14 @@ fi
 
 check "kata sync preserves adopted files until the candidate passes" node "$REPO/tests/kata-update.mjs"
 
+ts_runner=(node)
+if node -e 'process.exit(!process.features.typescript && process.allowedNodeEnvironmentFlags.has("--experimental-strip-types") ? 0 : 1)'; then
+  ts_runner+=(--experimental-strip-types)
+fi
 for variant in "$REPO/agent-shared/pstack" "$claude_plugin" "$codex_plugin"; do
   for suite in messages chart; do
     check "statechart $suite uses pinned fixtures in ${variant#"$REPO"/}" \
-      node "$variant/skills/statechart/scripts/test/$suite.test.ts"
+      "${ts_runner[@]}" "$variant/skills/statechart/scripts/test/$suite.test.ts"
   done
 done
 
@@ -247,7 +251,7 @@ if [ "${KATA_SMOKE:-}" = 1 ]; then
         smoke_cwd="$tmp/smoke-cwd"
         mkdir -p "$smoke_cwd"
         touch "$tmp/codex-smoke.started"
-        if env CODEX_HOME="$codex_smoke_home" timeout 180 codex exec --skip-git-repo-check \
+        if env CODEX_HOME="$codex_smoke_home" bash "$REPO/tests/agent-evals/lib/timeout.sh" 180 codex exec --skip-git-repo-check \
           --json -C "$smoke_cwd" -s read-only -m "$sol" \
           -o "$tmp/codex-smoke.last" \
           'Open the installed $kata:kata-mode skill. Spawn exactly one kata-agent using the native agent tool. Give the child a scoped brief with the absolute path of the installed kata-mode skill and ask it to reply exactly kata-codex-smoke-ok. Wait for that child and relay only its reply.' \
@@ -285,7 +289,7 @@ if [ "${KATA_SMOKE:-}" = 1 ]; then
   if command -v claude >/dev/null 2>&1; then
     smoke_cwd="$tmp/smoke-cwd"
     mkdir -p "$smoke_cwd"
-    if out=$(cd "$smoke_cwd" && timeout 240 claude -p --plugin-dir "$claude_plugin" --model sonnet --effort low --output-format json "Use the Agent tool to spawn subagent_type kata:kata-agent with this brief: 'context: scoped. Reply with exactly: scoped-ok'. Then reply with only the subagent's reply text." 2>&1) &&
+    if out=$(cd "$smoke_cwd" && bash "$REPO/tests/agent-evals/lib/timeout.sh" 240 claude -p --plugin-dir "$claude_plugin" --model sonnet --effort low --output-format json "Use the Agent tool to spawn subagent_type kata:kata-agent with this brief: 'context: scoped. Reply with exactly: scoped-ok'. Then reply with only the subagent's reply text." 2>&1) &&
       printf '%s' "$out" | grep -q '"result":"scoped-ok"' &&
       printf '%s' "$out" | grep -q '"spawned":1,' &&
       printf '%s' "$out" | grep -q '"kata:kata-agent":1}'; then

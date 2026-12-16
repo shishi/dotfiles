@@ -29,7 +29,7 @@ invoke() {
     '{conversationId:$session, transcriptPath:$transcript, cwd:$cwd, hookEventName:$event,
       lastUserInput:$prompt} + (if $steps == null then {} else {initialNumSteps:$steps} end)
       + (if $event == "PostToolUse" then {stepIdx:$index,toolCall:{id:$call,name:"run_command",args:{CommandLine:$prompt,Cwd:$tool_dir}}} else {} end)
-      + (if $error == "" then {} else {error:$error} end)' | sh -c "$command"
+      + (if $error == "" then {} else {error:$error} end)' | bash -c "$command"
 }
 
 check() {
