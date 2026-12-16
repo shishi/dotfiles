@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # 外部 skill の導入・同期・fork の契約を共有プール (agent-shared/skills) で検証し、管理外の skill を壊さない。
 set -u
+# Git Bash の ln -s は既定で複製を作るので、setup.sh と同じく Windows の symlink を作らせる。
+case "$(uname -s)" in
+  MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;
+esac
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SCRIPT="$REPO/agent-shared/bin/managed-skills.sh"
