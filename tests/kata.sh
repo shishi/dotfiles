@@ -182,10 +182,14 @@ fi
 
 check "kata sync preserves adopted files until the candidate passes" node "$REPO/tests/kata-update.mjs"
 
+ts_runner=(node)
+if node -e 'process.exit(!process.features.typescript && process.allowedNodeEnvironmentFlags.has("--experimental-strip-types") ? 0 : 1)'; then
+  ts_runner+=(--experimental-strip-types)
+fi
 for variant in "$REPO/agent-shared/pstack" "$claude_plugin" "$codex_plugin"; do
   for suite in messages chart; do
     check "statechart $suite uses pinned fixtures in ${variant#"$REPO"/}" \
-      node "$variant/skills/statechart/scripts/test/$suite.test.ts"
+      "${ts_runner[@]}" "$variant/skills/statechart/scripts/test/$suite.test.ts"
   done
 done
 
