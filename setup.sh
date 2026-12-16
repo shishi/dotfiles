@@ -731,22 +731,11 @@ else
   herdr_app_home="$XDG_CONFIG_HOME/herdr-app"
 fi
 install_herdr_app_files() {
-  local dest="$1" peer="${2:-}" mod settings_source="$DOTDIR/herdr-app/settings.$herdr_app_os.json"
+  local dest="$1" mod settings_source="$DOTDIR/herdr-app/settings.$herdr_app_os.json"
   [ -d "$dest" ] || prepare_config_home "$dest" || return 1
-  if [ -n "$herdr_app_os" ] && [ -f "$settings_source" ] && [ ! -e "$dest/settings.json" ] && [ ! -L "$dest/settings.json" ]; then
-    (
-      if [ -n "$peer" ] && [ -f "$peer/settings.json" ] && [ ! -L "$peer/settings.json" ]; then
-        settings_source="$peer/settings.json"
-      fi
-      settings=$(mktemp "$dest/.settings.json.XXXXXX") || exit 1
-      trap 'rm -f -- "$settings"' EXIT
-      cp "$settings_source" "$settings" || exit 1
-      if [ "$herdr_app_os" = macos ]; then
-        mv -n "$settings" "$dest/settings.json"
-      else
-        mv -nT -- "$settings" "$dest/settings.json"
-      fi
-    ) || return 1
+  # Herdr writes Settings changes through this link into the repo file.
+  if [ -n "$herdr_app_os" ] && [ -f "$settings_source" ]; then
+    link_agent_path "$settings_source" "$dest/settings.json" -f || return 1
   fi
   if [ "$herdr_config_os" = windows ]; then
     [ -d "$dest/mods" ] || prepare_config_home "$dest/mods" || return 1
@@ -774,9 +763,9 @@ if [ "$herdr_config_os" = windows ]; then
   esac
 fi
 
-install_herdr_app_files "$herdr_app_home" "$herdr_persist" || exit 1
+install_herdr_app_files "$herdr_app_home" || exit 1
 if [ -n "$herdr_persist" ]; then
-  install_herdr_app_files "$herdr_persist" "$herdr_app_home" || exit 1
+  install_herdr_app_files "$herdr_persist" || exit 1
 fi
 
 # Herdr's terminal takes Ctrl+J before macSKK sees it, so the skk-kana mod

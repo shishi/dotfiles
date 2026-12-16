@@ -1,16 +1,20 @@
 # Herdr アプリの設定
 
-`herdr-app/` には Herdr アプリのキー割当、表示の初期設定、mod を置いています。`setup.sh` が Herdr アプリのホーム (`~/.config/herdr-app`、または `HERDR_APP_HOME`) へ配備します。
+`herdr-app/` には Herdr アプリのキー割当、設定、mod を置いています。`setup.sh` が Herdr アプリのホーム (`~/.config/herdr-app`、または `HERDR_APP_HOME`) へ配備します。
 
-フォントや倍率の初期値を配るには、対象 OS の設定ファイルを `herdr-app/` に追加します。
+## 設定 (settings.json)
+
+`setup.sh` は、OS ごとの設定ファイルをアプリのホームの `settings.json` へ symlink します。ファイルがない OS には配備しません。
 
 - Linux では `settings.linux.json`
 - Windows では `settings.windows.json`
 - macOS では `settings.macos.json`
 
-対象の端末で `setup.sh` を実行します。対象 OS 用のファイルがあり、アプリのホームに `settings.json` がなければ、`setup.sh` がそのファイルを `settings.json` としてコピーします。アプリでフォントや倍率を変更しても、保存した初期値は変わりません。`setup.sh` を再実行しても、既存の設定はそのままです。
+Herdr の Settings 画面やズームのキーで変えた値は、symlink を通じて repo のファイルに保存されます。残す変更は commit します。アプリのホームにあった `settings.json` は `settings.json.back` (既にあれば `.back.1` など) に退避します。Scoop 版でアプリのホームと永続化先が分かれている場合は、両方に symlink を張ります。
 
-Scoop 版をアプリ内で更新した後に、アプリのホームと永続化先が分かれている場合、`settings.windows.json` があれば両方を確認します。片方にだけ通常ファイルの `settings.json` があれば、その内容をもう片方へコピーします。両方に設定があれば、どちらも変更しません。
+repo のファイルを書き換えても (pull・差分を戻すなど)、起動中の Herdr には反映されません。Herdr が次に設定を保存すると、起動中の値でファイルが上書きされます。repo 側の変更を使うときは、書き換えた後に Herdr を再起動します。
+
+次の値は端末ごとの値や手元のパスになるので、公開 repo に commit しません: `wsl` (WSL の選択)・`sounds` の音声ファイル・`core` (herdr-core の場所)・`worktrees` (worktree の作成先)。
 
 ## エージェントを新しいタブで起動する
 
