@@ -717,9 +717,10 @@ fi
 # chords for navigating panes, tabs, spaces and agents are the same on every OS.
 # Package managers may move the app home with HERDR_APP_HOME (Scoop does).
 case "$(uname -s)" in
-Darwin) herdr_app_keys="$DOTDIR/herdr-app/keys.macos.json" ;;
-Linux) herdr_app_keys="$DOTDIR/herdr-app/keys.linux.json" ;;
-*) herdr_app_keys="$DOTDIR/herdr-app/keys.windows.json" ;;
+Darwin) herdr_app_os=macos ;;
+Linux) herdr_app_os=linux ;;
+MINGW* | MSYS*) herdr_app_os=windows ;;
+*) herdr_app_os= ;;
 esac
 if [ -n "${HERDR_APP_HOME:-}" ]; then
   case "$(uname -s)" in
@@ -730,14 +731,21 @@ else
   herdr_app_home="$XDG_CONFIG_HOME/herdr-app"
 fi
 install_herdr_app_files() {
-  local dest="$1" mod
+  local dest="$1" peer="${2:-}" mod settings_source="$DOTDIR/herdr-app/settings.$herdr_app_os.json"
   [ -d "$dest" ] || prepare_config_home "$dest" || return 1
-  if [ "$(uname -s)" = Linux ] && [ ! -e "$dest/settings.json" ] && [ ! -L "$dest/settings.json" ]; then
+  if [ -n "$herdr_app_os" ] && [ -f "$settings_source" ] && [ ! -e "$dest/settings.json" ] && [ ! -L "$dest/settings.json" ]; then
     (
+      if [ -n "$peer" ] && [ -f "$peer/settings.json" ] && [ ! -L "$peer/settings.json" ]; then
+        settings_source="$peer/settings.json"
+      fi
       settings=$(mktemp "$dest/.settings.json.XXXXXX") || exit 1
       trap 'rm -f -- "$settings"' EXIT
-      cp -- "$DOTDIR/herdr-app/settings.linux.json" "$settings" &&
+      cp "$settings_source" "$settings" || exit 1
+      if [ "$herdr_app_os" = macos ]; then
+        mv -n "$settings" "$dest/settings.json"
+      else
         mv -nT -- "$settings" "$dest/settings.json"
+      fi
     ) || return 1
   fi
   if [ "$herdr_config_os" = windows ]; then
@@ -748,10 +756,10 @@ install_herdr_app_files() {
       link_agent_path "$DOTDIR/herdr-app/mods/$mod/mod.json" "$dest/mods/$mod/mod.json" -f || return 1
     done
   fi
-  link_agent_path "$herdr_app_keys" "$dest/keys.json" -f
+  link_agent_path "$DOTDIR/herdr-app/keys.${herdr_app_os:-windows}.json" "$dest/keys.json" -f
 }
 
-install_herdr_app_files "$herdr_app_home" || exit 1
+herdr_persist=
 # After an in-app update Scoop's current/data can be a separate directory.
 # Scoop reattaches persist/herdr-app/data on its next package update.
 if [ "$herdr_config_os" = windows ]; then
@@ -759,11 +767,16 @@ if [ "$herdr_config_os" = windows ]; then
   case "$herdr_app_home" in
   */apps/herdr-app/current/data)
     herdr_persist="${herdr_app_home%/apps/herdr-app/current/data}/persist/herdr-app/data"
-    if [ -d "$herdr_persist" ] && [ ! "$herdr_app_home" -ef "$herdr_persist" ]; then
-      install_herdr_app_files "$herdr_persist" || exit 1
+    if [ ! -d "$herdr_persist" ] || [ "$herdr_app_home" -ef "$herdr_persist" ]; then
+      herdr_persist=
     fi
     ;;
   esac
+fi
+
+install_herdr_app_files "$herdr_app_home" "$herdr_persist" || exit 1
+if [ -n "$herdr_persist" ]; then
+  install_herdr_app_files "$herdr_persist" "$herdr_app_home" || exit 1
 fi
 
 # Herdr's terminal takes Ctrl+J before macSKK sees it, so the skk-kana mod

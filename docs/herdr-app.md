@@ -1,8 +1,16 @@
 # Herdr アプリの設定
 
-`herdr-app/` には Herdr アプリのキー割当と mod を置いています。`setup.sh` が Herdr アプリのホーム (`~/.config/herdr-app`、または `HERDR_APP_HOME`) へ配備します。
+`herdr-app/` には Herdr アプリのキー割当、表示の初期設定、mod を置いています。`setup.sh` が Herdr アプリのホーム (`~/.config/herdr-app`、または `HERDR_APP_HOME`) へ配備します。
 
-Linux では、アプリのホームに `settings.json` がないときだけ、`setup.sh` が `herdr-app/settings.linux.json` をコピーします。アプリでフォントや倍率を変更しても、保存した初期値は変わりません。`setup.sh` を再実行しても、既存の設定はそのままです。
+フォントや倍率の初期値を配るには、対象 OS の設定ファイルを `herdr-app/` に追加します。
+
+- Linux では `settings.linux.json`
+- Windows では `settings.windows.json`
+- macOS では `settings.macos.json`
+
+対象の端末で `setup.sh` を実行します。対象 OS 用のファイルがあり、アプリのホームに `settings.json` がなければ、`setup.sh` がそのファイルを `settings.json` としてコピーします。アプリでフォントや倍率を変更しても、保存した初期値は変わりません。`setup.sh` を再実行しても、既存の設定はそのままです。
+
+Scoop 版をアプリ内で更新した後に、アプリのホームと永続化先が分かれている場合、`settings.windows.json` があれば両方を確認します。片方にだけ通常ファイルの `settings.json` があれば、その内容をもう片方へコピーします。両方に設定があれば、どちらも変更しません。
 
 ## エージェントを新しいタブで起動する
 
