@@ -22,7 +22,7 @@ Scoop 版をアプリ内で更新した後に、アプリのホームと永続�
 | `c` | Claude Code |
 | `x` | Codex |
 
-Linux と macOS では fish から起動します。Windows の起動用 mod は、接続先が Linux または macOS のときは fish、それ以外は Nushell を使います。
+Linux と macOS では fish から起動します。Windows の起動用 mod は、接続先が Linux または macOS のときは fish、それ以外は PowerShell (`pwsh`) を使います。
 
 ## macSKK の Ctrl+J (macOS)
 

@@ -28,7 +28,7 @@ class HerdrAppLaunchersTest(unittest.TestCase):
                     props = manifests["mods/launch-agy/mod.json"]["overlay"]["props"]
                     self.assertEqual(props["name"], "Antigravity")
                     self.assertEqual(props["fish"], ["fish", "-lic", "agy"])
-                    self.assertEqual(props["nushell"], ["nu", "-e", "agy"])
+                    self.assertEqual(props["pwsh"], ["pwsh", "-NoExit", "-Command", "agy"])
                 else:
                     self.assertEqual(action, {"command": "tab.new", "args": {
                         "name": "Antigravity", "argv": ["fish", "-lic", "agy"]}})

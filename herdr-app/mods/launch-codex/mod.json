@@ -5,9 +5,9 @@
     "props": {
       "name": "Codex",
       "fish": ["fish", "-lic", "codex"],
-      "nushell": [
-        "nu", "-e",
-        "if (which codex | any {|entry| $entry.type != 'external'}) { codex } else { ^codex --no-daemon }"
+      "pwsh": [
+        "pwsh", "-NoExit", "-Command",
+        "if (Test-Path Function:codex) { codex } else { codex --no-daemon }"
       ]
     }
   }

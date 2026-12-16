@@ -1,4 +1,4 @@
-command = nu.exe
+command = pwsh.exe
 # Clear defaults before loading shared and platform bindings.
 keybind = clear
 config-file = config.shared.ghostty
