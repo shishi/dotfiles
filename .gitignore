@@ -1,5 +1,6 @@
 # シェルが生成する状態
 /fish/fish_variables
+/fish/conf.d/*.fish.bak
 
 # Claude Code
 # マシンローカルの Claude Code 設定。追跡すると片方のマシンの許可が全マシンへ配られる。
