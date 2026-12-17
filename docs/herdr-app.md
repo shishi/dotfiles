@@ -2,19 +2,25 @@
 
 `herdr-app/` には Herdr アプリのキー割当、設定、mod を置いています。`setup.sh` が Herdr アプリのホーム (`~/.config/herdr-app`、または `HERDR_APP_HOME`) へ配備します。
 
-## 設定 (settings.json)
+## OS ごとの設定を共有する
 
-`setup.sh` は、OS ごとの設定ファイルをアプリのホームの `settings.json` へ symlink します。ファイルがない OS には配備しません。
+各端末で `python3` を使えるようにして、リポジトリのルートで `bash setup.sh` を実行します。以前のリンクが残る端末でも、更新後に一度実行してください。実行前は Git が端末固有の設定もそのまま登録します。Herdr の `settings.json` は次のファイルへのリンクです。
 
-- Linux では `settings.linux.json`
-- Windows では `settings.windows.json`
-- macOS では `settings.macos.json`
+| 実行する OS | Herdr が読み書きするファイル |
+|---|---|
+| Linux | [settings.linux.json](../herdr-app/settings.linux.json) |
+| Windows | [settings.windows.json](../herdr-app/settings.windows.json) |
+| macOS | [settings.macos.json](../herdr-app/settings.macos.json) |
 
-Herdr の Settings 画面やズームのキーで変えた値は、symlink を通じて repo のファイルに保存されます。残す変更は commit します。アプリのホームにあった `settings.json` は `settings.json.back` (既にあれば `.back.1` など) に退避します。Scoop 版でアプリのホームと永続化先が分かれている場合は、両方に symlink を張ります。
+- **最初の配備**では dotfiles の設定を優先します。既存の設定が異なる場合は `settings.json.back` に退避します。既にあれば `.back.1` 以降を使います。同じ内容の通常ファイルや正しいリンクなら退避は増えません。
+- **設定を変更する**ときは、Herdr の設定画面やズームキーを使うと、上のファイルに直接保存されます。ファイルを編集しても同じ設定を変更できます。配り直しは不要です。
+- **ほかの端末にも反映する**ときは、OS 別ファイルの差分を確認して commit し、変更を共有します。Git フィルターは端末ごとの `wsl`・`core`・`worktrees` を commit 対象から外します。通知音のパス（`sounds.done` と `sounds.blocked`）も対象外です。
 
-repo のファイルを書き換えても (pull・差分を戻すなど)、起動中の Herdr には反映されません。Herdr が次に設定を保存すると、起動中の値でファイルが上書きされます。repo 側の変更を使うときは、書き換えた後に Herdr を再起動します。
+Git フィルターは Git が作業ファイルの変更を調べたときに端末固有の値を控えます。保存直後に変更を取り消す場合は、先に `git diff -- herdr-app` で差分を確認してください。控えを取る前にファイルを戻すと、端末固有の変更も失われます。
 
-次の値は端末ごとの値や手元のパスになるので、公開 repo に commit しません: `wsl` (WSL の選択)・`sounds` の音声ファイル・`core` (herdr-core の場所)・`worktrees` (worktree の作成先)。
+ファイルに保存した値を画面が読み直すまでに時間がかかることがあります。Herdr 0.1.20 は変更通知を受け取れなくても、[約 10 秒ごとに設定ファイルの更新を確認します](https://github.com/herdrdev/herdr-app/blob/v0.1.20/src/window.rs#L4376-L4385)。フォントなどを変更した直後にズームを変えると、反映前の値で上書きする場合があります。画面への反映を待ってから次の操作をしてください。
+
+Scoop 版で `current/data` と `persist/herdr-app/data` が分かれている場合は、両方の `settings.json` から Windows 用のファイルにリンクします。
 
 ## エージェントを新しいタブで起動する
 

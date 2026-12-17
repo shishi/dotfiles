@@ -27,8 +27,8 @@ CONFIG_DIR="$TMP/config"
 MEMORY_DIR="$TMP/agent-memory"
 mkdir -p \
   "$DOTFILES/agent-shared/bin" "$DOTFILES/agent-shared/hooks" "$DOTFILES/agent-shared/git-hooks" "$DOTFILES/agent-shared/skills" \
-  "$DOTFILES/claude/agents" "$DOTFILES/claude/hooks" "$DOTFILES/claude/rules" "$DOTFILES/claude/commands" "$DOTFILES/claude/output-styles" "$DOTFILES/opencode/plugin" "$DOTFILES/opencode/themes" "$DOTFILES/codex/agents" \
-  "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/opencode/kata" \
+  "$DOTFILES/claude/agents" "$DOTFILES/claude/hooks" "$DOTFILES/claude/rules" "$DOTFILES/opencode/plugin" "$DOTFILES/codex/agents" \
+  "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/agent-shared/kata/dist/opencode" \
   "$DOTFILES/nushell" "$DOTFILES/herdr-core" \
   "$DOTFILES/herdr-app" "$DOTFILES/hunk" \
   "$HOME_DIR/.claude" "$HOME_DIR/.codex" "$HOME_DIR/.agent-shared/skills" \
@@ -40,6 +40,11 @@ printf '{}\n' >"$DOTFILES/claude/settings.json"
 printf '{}' >"$DOTFILES/claude/keybindings.json"
 printf '#!/usr/bin/env bash\n' >"$DOTFILES/claude/statusline.sh"
 cp "$SETUP" "$DOTFILES/setup.sh"
+cp "$DOTFILES/claude/keybindings.json" "$HOME_DIR/.claude/"
+mkdir -p "$HOME_DIR/.claude/commands" "$CONFIG_DIR/opencode/themes"
+echo local >"$HOME_DIR/.claude/commands/local.md"
+echo local >"$CONFIG_DIR/opencode/themes/local.json"
+ln -s "$DOTFILES/claude/output-styles" "$HOME_DIR/.claude/output-styles"
 cp "$REPO/Brewfile" "$DOTFILES/" || exit 1
 cp "$REPO/.gitattributes" "$DOTFILES/"
 agy_config="$HOME_DIR/.gemini/config"
@@ -114,6 +119,7 @@ printf '' >"$DOTFILES/nushell/env.nu"
 printf '' >"$DOTFILES/herdr-core/config.unix.toml"
 printf '' >"$DOTFILES/herdr-core/config.windows.toml"
 printf '' >"$DOTFILES/herdr-core/hc-serve.herdr-env.conf"
+cp "$REPO/herdr-app/settings-filter.py" "$DOTFILES/herdr-app/" || exit 1
 cp "$REPO/herdr-app"/keys.*.json "$DOTFILES/herdr-app/"
 cp "$REPO/herdr-app/settings.linux.json" "$DOTFILES/herdr-app/" || exit 1
 printf '{"font_size":16}\n' >"$DOTFILES/herdr-app/settings.macos.json"
@@ -138,18 +144,6 @@ command() {
   builtin command "$@"
 }
 EOF
-
-cat >"$TMP/bin/codex" <<'EOF'
-#!/usr/bin/env bash
-[ "$1" = app-server ] || exit 1
-[ ! -L "$CODEX_HOME/skills" ] && [ ! -L "$CODEX_HOME/skills/.system" ] || exit 1
-if [ "$(cat "$CODEX_HOME/skills/.system/.codex-system-skills.marker" 2>/dev/null)" = ready ]; then exit 0; fi
-rm -rf "$CODEX_HOME/skills/.system"
-mkdir -p "$CODEX_HOME/skills/.system/builtin"
-printf 'builtin\n' >"$CODEX_HOME/skills/.system/builtin/SKILL.md"
-printf 'ready\n' >"$CODEX_HOME/skills/.system/.codex-system-skills.marker"
-EOF
-chmod +x "$TMP/bin/codex"
 
 cat >"$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -195,7 +189,7 @@ case "$(uname -s)" in
     ;;
 esac
 printf '{"old": true}\n' >"$app_home/keys.json"
-printf '{"local": true}\n' >"$app_home/settings.json"
+printf '{"font_size":19,"local":true}\n' >"$app_home/settings.json"
 # 移行前の配備先に残る生成・管理 skill は、リンク切替前にプールへ引き継がれる。
 mkdir -p "$DOTFILES/claude/skills/herdr-core" "$DOTFILES/claude/skills/deslop" \
   "$DOTFILES/claude/skills/custom-managed" "$DOTFILES/claude/skills/single-only" \
@@ -282,18 +276,6 @@ for interpreter in python3 python; do
   printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/bin/$interpreter"
   chmod +x "$TMP/bin/$interpreter"
 done
-cat >"$TMP/bin/cp" <<'EOF'
-#!/usr/bin/env bash
-case "$2" in
-  */.system/.) mkdir -p "$3"; exit 1 ;;
-esac
-exec "$REAL_CP" "$@"
-EOF
-export REAL_CP="$(command -v cp)"
-chmod +x "$TMP/bin/cp"
-if run_setup; then ng "failed system copy stops migration"; else ok "failed system copy stops migration"; fi
-assert "failed system copy keeps the original link" resolves_to "$HOME_DIR/.codex/skills" "$TMP/old-codex-skills"
-mv "$TMP/bin/cp" "$TMP/failing-cp"
 assert "setup skips CLI settings if neither interpreter starts" run_setup
 assert "single-host managed copy moves out of the repo before sync" test ! -e "$DOTFILES/codex/skills/forksrc"
 assert "alias still reaches the migrated single-host skill" test "$HOME_DIR/.codex/skills/my-forksrc" -ef "$HOME_DIR/.codex/skills/forksrc"
@@ -310,10 +292,13 @@ assert "Hunk config is linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTF
 assert "Hunk runtime stays local" grep -qx '{"local":true}' "$CONFIG_DIR/hunk/state.json"
 assert "herdr-core config is linked" resolves_to "$HERDR_CORE_CONFIG" "$HERDR_CORE_SOURCE"
 assert "Herdr app replaces the existing keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
-assert "Herdr App settings link to the OS settings" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
-assert "Herdr App keeps the previous settings file as a backup" grep -qx '{"local": true}' "$app_home/settings.json.back"
-if [ -n "${persist_home:-}" ]; then
-  assert "Scoop persist settings link to the Windows settings" resolves_to "$persist_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
+assert "Herdr uses the OS settings directly" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
+printf '{"zoom":1.4}\n' >"$app_home/settings.json"
+assert "Herdr writes to the OS file" grep -Fxq '{"zoom":1.4}' "$HERDR_APP_SETTINGS_SOURCE"
+assert "Herdr keeps displaced settings" jq -e '.font_size == 19' "$app_home/settings.json.back"
+assert "Herdr uses the privacy filter" test "$(git -C "$DOTFILES" check-attr filter -- "herdr-app/${HERDR_APP_SETTINGS_SOURCE##*/}")" = "herdr-app/${HERDR_APP_SETTINGS_SOURCE##*/}: filter: herdr-settings"
+if [ -n "$persist_home" ]; then
+  assert "Scoop persist points at the same settings" resolves_to "$persist_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
   assert "Scoop persist has the new keymap for the next upgrade" resolves_to "$persist_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
   for mod in launch-codex launch-claude launch-agy; do
     assert "Herdr app has $mod main.js" resolves_to "$app_home/mods/$mod/main.js" "$DOTFILES/herdr-app/mods/launch-agent.js"
@@ -328,7 +313,12 @@ done
 assert "Claude CLAUDE.md is linked" directly_links_to "$HOME_DIR/.claude/CLAUDE.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Claude settings are linked" resolves_to "$HOME_DIR/.claude/settings.json" "$DOTFILES/claude/settings.json"
 assert "Claude skills are linked" test -f "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
-assert "Claude commands are linked" resolves_to "$HOME_DIR/.claude/commands" "$DOTFILES/claude/commands"
+assert "local commands stay available" grep -qx local "$HOME_DIR/.claude/commands/local.md"
+assert "local themes stay available" grep -qx local "$CONFIG_DIR/opencode/themes/local.json"
+assert "retired output styles link is removed" test ! -L "$HOME_DIR/.claude/output-styles"
+assert "identical keybindings need no backup" test ! -e "$HOME_DIR/.claude/keybindings.json.back"
+assert "identical keybindings are linked" resolves_to "$HOME_DIR/.claude/keybindings.json" "$DOTFILES/claude/keybindings.json"
+assert "directing an existing instruction link needs no backup" test ! -L "$HOME_DIR/.codex/AGENTS.md.back"
 assert "Claude rules are linked" resolves_to "$HOME_DIR/.claude/rules" "$DOTFILES/claude/rules"
 assert "OpenCode reads the shared instructions" directly_links_to "$CONFIG_DIR/opencode/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "OpenCode plugins are linked" resolves_to "$CONFIG_DIR/opencode/plugin" "$DOTFILES/opencode/plugin"
@@ -365,13 +355,9 @@ assert "skill installed by sync on first setup reaches codex" test -f "$HOME_DIR
 assert "skill installed by sync on first setup reaches claude" test -f "$HOME_DIR/.claude/skills/freshsync/SKILL.md"
 assert "host farm links pool skills" test -f "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
 assert "skills installed by sync reach Codex on the first setup" test -f "$HOME_DIR/.codex/skills/deslop/SKILL.md"
-assert "Codex initializes its private system skills before first use" test -s "$HOME_DIR/.codex/skills/.system/.codex-system-skills.marker"
-assert "Codex preserves the original before the CLI replaces it" test -f "$HOME_DIR/.codex/skills.back.d/.system/marker.txt"
-rm "$HOME_DIR/.codex/skills/.system/builtin/SKILL.md"
-assert "setup repairs a current marker with missing files" run_setup
-assert "missing builtin is restored" test -s "$HOME_DIR/.codex/skills/.system/builtin/SKILL.md"
-assert "Codex system skills stay private" test ! -e "$DOTFILES/agent-shared/skills/.system"
-assert "Codex system skills use a local directory" test ! -L "$HOME_DIR/.codex/skills/.system"
+assert "setup never installs Codex builtins" test ! -e "$HOME_DIR/.codex/skills/.system"
+assert "original builtins remain with the old directory" grep -qx 'system marker' "$TMP/old-codex-skills/.system/marker.txt"
+assert "no unused Codex backup directory" test ! -e "$HOME_DIR/.codex/skills.back.d"
 ln -s "$DOTFILES/agent-shared/skills/review-gate" "$HOME_DIR/.claude/skills/my-review"
 ln -s "$DOTFILES/agent-shared/skills/agent-delegation/references" "$HOME_DIR/.claude/skills/references"
 assert "setup rerun keeps a user alias link in the farm" run_setup
@@ -473,7 +459,9 @@ assert "rerun keeps the installed kata link without another backup" test ! -e "$
 assert "rerun preserves real shared memory directory" grep -qx local "$HOME_DIR/.agent-shared/memory/keep"
 assert "setup reports skipped memory link" grep -Fq "$HOME_DIR/.agent-shared/memory is a real path; skip" "$TMP/setup.log"
 assert "rerun repairs a dangling keymap link" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
-assert "rerun keeps the Herdr App settings link" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
+assert "setup preserves Herdr edits" grep -Fxq '{"zoom":1.4}' "$app_home/settings.json"
+assert "rerun keeps Herdr settings linked" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
+assert "rerun avoids redundant Herdr backups" test ! -e "$app_home/settings.json.back.1"
 assert "rerun keeps Hunk config linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"
 if [ ! -e "$HOME_DIR/.claude.back.1" ] && [ ! -e "$HOME_DIR/.codex.back.1" ]; then
   ok "rerun keeps correct links without extra backups"
@@ -533,30 +521,6 @@ assert ".agents stays real beside a dotdot-prefixed file" bash -c 'test -d "$1" 
 assert ".agents bin link is maintained beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/bin" "$HOME_DIR/.agent-shared/bin"
 assert ".agents hooks link is maintained beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/hooks" "$HOME_DIR/.agent-shared/hooks"
 assert ".agents skills link reaches the pool beside a dotdot-prefixed file" resolves_to "$HOME_DIR/.agents/skills" "$HOME_DIR/.agent-shared/skills"
-mv "$TMP/bin/codex" "$TMP/disabled-codex"
-sed 's/claude | hunk/claude | codex | hunk/' "$TMP/hide-optional.sh" >"$TMP/no-codex"
-mv "$TMP/no-codex" "$TMP/hide-optional.sh"
-mv "$HOME_DIR/.codex/skills/.system" "$TMP/original-system"
-mkdir -p "$DOTFILES/agent-shared/skills/.system"
-printf 'shared system\n' >"$DOTFILES/agent-shared/skills/.system/marker.txt"
-ln -s "$DOTFILES/agent-shared/skills/.system" "$HOME_DIR/.codex/skills/.system"
-mv "$DOTFILES/agent-shared/skills/.system" "$TMP/external-system"
-ln -s "$TMP/external-system" "$DOTFILES/agent-shared/skills/.system"
-mv "$TMP/failing-cp" "$TMP/bin/cp"
-if run_setup; then ng "nested link copy failure stops setup"; else ok "nested link copy failure stops setup"; fi
-assert "failed nested link copy preserves the live link" resolves_to "$HOME_DIR/.codex/skills/.system" "$TMP/external-system"
-rm "$TMP/bin/cp"
-assert "setup detaches a shared system link" run_setup
-assert "Codex has the old shared system contents" grep -Fxq 'shared system' "$HOME_DIR/.codex/skills/.system/marker.txt"
-assert "Codex system is no longer linked" test ! -L "$HOME_DIR/.codex/skills/.system"
-assert "compatibility paths do not expose system skills" test ! -e "$HOME_DIR/.agents/skills/.system"
-mkdir -p "$DOTFILES/agent-shared/skills/.system"
-printf 'older system\n' >"$DOTFILES/agent-shared/skills/.system/older.txt"
-printf 'real system\n' >"$HOME_DIR/.codex/skills/.system/real.txt"
-assert "setup keeps an existing local Codex system directory" run_setup
-assert "Codex retains local system skills" test -f "$HOME_DIR/.codex/skills/.system/real.txt"
-assert "the second copy is preserved outside the pool" test -f "$HOME_DIR/.codex/skills.back.d/.system.3/older.txt"
-assert "Claude cannot see Codex system skills" test ! -e "$HOME_DIR/.claude/skills/.system"
 rm "$HOME_DIR/.claude/skills/deslop"
 mkdir "$HOME_DIR/.claude/skills/deslop"
 printf 'stale deslop\n' >"$HOME_DIR/.claude/skills/deslop/SKILL.md"
@@ -622,14 +586,50 @@ CLAUDE_CONFIG_DIR="$TMP/custom-home2" HOME="$HOME_DIR" CODEX_HOME="$TMP/other-co
 assert "setup preserves a custom herdr link in a custom claude home" grep -Fxq 'custom profile herdr' "$TMP/custom-home2/skills/herdr-app/SKILL.md"
 
 mv "$HOME_DIR/.codex/skills" "$TMP/previous-codex-farm"
-ln -s "$DOTFILES/agent-shared/skills" "$HOME_DIR/.codex/skills"
-mkdir -p "$DOTFILES/agent-shared/skills/.system"
-printf 'local system\n' >"$DOTFILES/agent-shared/skills/.system/marker.txt"
-assert "setup separates a whole-directory Codex link" run_setup
-assert "Codex owns its skills directory" test ! -L "$HOME_DIR/.codex/skills"
-assert "the pool no longer holds system skills" test ! -e "$DOTFILES/agent-shared/skills/.system"
-assert "the old Codex system contents remain available" grep -Fxq 'local system' "$HOME_DIR/.codex/skills/.system/marker.txt"
-assert "Codex still resolves a shared skill" test "$HOME_DIR/.codex/skills/agent-delegation" -ef "$DOTFILES/agent-shared/skills/agent-delegation"
+mv "$HOME_DIR/.claude/skills" "$TMP/previous-claude-farm"
+mv "$DOTFILES/claude/skills" "$TMP/old-claude-sources"
+mv "$DOTFILES/codex/skills" "$TMP/old-codex-sources"
+cp "$REPO/agent-shared/managed-skills.tsv" "$DOTFILES/agent-shared/managed-skills.tsv"
+mkdir -p "$HOME_DIR/.codex/skills/.system"
+printf 'builtin\n' >"$HOME_DIR/.codex/skills/.system/marker.txt"
+ln -s "$DOTFILES/agent-shared/skills/review-gate" "$HOME_DIR/.codex/skills/review-gate"
+ln -s "$DOTFILES/agent-shared/skills/deslop" "$HOME_DIR/.codex/skills/my-deslop"
+assert "setup handles a private alias to a managed skill" run_setup
+assert "Codex keeps the alias" resolves_to "$HOME_DIR/.codex/skills/my-deslop" "$DOTFILES/agent-shared/skills/deslop"
+assert "Claude does not inherit the alias" test ! -e "$HOME_DIR/.claude/skills/my-deslop"
+mkdir -p "$DOTFILES/agent-shared/skills/my-deslop" "$DOTFILES/codex/skills"
+echo shared >"$DOTFILES/agent-shared/skills/my-deslop/SKILL.md"
+ln -s "$DOTFILES/agent-shared/skills/review-gate" "$DOTFILES/codex/skills/my-deslop"
+mkdir "$DOTFILES/codex/skills/private-skill"
+echo private >"$DOTFILES/codex/skills/private-skill/SKILL.md"
+ln -s "$TMP/old-checkout/codex/skills/private-skill" "$HOME_DIR/.codex/skills/private-skill"
+assert "setup handles conflicting shared and legacy names" run_setup
+assert "Codex recovers a private skill after the checkout moves" grep -qx private "$HOME_DIR/.codex/skills/private-skill/SKILL.md"
+assert "Codex still uses the private alias" resolves_to "$HOME_DIR/.codex/skills/my-deslop" "$DOTFILES/agent-shared/skills/deslop"
+assert "Claude uses the new shared skill" grep -qx shared "$HOME_DIR/.claude/skills/my-deslop/SKILL.md"
+rm "$DOTFILES/codex/skills/my-deslop"
+mv "$DOTFILES/codex/skills/private-skill" "$TMP/private-source"
+mv "$HOME_DIR/.codex/skills/private-skill" "$TMP/private-copy"
+rm "$HOME_DIR/.codex/skills/my-deslop"
+assert "setup consolidates per-skill links" run_setup
+assert "Codex can read its existing builtins immediately" grep -qx builtin "$HOME_DIR/.codex/skills/.system/marker.txt"
+for host in claude codex; do
+  assert "$host links the entire shared directory" directly_links_to "$HOME_DIR/.$host/skills" "$DOTFILES/agent-shared/skills"
+done
+mkdir -p "$DOTFILES/agent-shared/skills/added"
+echo added >"$DOTFILES/agent-shared/skills/added/SKILL.md"
+for host in claude codex; do
+  assert "$host sees newly added skills without setup" grep -qx added "$HOME_DIR/.$host/skills/added/SKILL.md"
+done
+mv "$DOTFILES/agent-shared/skills/added" "$TMP/removed"
+for host in claude codex; do
+  assert "$host drops removed skills without setup" test ! -e "$HOME_DIR/.$host/skills/added"
+done
+mkdir -p "$HOME_DIR/.codex/skills/.system"
+echo generated >"$HOME_DIR/.codex/skills/.system/generated"
+assert "setup keeps the shared directory on rerun" run_setup
+assert "Codex keeps its own generated files" grep -qx generated "$DOTFILES/agent-shared/skills/.system/generated"
+assert "rerun creates no additional backup" test ! -e "$HOME_DIR/.codex/skills.back.2"
 
 rm "$app_home/keys.json"
 mkdir "$app_home/keys.json"

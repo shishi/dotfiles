@@ -509,7 +509,6 @@ refresh_home_farms() {
         ln -s "$entry" "$farm/${entry##*/}" || return 1
     done
     # 移行済みの管理・生成コピーは退避してプールリンクに切り替える。退避先は探索範囲外に置く。
-    mkdir -p "$farm.back.d" || return 1
     for entry in "$farm"/*; do
       entry_name="${entry##*/}"
       if [ -L "$entry" ]; then
@@ -525,6 +524,7 @@ EOF
         fi
         phys_dir "$entry" || continue
         resolved="$PHYS_DIR"
+        [ "${resolved##*/}" = "$entry_name" ] || continue
         [ -f "$resolved/SKILL.md" ] || continue
         is_managed_or_generated_copy "$resolved" "$entry_name" || continue
         [ "$resolved" = "$pool_phys/$entry_name" ] && continue
@@ -544,6 +544,7 @@ EOF
         [ "$entry_targets" = "claude,codex" ] || continue
       fi
       is_managed_or_generated_copy "$entry" || continue
+      mkdir -p "$farm.back.d" || return 1
       backup="$farm.back.d/$entry_name"
       backup_n=1
       while [ -e "$backup" ] || [ -L "$backup" ]; do

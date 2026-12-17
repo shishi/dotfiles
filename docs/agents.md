@@ -10,6 +10,10 @@ bash setup.sh
 
 リンク先が異なる既存のエージェント用ディレクトリは `.back` に退避します。マウントされた `~/.claude` は保持します。fish・nvim・helix・Emacs・wezterm・ghostty をリンクする場合、既存の設定ディレクトリを `.back` に退避します。退避先がある場合は `.back.1` から順に空いている名前を使います。ghostty のリンクは macOS と Linux が対象です。
 
+個別にリンクする通常ファイルは、配備元と内容が同じなら退避しません。Claude Code の `commands/` と `output-styles/`、OpenCode の `commands/` と `themes/` は新たにリンクしません。旧配置へのリンクが切れていれば `setup.sh` が外します。
+
+旧リンク先に独自のコマンドやテーマが残っているときは、使い続けられるようにリンクを残します。この状態では編集内容が公開リポジトリ内に入ります。端末だけで使う場合は、リンク先の内容をリポジトリ外にコピーし、ホーム側のリンクだけを外して同じ場所にコピーしたディレクトリを置いてください。
+
 ## 構成
 
 | 用途 | 場所 |
@@ -19,14 +23,29 @@ bash setup.sh
 | OpenCode の設定 | `opencode/` の `opencode.json`・`skills/`・`agent/`・`plugin/`・`kata` を `~/.config/opencode/` へ個別にリンクします。`cli.json` と `service.json` は端末ごとに管理します。 |
 | 実行前ガードとイベント処理 | `agent-shared/hooks/` |
 | 操作の判定ルールの元ファイルと生成 | `agent-shared/policy/action-policy.json`、`agent-shared/bin/apply-action-policy` |
-| 作業別の手順 | `agent-shared/skills/`。Codex は共有分を個別にリンクします。Codex CLI があれば、配備時に内蔵 skill を一時領域で展開します。Claude Code は専用の skill がある場合だけ個別にリンクし、通常はディレクトリ全体をリンクします。Antigravity は `skills.json`、OpenCode は `~/.agents/skills` から読み込みます。OpenCode のコマンドは [プラグイン](../opencode/plugin/shared-skills.js) が登録します。 |
+| 作業別の手順 | [共有 skill](../agent-shared/skills/) に置きます。OpenCode のコマンドは [プラグイン](../opencode/plugin/shared-skills.js) が登録します。 |
 | 外部から取り込んだ skill・ファイル・節を表示 | `python3 agent-shared/bin/skill-sources.py` |
 | モデル間の委譲 | [agent-delegation](../agent-shared/skills/agent-delegation/SKILL.md) |
 | 独立レビュー | [review-gate](../agent-shared/skills/review-gate/SKILL.md)、[cross-cli-review](../agent-shared/skills/cross-cli-review/SKILL.md) |
 
-## Codex の内蔵 skill
+## 共有する skill を追加・変更・削除する
 
-初回と CLI の更新時には、同じ版の Codex を並列起動する前に `setup.sh` を実行してください。内蔵 skill が古いか欠けている場合は、`~/.codex/skills/.system/` を `~/.codex/skills.back.d/` に退避して入れ替えます。`CODEX_HOME` がこのリポジトリの `codex/` を指す場合は、そちらも同様に更新します。別の版が同じ保存先を使うと互いに上書きするため、旧版の会話は現行版で再開してください。
+`agent-shared/skills/<名前>/SKILL.md` を編集します。標準の配置では初回の `bash setup.sh` で共有フォルダー全体をリンクするので、追加・変更・削除のたびに配備し直す必要はありません。起動中のツールが一覧を保持している場合は、ツール側で読み直してください。
+
+| ツール | 同じフォルダーを読む入口 |
+|---|---|
+| Claude Code | `~/.claude/skills/` |
+| Codex | `~/.codex/skills/` |
+| OpenCode | `~/.agents/skills/` |
+| Antigravity | [skills.json](../antigravity/skills.json) が指定する `~/.agent-shared/skills/` |
+
+以前の配置にツール専用の skill・独自版・別名リンクがある場合は、フォルダーを置き換えるとそれらが使えなくなります。そのツールだけは専用のファイルやリンクを残して共有分を個別にリンクします。この場合は共有 skill の追加・削除後に `bash setup.sh` を実行してください。
+
+### Codex の内蔵 skill
+
+Codex は起動時に `~/.codex/skills/.system/` を作成・更新します。標準の配置では `agent-shared/skills/.system/` にも見えます。個別にリンクしている場合、Codex は自分のフォルダー内の `.system/` を使います。どちらも Git の管理対象外で、`setup.sh` は内蔵版を生成・更新しません。
+
+初回と更新直後は、Codex を 1 つ起動して初期化が終わってから並列起動してください。展開済みの印だけが残ると、欠けたファイルを Codex が復元しないことがあります。その場合は同じフォルダーを使う Codex を終了し、`.system/` だけを共有フォルダーの外に移してから起動し直してください。
 
 ## 共通フックの登録
 
