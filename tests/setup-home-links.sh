@@ -687,11 +687,67 @@ if [ -n "$persist_home" ]; then
   assert "Herdr can read the Windows settings" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
 fi
 
-app_home="$TMP/herdr-without-defaults"
+if [ -n "$persist_home" ]; then
+  app_home="$TMP/scoop/apps/herdr-app/current/data"
+  mv "$app_home" "$TMP/separate-app"
+  ln -s "$persist_home" "$app_home"
+  assert "setup accepts Scoop's data link" run_setup
+  assert "Scoop still manages the data link" resolves_to "$app_home" "$persist_home"
+  assert "Scoop keeps the settings" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
+  unlink "$app_home"
+  mv "$persist_home" "$TMP/separate-persist"
+else
+  app_home="$TMP/linked-herdr"
+fi
+mkdir -p "$TMP/outside/app" "$TMP/outside/core" "$TMP/outside/plugins"
+echo local >"$TMP/outside/app/settings.json"
+echo state >"$TMP/outside/app/layout"
+ln -s "$TMP/outside/app" "$app_home"
+mv "${HERDR_CORE_CONFIG%/*}" "$TMP/previous-core"
+ln -s "$TMP/outside/core" "${HERDR_CORE_CONFIG%/*}"
+mv "$agy_config/plugins" "$TMP/previous-plugins"
+ln -s "$TMP/outside/plugins" "$agy_config/plugins"
+mv "$HOME_DIR/.agents" "$TMP/previous-agents"
+mkdir -p "$TMP/outside/profile" "$TMP/outside/personal-skills/private"
+echo private >"$TMP/outside/personal-skills/private/SKILL.md"
+ln -s "$TMP/outside/personal-skills" "$TMP/outside/profile/skills"
+ln -s "$TMP/outside/profile" "$HOME_DIR/.agents"
+if [ -n "$persist_home" ]; then
+  ln -s "$TMP/outside/app" "$persist_home"
+  mkdir -p "$TMP/outside/mods" "$TMP/outside/launcher"
+  ln -s "$TMP/outside/mods" "$TMP/outside/app/mods"
+  ln -s "$TMP/outside/launcher" "$TMP/outside/mods/launch-codex"
+fi
+cp -a "$TMP/outside" "$TMP/untouched"
+assert "setup repairs misdirected parents" run_setup
+assert "Herdr retains the previous link" resolves_to "$app_home.back" "$TMP/outside/app"
+assert "Herdr retains its layout" grep -qx state "$app_home/layout"
+assert "Herdr uses the OS settings after repair" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
+assert "Herdr uses the OS keymap after repair" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+assert "OpenCode retains private skills" grep -qx private "$HOME_DIR/.agents/skills/private/SKILL.md"
+assert "OpenCode receives shared skills" resolves_to "$HOME_DIR/.agents/skills/review-gate" "$DOTFILES/agent-shared/skills/review-gate"
+assert "Core uses the OS config after repair" resolves_to "$HERDR_CORE_CONFIG" "$HERDR_CORE_SOURCE"
+assert "Antigravity has Kata after repair" resolves_to "$agy_config/plugins/kata" "$DOTFILES/agent-shared/kata/dist/antigravity"
+if [ -n "$persist_home" ]; then
+  assert "Scoop repairs both links to the same unrelated folder" resolves_to "$persist_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
+  assert "Herdr installs launchers locally" resolves_to "$app_home/mods/launch-codex/main.js" "$DOTFILES/herdr-app/mods/launch-agent.js"
+fi
+assert "setup can repeat the repair" run_setup
+assert "no new parent backup" test ! -L "$app_home.back.1"
+assert "outside directories are untouched" diff -r "$TMP/untouched" "$TMP/outside"
+
+mkdir "$TMP/ancestor"
+app_home="$TMP/ancestor/herdr-without-defaults"
+ln -s "$TMP/ancestor" "$app_home"
 rm "$HERDR_APP_SETTINGS_SOURCE" || exit 1
 assert "setup works without settings for this OS" run_setup
 assert "Herdr App skips other systems' settings" test ! -e "$app_home/settings.json"
 assert "Herdr App still installs the keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+assert "Herdr no longer points at its parent" test ! -L "$app_home"
+app_home="$TMP/herdr-with-local-settings"
+ln -s "$TMP/outside/app" "$app_home"
+assert "setup migrates a linked home without OS defaults" run_setup
+assert "Herdr keeps existing settings without OS defaults" grep -qx local "$app_home/settings.json"
 
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

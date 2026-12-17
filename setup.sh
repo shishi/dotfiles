@@ -53,19 +53,28 @@ link_agent_path() {
   fi
 }
 
-prepare_config_home() (
-  local target="$1" entry backup stage managed original link relative destination
-  shift
+prepare_config_home() {
+  local target="${1%/}"
   if [ ! -L "$target" ]; then
     if [ -d "$target" ]; then return 0; fi
     if [ ! -e "$target" ]; then mkdir -p "$target"; return; fi
   fi
+  migrate_config_home "$target" "${@:2}"
+}
 
+migrate_config_home() (
+  local target="$1" entry backup stage managed original="" parent link relative destination
+  shift
+  if [ -d "$target" ]; then
+    original=$(realpath "$target") || return 1
+    parent=$(realpath "$(dirname "$target")") || return 1
+    # 親や祖先への誤リンクでは、作業用フォルダーを含む上位の内容をコピーしない。
+    case "$parent/" in "${original%/}/"*) original="" ;; esac
+  fi
   stage=$(mktemp -d "$target.setup.XXXXXX") || return 1
   trap 'rm -rf -- "$stage"' EXIT
   shopt -s dotglob nullglob
-  if [ -d "$target" ]; then
-    original=$(realpath "$target") || return 1
+  if [ -n "$original" ]; then
     for entry in "$target"/*; do
       for managed in "$@"; do
         [ "${entry##*/}" = "$managed" ] && continue 2
@@ -705,14 +714,16 @@ MINGW* | MSYS*)
   herdr_config_os=unix
   ;;
 esac
-[ -d "$herdr_config_root/herdr-core" ] || prepare_config_home "$herdr_config_root/herdr-core" || exit 1
+prepare_config_home "$herdr_config_root/herdr-core" config.toml || exit 1
 link_agent_path "$DOTDIR/herdr-core/config.$herdr_config_os.toml" "$herdr_config_root/herdr-core/config.toml" -f || exit 1
 
 # On Linux the core runs as a transient user unit named hc-serve-<id>; systemd
 # applies a drop-in for that name prefix to each of them.
 if [ "$os_name" = Linux ] && command -v systemctl >/dev/null 2>&1; then
   herdr_serve_dropin="$XDG_CONFIG_HOME/systemd/user/hc-serve-.service.d"
-  mkdir -p "$herdr_serve_dropin"
+  for dir in "$XDG_CONFIG_HOME/systemd" "$XDG_CONFIG_HOME/systemd/user" "$herdr_serve_dropin"; do
+    prepare_config_home "$dir" || exit 1
+  done
   link_agent_path "$DOTDIR/herdr-core/hc-serve.herdr-env.conf" "$herdr_serve_dropin/herdr-env.conf" -f || exit 1
   systemctl --user daemon-reload ||
     echo "setup.sh: systemd user manager not reloaded; the Herdr Core drop-in applies after the next login"
@@ -743,14 +754,16 @@ if dotdir_is_git; then
 fi
 install_herdr_app_files() {
   local dest="$1" mod settings_source="$DOTDIR/herdr-app/settings.$herdr_app_os.json"
-  [ -d "$dest" ] || prepare_config_home "$dest" || return 1
   if [ -n "$herdr_app_os" ] && [ -f "$settings_source" ]; then
+    prepare_config_home "$dest" keys.json settings.json || return 1
     link_agent_path "$settings_source" "$dest/settings.json" -f || return 1
+  else
+    prepare_config_home "$dest" keys.json || return 1
   fi
   if [ "$herdr_config_os" = windows ]; then
-    [ -d "$dest/mods" ] || prepare_config_home "$dest/mods" || return 1
+    prepare_config_home "$dest/mods" || return 1
     for mod in launch-codex launch-claude launch-agy; do
-      [ -d "$dest/mods/$mod" ] || prepare_config_home "$dest/mods/$mod" || return 1
+      prepare_config_home "$dest/mods/$mod" main.js mod.json || return 1
       link_agent_path "$DOTDIR/herdr-app/mods/launch-agent.js" "$dest/mods/$mod/main.js" -f || return 1
       link_agent_path "$DOTDIR/herdr-app/mods/$mod/mod.json" "$dest/mods/$mod/mod.json" -f || return 1
     done
@@ -766,7 +779,10 @@ if [ "$herdr_config_os" = windows ]; then
   case "$herdr_app_home" in
   */apps/herdr-app/current/data)
     herdr_persist="${herdr_app_home%/apps/herdr-app/current/data}/persist/herdr-app/data"
-    if [ ! -d "$herdr_persist" ] || [ "$herdr_app_home" -ef "$herdr_persist" ]; then
+    if [ -L "$herdr_app_home" ] && link_target_path "$herdr_app_home" && [ "$LINK_TARGET" = "$herdr_persist" ]; then
+      herdr_app_home="$herdr_persist"
+      herdr_persist=
+    elif [ ! -d "$herdr_persist" ]; then
       herdr_persist=
     fi
     ;;
@@ -784,7 +800,8 @@ fi
 if [ "$os_name" = Darwin ]; then
   herdr_skk_kana_src="$DOTDIR/herdr-app/mods/skk-kana"
   herdr_skk_kana="$herdr_app_home/mods/skk-kana"
-  mkdir -p "$herdr_skk_kana"
+  prepare_config_home "$herdr_app_home/mods" || exit 1
+  prepare_config_home "$herdr_skk_kana" main.js mod.json select-input-source || exit 1
   link_agent_path "$herdr_skk_kana_src/main.js" "$herdr_skk_kana/main.js" -f || exit 1
   link_agent_path "$herdr_skk_kana_src/mod.json" "$herdr_skk_kana/mod.json" -f || exit 1
   if [ ! -x "$herdr_skk_kana/select-input-source" ] ||
@@ -896,6 +913,12 @@ ensure_skills_home "$HOME/.codex/skills" codex || exit 1
 link_agent_path "$DOTDIR/agent-shared/skills" "$HOME/.agent-shared/skills" || exit 1
 link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin" || exit 1
 link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks" || exit 1
+for suffix in "" /skills; do
+  dir="$HOME/.agents$suffix"
+  if [ -L "$dir" ] && [ ! "$dir" -ef "$HOME/.agent-shared$suffix" ]; then
+    prepare_config_home "$dir" || exit 1
+  fi
+done
 bash "$DOTDIR/agent-shared/bin/managed-skills.sh" sync ||
   echo "setup.sh: managed skill sync failed"
 bash "$DOTDIR/agent-shared/bin/herdr-skills.sh" sync ||
@@ -980,13 +1003,14 @@ if [ -d "$HOME/.agents" ] && [ ! -L "$HOME/.agents" ]; then
     if ! rmdir "$HOME/.agents" 2>/dev/null; then
       link_agents_compat_entries
     else
-      ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
+      link_agent_path "$HOME/.agent-shared" "$HOME/.agents" || exit 1
     fi
   else
     link_agents_compat_entries
   fi
+else
+  link_agent_path "$HOME/.agent-shared" "$HOME/.agents" || exit 1
 fi
-[ -e "$HOME/.agents" ] || ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
 
 bash "$DOTDIR/agent-shared/bin/kata-claude-install.sh" ||
   echo "setup.sh: Claude kata plugin install failed"
@@ -1002,9 +1026,9 @@ if ! git -c hook.dotfiles-probe.command=true -c hook.dotfiles-probe.event=commit
 fi
 
 agy_config="$HOME/.gemini/config"
-[ -d "$HOME/.gemini" ] || prepare_config_home "$HOME/.gemini" || exit 1
+prepare_config_home "$HOME/.gemini" || exit 1
 prepare_config_home "$agy_config" AGENTS.md GEMINI.md skills.json || exit 1
-[ -d "$agy_config/plugins" ] || prepare_config_home "$agy_config/plugins" || exit 1
+prepare_config_home "$agy_config/plugins" kata || exit 1
 for py_bin in python3 python; do
   if command -v "$py_bin" >/dev/null 2>&1 && "$py_bin" -c '' >/dev/null 2>&1; then break; fi
   py_bin=

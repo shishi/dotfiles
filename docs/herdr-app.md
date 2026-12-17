@@ -12,7 +12,7 @@
 | Windows | [settings.windows.json](../herdr-app/settings.windows.json) |
 | macOS | [settings.macos.json](../herdr-app/settings.macos.json) |
 
-- **最初の配備**では dotfiles の設定を優先します。既存の設定が異なる場合は `settings.json.back` に退避します。既にあれば `.back.1` 以降を使います。同じ内容の通常ファイルや正しいリンクなら退避は増えません。
+- **最初の配備**では dotfiles の設定を優先します。既存の設定が異なる場合は `settings.json.back` に退避します。親フォルダーのリンクを張り直す場合は、親のリンクを退避し、元の設定はその参照先に残します。退避先が既にあれば `.back.1` 以降を使います。同じ内容の通常ファイルや正しいリンクなら退避は増えません。
 - **設定を変更する**ときは、Herdr の設定画面やズームキーを使うと、上のファイルに直接保存されます。ファイルを編集しても同じ設定を変更できます。配り直しは不要です。
 - **ほかの端末にも反映する**ときは、OS 別ファイルの差分を確認して commit し、変更を共有します。Git フィルターは端末ごとの `wsl`・`core`・`worktrees` を commit 対象から外します。通知音のパス（`sounds.done` と `sounds.blocked`）も対象外です。
 
