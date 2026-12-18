@@ -74,9 +74,9 @@ sandbox で記憶リポジトリへの書き込みを許可するには、`write
 
 Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
-Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、要件整理・短い直接確認・委譲の組み立て・成果とテストの照合・利用者との対話を担当します。コード・設定・文書・テストの作成や編集と、別担当に渡す調査・確認・受入・検証は、[委譲の手順](../agent-shared/skills/agent-delegation/SKILL.md)に従って Codex または Claude Code に委譲します。
+Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、監督と判断に専念します。担当は要件整理・委譲の組み立て・成果とテストの照合・採否・利用者との対話です。調査・作成・編集・確認・受入・検証の実作業は、短くても[委譲の手順](../agent-shared/skills/agent-delegation/SKILL.md)に従って外部の Codex CLI または Claude Code CLI に委譲します。委譲の手順にあるモデル指定は、Antigravity 内部のモデル選択や組み込みサブエージェントではなく、この外部 CLI を起動するときに使います。
 
-並列作業では Herdr Core の複数の子端末か複数のコマンドで委譲先の CLI を起動します。組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を利用者に報告して判断を待ちます。Antigravity が直接編集するのは利用者が明示した場合だけです。
+並列作業では Herdr Core の複数の子端末か複数のコマンドで委譲先の CLI を起動します。組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。Antigravity が調査・作成・編集・確認・受入・検証を直接実行するのは、利用者が Antigravity 自身の直接実行を明示した場合だけです。それ以外で両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を利用者に報告して判断を待ちます。
 
 `empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../agent-shared/skills/review-gate/SKILL.md) の初回は Claude CLI と Codex CLI に spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../agent-shared/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
 
