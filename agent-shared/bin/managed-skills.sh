@@ -47,8 +47,21 @@ validate_manifest() {
   ' "$MANIFEST"
 }
 
+# 名前の行を MANIFEST_RECORD に入れる。繰り返し呼ぶので awk やコマンド置換でプロセスを起動しない。
+manifest_lookup() {
+  local line
+  MANIFEST_RECORD=
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ "${line%%"$TAB"*}" = "$1" ]; then
+      MANIFEST_RECORD="$line"
+      return 0
+    fi
+  done <"$MANIFEST"
+}
+
 manifest_record() {
-  awk -F "$TAB" -v name="$1" '$1 == name { print; exit }' "$MANIFEST"
+  manifest_lookup "$1"
+  [ -z "$MANIFEST_RECORD" ] || printf '%s\n' "$MANIFEST_RECORD"
 }
 
 write_manifest() { # $1=name to remove, $2=optional replacement record
@@ -73,9 +86,44 @@ normalize_targets() {
   esac
 }
 
+# repo 内で Git が追跡する SKILL.md の一覧。skill ごとに git を起動すると Windows で遅いため、一度だけ読む。
+TRACKED_SKILLS_LOADED=0
+TRACKED_SKILLS_OK=0
+# macOS の bash 3.2 には連想配列が無いので、改行で区切った文字列で持つ。
+TRACKED_SKILLS=$'\n'
+
+load_tracked_skills() {
+  local path
+  TRACKED_SKILLS_LOADED=1
+  [ -e "$REPO_ROOT/.git" ] || return 0
+  # git が成功したときだけ最後に空の要素を出し、一覧を使ってよい印にする。失敗したら skill ごとに git へ戻る。
+  while IFS= read -r -d '' path; do
+    if [ -z "$path" ]; then
+      TRACKED_SKILLS_OK=1
+      continue
+    fi
+    TRACKED_SKILLS="$TRACKED_SKILLS$REPO_ROOT/$path"$'\n'
+  done < <(git -C "$REPO_ROOT" ls-files -z -- ':(glob)**/SKILL.md' 2>/dev/null && printf '\0')
+}
+
+skill_is_tracked() {
+  local here="$PWD" dir
+  [ "$TRACKED_SKILLS_LOADED" = 1 ] || load_tracked_skills
+  if [ "$TRACKED_SKILLS_OK" = 1 ] && [ ! -e "$1/.git" ] && cd -P -- "$1" 2>/dev/null; then
+    dir="$PWD"
+    cd -- "$here" 2>/dev/null || cd /
+    case "$dir/" in
+      "$REPO_ROOT"/*)
+        case "$TRACKED_SKILLS" in *$'\n'"$dir/SKILL.md"$'\n'*) return 0 ;; *) return 1 ;; esac
+        ;;
+    esac
+  fi
+  git -C "$1" ls-files --error-unmatch -- SKILL.md >/dev/null 2>&1
+}
+
 manager_owns_skill() {
   # checkout で残るマーカーだけでは、Git 追跡へ切り替えた自前 fork を所有できない。
-  [ -f "$1/$MARKER" ] && ! git -C "$1" ls-files --error-unmatch -- SKILL.md >/dev/null 2>&1
+  [ -f "$1/$MARKER" ] && ! skill_is_tracked "$1"
 }
 
 skill_name_from_selector() {
@@ -105,7 +153,7 @@ refresh_gitignore() {
   for root in agent-shared/skills claude/skills codex/skills; do
     for marker in "$REPO_ROOT/$root"/*/"$MARKER"; do
       [ -f "$marker" ] || continue
-      name="$(basename "$(dirname "$marker")")"
+      name="${marker%/*}"; name="${name##*/}"
       printf '/%s/%s\n' "$root" "$name" >>"$tmp"
     done
   done
@@ -124,8 +172,8 @@ prune_managed() {
   for root in "${prune_roots[@]}"; do
     for marker in "$root"/*/"$MARKER"; do
       [ -f "$marker" ] || continue
-      path="$(dirname "$marker")"
-      name="$(basename "$path")"
+      path="${marker%/*}"
+      name="${path##*/}"
       # 配備の切替で退避したコピーは掃除しない。
       case "$name" in *.back | *.back.*) continue ;; esac
       # プールへのリンク経由で同じコピーを二度数えないよう、実パスで重複を避ける。
@@ -134,7 +182,8 @@ prune_managed() {
         rm -f "$marker" || return 1
         continue
       fi
-      if [ -z "$(manifest_record "$name")" ]; then
+      manifest_lookup "$name"
+      if [ -z "$MANIFEST_RECORD" ]; then
         rm -rf "$path" || return 1
         removed=$((removed + 1))
       fi
@@ -145,7 +194,7 @@ prune_managed() {
 sync_one() { # $1=name, $2=repo, $3=selector, $4=root (省略時は共有プール)
   local name="$1" repo="$2" selector="$3" root="${4:-$SKILLS_ROOT}" path staging
   path="$root/$name"
-  mkdir -p "$root" || return 1
+  [ -d "$root" ] || mkdir -p "$root" || return 1
 
   if [ -e "$path" ] || [ -L "$path" ]; then
     if ! manager_owns_skill "$path"; then
@@ -238,7 +287,7 @@ sync_all() {
       legacy_dir="$REPO_ROOT/codex/skills"
       [ "$targets" = claude ] && legacy_dir="$REPO_ROOT/claude/skills"
       if [ -e "$single_root" ] &&
-        [ "$(cd "$single_root" 2>/dev/null && pwd -P)" = "$(cd "$legacy_dir" 2>/dev/null && pwd -P)" ]; then
+        { phys_dir "$single_root"; PHYS_A="$PHYS_DIR"; phys_dir "$legacy_dir"; [ "$PHYS_A" = "$PHYS_DIR" ]; }; then
         warn "$single_root still points to the legacy shared dir; run setup.sh to migrate first"
         failed=$((failed + 1))
         continue
@@ -318,7 +367,7 @@ EOF
     # プール直下のリンクは配備リンクであり、解決先が管理コピーなら外す (外部先そのものは保持)。
     if [ "$path" = "$SKILLS_ROOT/$name" ] && [ -n "$resolved_path" ] && [ -f "$resolved_path/$MARKER" ]; then
       link_candidates+=("$path")
-    elif [ -n "$resolved_path" ] && [ "$(basename "$resolved_path")" = "$name" ] && manager_owns_skill "$resolved_path"; then
+    elif [ -n "$resolved_path" ] && [ "${resolved_path##*/}" = "$name" ] && manager_owns_skill "$resolved_path"; then
       link_candidates+=("$path")
     elif [ -e "$path" ]; then
       warn "$path is not a manager-owned link; preserved"
@@ -345,34 +394,62 @@ EOF
 }
 
 # リンク先を存在しなくても解決できる形で返す (macOS の realpath は切れたリンクで失敗するため)。
+# 実ディレクトリのパスを PHYS_DIR に入れる。コマンド置換の subshell は Windows で遅いため、現在のシェルで cd して戻る。
+phys_dir() {
+  local here="$PWD"
+  PHYS_DIR=
+  cd -P -- "$1" 2>/dev/null || return 1
+  PHYS_DIR="$PWD"
+  # 元の場所が消えていても判定は変えない。
+  cd -- "$here" 2>/dev/null || cd /
+}
+
 link_target_path() {
-  local target parent anc phys rest
+  # 結果は LINK_TARGET に入れる。コマンド置換を使うと Windows でプロセスの起動が増えるため。
+  local target anc phys rest out here="$PWD"
+  LINK_TARGET=
   target="$(readlink "$1" 2>/dev/null)" || return 1
   case "$target" in
     /*) : ;;
-    *) target="$(dirname "$1")/$target" ;;
+    *) target="${1%/*}/$target" ;;
   esac
+  target="${target%/}"
   # 親だけを物理的に解決する。親が無い場合は字句のまま返す (旧配置へのリンク判定はこれで行う)。
-  if parent="$(cd -P "$(dirname "$target")" 2>/dev/null && pwd -P)"; then
-    printf '%s/%s\n' "$parent" "$(basename "$target")"
-  else
-    # 親が消えている場合は、存在する祖先を物理解決し、残りを字句で正規化する。
-    anc="$(dirname "$target")"
-    while [ ! -d "$anc" ] && [ "$anc" != "/" ]; do anc="$(dirname "$anc")"; done
-    phys="$(cd -P "$anc" 2>/dev/null && pwd -P)" || return 1
-    rest="${target#$anc/}"
-    [ "$anc" = "/" ] && rest="${target#/}"
-    if command -v python3 >/dev/null 2>&1; then
-      python3 -c 'import os,sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])))' "$phys" "$rest"
-    else
-      printf '%s/%s\n' "$phys" "$rest"
-    fi
+  anc="${target%/*}"
+  if cd -P -- "${anc:-/}" 2>/dev/null; then
+    LINK_TARGET="${PWD%/}/${target##*/}"
+    cd -- "$here" 2>/dev/null || cd /
+    return 0
   fi
+  # 親が消えている場合は、存在する祖先を物理解決し、残りを字句で正規化する。
+  while [ -n "$anc" ] && [ ! -d "$anc" ]; do
+    case "$anc" in */*) anc="${anc%/*}" ;; *) anc=. ;; esac
+  done
+  anc="${anc:-/}"
+  cd -P -- "$anc" 2>/dev/null || return 1
+  phys="$PWD"
+  cd -- "$here" 2>/dev/null || cd /
+  rest="${target#"$anc"/}"
+  [ "$anc" = "/" ] && rest="${target#/}"
+  # . と .. を字句で畳む。Windows の Python は引数の /tmp などを C:/ 形式に変えるので使わない。
+  out="${phys%/}"
+  local part
+  # 単語分割を使うと * などが展開されるので、/ ごとに切り出す。
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    case "$rest" in */*) rest="${rest#*/}" ;; *) rest= ;; esac
+    case "$part" in
+      "" | .) ;;
+      ..) out="${out%/*}" ;;
+      *) out="$out/$part" ;;
+    esac
+  done
+  LINK_TARGET="${out:-/}"
 }
 
 # 管理対象 (マーカーあり) か、生成スクリプトが書いたコピーかを判定する。
 is_managed_or_generated_copy() {
-  local line expected="${2:-$(basename "$1")}"
+  local line expected="${2:-${1##*/}}"
   [ -f "$1/$MARKER" ] && return 0
   case "$expected" in
     herdr-core | herdr-app)
@@ -404,45 +481,50 @@ refresh_home_farms() {
     local is_farm=0
     for entry in "$farm"/*; do
       [ -L "$entry" ] || continue
-      case "$(link_target_path "$entry")" in "$pool_phys"/*) is_farm=1; break ;; esac
+      link_target_path "$entry"
+      case "$LINK_TARGET" in "$pool_phys"/*) is_farm=1; break ;; esac
     done
     [ "$is_farm" = 1 ] || continue
     for entry in "$farm"/*; do
-      [ -L "$entry" ] || continue
-      resolved="$(link_target_path "$entry")" || continue
+      # 下の処理は切れたリンクだけが対象なので、解決できるリンクは読まない。
+      [ -L "$entry" ] && [ ! -e "$entry" ] || continue
+      link_target_path "$entry" || continue
+      resolved="$LINK_TARGET"
       case "$resolved" in
         "$pool_phys"/*)
-          [ "$resolved" = "$pool_phys/$(basename "$entry")" ] &&
+          [ "$resolved" = "$pool_phys/${entry##*/}" ] &&
             [ ! -e "$entry" ] && rm -f "$entry"
           ;;
         "$REPO_ROOT/claude/skills"/* | "$REPO_ROOT/codex/skills"/*)
           # 移行で切れた旧配置への同名リンクは、プールへのリンクに付け替える。
           if [ ! -e "$entry" ] && [ "${resolved##*/}" = "${entry##*/}" ] && [ -e "$pool_phys/${entry##*/}" ]; then
-            rm -f "$entry" && ln -s "$pool_phys/$(basename "$entry")" "$entry" || return 1
+            rm -f "$entry" && ln -s "$pool_phys/${entry##*/}" "$entry" || return 1
           fi
           ;;
       esac
     done
     for entry in "$SKILLS_ROOT"/*; do
       { [ -e "$entry" ] || [ -L "$entry" ]; } || continue
-      [ -e "$farm/$(basename "$entry")" ] || [ -L "$farm/$(basename "$entry")" ] ||
-        ln -s "$entry" "$farm/$(basename "$entry")" || return 1
+      [ -e "$farm/${entry##*/}" ] || [ -L "$farm/${entry##*/}" ] ||
+        ln -s "$entry" "$farm/${entry##*/}" || return 1
     done
     # 移行済みの管理・生成コピーは退避してプールリンクに切り替える。退避先は探索範囲外に置く。
     mkdir -p "$farm.back.d" || return 1
     for entry in "$farm"/*; do
-      entry_name="$(basename "$entry")"
+      entry_name="${entry##*/}"
       if [ -L "$entry" ]; then
         # 旧管理コピーへのリンクはプールへのリンクに付け替える。自作リンクは残す。
         [ -e "$pool_phys/$entry_name" ] || continue
-        entry_record="$(manifest_record "$entry_name")"
+        manifest_lookup "$entry_name"
+        entry_record="$MANIFEST_RECORD"
         if [ -n "$entry_record" ]; then
           IFS="$TAB" read -r _ _ _ entry_targets <<EOF
 $entry_record
 EOF
           [ "$entry_targets" = "claude,codex" ] || continue
         fi
-        resolved="$(cd "$entry" 2>/dev/null && pwd -P)" || continue
+        phys_dir "$entry" || continue
+        resolved="$PHYS_DIR"
         [ -f "$resolved/SKILL.md" ] || continue
         is_managed_or_generated_copy "$resolved" "$entry_name" || continue
         [ "$resolved" = "$pool_phys/$entry_name" ] && continue
@@ -453,7 +535,8 @@ EOF
       [ -d "$entry" ] && [ ! -L "$entry" ] || continue
       [ -e "$pool_phys/$entry_name" ] || continue
       # 片ホスト限定の登録コピーはプールリンクに置き換えず、そのホストに残す。
-      entry_record="$(manifest_record "$entry_name")"
+      manifest_lookup "$entry_name"
+      entry_record="$MANIFEST_RECORD"
       if [ -n "$entry_record" ]; then
         IFS="$TAB" read -r _ _ _ entry_targets <<EOF
 $entry_record
@@ -540,7 +623,7 @@ EOF
     active_root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
     [ "$targets" = codex ] && active_root="$HOME/.codex/skills"
     if [ -e "$active_root" ] &&
-      [ "$(cd "$active_root" 2>/dev/null && pwd -P)" = "$(cd "$legacy_dir" 2>/dev/null && pwd -P)" ]; then
+      { phys_dir "$active_root"; PHYS_A="$PHYS_DIR"; phys_dir "$legacy_dir"; [ "$PHYS_A" = "$PHYS_DIR" ]; }; then
       die "$active_root still points to the legacy shared dir; run setup.sh to migrate first"
     fi
   fi
@@ -587,7 +670,7 @@ EOF
     legacy_dir="$REPO_ROOT/codex/skills"
     [ "$targets" = claude ] && legacy_dir="$REPO_ROOT/claude/skills"
     if [ -e "$active_home" ] &&
-      [ "$(cd "$active_home" 2>/dev/null && pwd -P)" = "$(cd "$legacy_dir" 2>/dev/null && pwd -P)" ]; then
+      { phys_dir "$active_home"; PHYS_A="$PHYS_DIR"; phys_dir "$legacy_dir"; [ "$PHYS_A" = "$PHYS_DIR" ]; }; then
       die "$active_home still points to the legacy shared dir; run setup.sh to migrate first"
     fi
     if [ ! -d "$active_home" ] || [ -L "$active_home" ]; then

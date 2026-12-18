@@ -27,7 +27,7 @@ link_agent_path() {
     echo "setup.sh: source and destination are the same path: $target_path" >&2
     return 1
   fi
-  mkdir -p "$(dirname "$target_path")" || return 1
+  mkdir -p "${target_path%/*}" || return 1
   if [ -e "$target_path" ] || [ -L "$target_path" ]; then
     backup=$(backup_path "$target_path" "${4:-}") || return 1
   fi
@@ -103,7 +103,8 @@ repair_windows_checkout_links() (
 migrate_generated_skills() {
   local old_link="$1" old_dir name resolved managed_names=""
   [ -e "$old_link" ] || return 0
-  old_dir="$(cd "$old_link" 2>/dev/null && pwd -P)" || return 0
+  phys_dir "$old_link" || return 0
+  old_dir="$PHYS_DIR"
   [ "$old_dir" -ef "$DOTDIR/agent-shared/skills" ] && return 0
   local names="herdr-core herdr-app terminal-browser synced" failed=0 migrate_tmp single_names=""
   if [ -f "$DOTDIR/agent-shared/managed-skills.tsv" ]; then
@@ -177,35 +178,63 @@ migrate_generated_skills() {
 }
 
 # リンク先を存在しなくても解決できる形で返す (macOS の realpath は切れたリンクで失敗するため)。
+# 実ディレクトリのパスを PHYS_DIR に入れる。コマンド置換の subshell は Windows で遅いため、現在のシェルで cd して戻る。
+phys_dir() {
+  local here="$PWD"
+  PHYS_DIR=
+  cd -P -- "$1" 2>/dev/null || return 1
+  PHYS_DIR="$PWD"
+  # 元の場所が消えていても判定は変えない。
+  cd -- "$here" 2>/dev/null || cd /
+}
+
 link_target_path() {
-  local target parent anc phys rest
+  # 結果は LINK_TARGET に入れる。コマンド置換を使うと Windows でプロセスの起動が増えるため。
+  local target anc phys rest out here="$PWD"
+  LINK_TARGET=
   target="$(readlink "$1" 2>/dev/null)" || return 1
   case "$target" in
     /*) : ;;
-    *) target="$(dirname "$1")/$target" ;;
+    *) target="${1%/*}/$target" ;;
   esac
+  target="${target%/}"
   # 親だけを物理的に解決する。親が無い場合は字句のまま返す (旧配置へのリンク判定はこれで行う)。
-  if parent="$(cd -P "$(dirname "$target")" 2>/dev/null && pwd -P)"; then
-    printf '%s/%s\n' "$parent" "$(basename "$target")"
-  else
-    # 親が消えている場合は、存在する祖先を物理解決し、残りを字句で正規化する。
-    anc="$(dirname "$target")"
-    while [ ! -d "$anc" ] && [ "$anc" != "/" ]; do anc="$(dirname "$anc")"; done
-    phys="$(cd -P "$anc" 2>/dev/null && pwd -P)" || return 1
-    rest="${target#$anc/}"
-    [ "$anc" = "/" ] && rest="${target#/}"
-    if command -v python3 >/dev/null 2>&1; then
-      python3 -c 'import os,sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])))' "$phys" "$rest"
-    else
-      printf '%s/%s\n' "$phys" "$rest"
-    fi
+  anc="${target%/*}"
+  if cd -P -- "${anc:-/}" 2>/dev/null; then
+    LINK_TARGET="${PWD%/}/${target##*/}"
+    cd -- "$here" 2>/dev/null || cd /
+    return 0
   fi
+  # 親が消えている場合は、存在する祖先を物理解決し、残りを字句で正規化する。
+  while [ -n "$anc" ] && [ ! -d "$anc" ]; do
+    case "$anc" in */*) anc="${anc%/*}" ;; *) anc=. ;; esac
+  done
+  anc="${anc:-/}"
+  cd -P -- "$anc" 2>/dev/null || return 1
+  phys="$PWD"
+  cd -- "$here" 2>/dev/null || cd /
+  rest="${target#"$anc"/}"
+  [ "$anc" = "/" ] && rest="${target#/}"
+  # . と .. を字句で畳む。Windows の Python は引数の /tmp などを C:/ 形式に変えるので使わない。
+  out="${phys%/}"
+  local part
+  # 単語分割を使うと * などが展開されるので、/ ごとに切り出す。
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    case "$rest" in */*) rest="${rest#*/}" ;; *) rest= ;; esac
+    case "$part" in
+      "" | .) ;;
+      ..) out="${out%/*}" ;;
+      *) out="$out/$part" ;;
+    esac
+  done
+  LINK_TARGET="${out:-/}"
 }
 
 # 管理対象 (マーカーあり) か、生成スクリプトが書いたコピーかを判定する。
 # 生成コピーは本文に生成スクリプトの署名コメントが入る。同名の自作コピーはこれに当たらない。
 is_managed_or_generated_copy() {
-  local line expected="${2:-$(basename "$1")}"
+  local line expected="${2:-${1##*/}}"
   [ -f "$1/.dotfiles-managed-skill" ] && return 0
   case "$expected" in
     herdr-core | herdr-app)
@@ -234,7 +263,7 @@ has_existing_farm_copies() {
     if [ -L "$entry" ]; then
       resolved="$(cd "$entry" 2>/dev/null && pwd -P)" || continue
       [ -f "$resolved/SKILL.md" ] || continue
-      is_managed_or_generated_copy "$resolved" "$(basename "$entry")" || return 0
+      is_managed_or_generated_copy "$resolved" "${entry##*/}" || return 0
       continue
     fi
     [ -d "$entry" ] && [ -f "$entry/SKILL.md" ] || continue
@@ -256,7 +285,7 @@ codex_system_backup() {
 
 migrate_codex_system_skills() {
   local dest="$1/.system" shared="$2/.system" tmp="" backup linked=0
-  if [ -L "$dest" ] && [ "$(link_target_path "$dest")" = "$shared" ]; then
+  if [ -L "$dest" ] && link_target_path "$dest" && [ "$LINK_TARGET" = "$shared" ]; then
     linked=1
   fi
   if [ "$linked" = 1 ] || { [ ! -e "$dest" ] && [ ! -L "$dest" ]; }; then
@@ -277,7 +306,7 @@ migrate_codex_system_skills() {
   fi
   if [ -L "$shared" ]; then
     backup="$(codex_system_backup "$1")" || return 1
-    ln -s "$(link_target_path "$shared")" "$backup" && unlink "$shared" || return 1
+    link_target_path "$shared" && ln -s "$LINK_TARGET" "$backup" && unlink "$shared" || return 1
   elif [ -e "$shared" ]; then
     mv "$shared" "$(codex_system_backup "$1")" || return 1
   fi
@@ -353,25 +382,27 @@ setup_single_host_farm() {
   # プールから消えた skill への古いリンクを掃除し、新しい skill のリンクを足す。
   # 自分で作った別名リンク (名前と解決先の basename が違う) は掃除しない。
   for entry in "$home_skills"/*; do
-    [ -L "$entry" ] || continue
-    entry_resolved="$(link_target_path "$entry")" || continue
+    # 下の処理は切れたリンクだけが対象なので、解決できるリンクは読まない。
+    [ -L "$entry" ] && [ ! -e "$entry" ] || continue
+    link_target_path "$entry" || continue
+    entry_resolved="$LINK_TARGET"
     case "$entry_resolved" in
       "$pool_phys"/*)
-        [ "$entry_resolved" = "$pool_phys/$(basename "$entry")" ] &&
+        [ "$entry_resolved" = "$pool_phys/${entry##*/}" ] &&
           [ ! -e "$entry" ] && rm -f "$entry"
         ;;
       "$DOTDIR/claude/skills"/* | "$DOTDIR/codex/skills"/*)
         # 移行で切れた旧配置への同名リンクは、プールへのリンクに付け替える。
         if [ ! -e "$entry" ] && [ "${entry_resolved##*/}" = "${entry##*/}" ] && [ -e "$pool_phys/${entry##*/}" ]; then
-          rm -f "$entry" && ln -s "$pool_phys/$(basename "$entry")" "$entry"
+          rm -f "$entry" && ln -s "$pool_phys/${entry##*/}" "$entry"
         fi
         ;;
     esac
   done
   for entry in "$DOTDIR/agent-shared/skills"/*; do
     { [ -e "$entry" ] || [ -L "$entry" ]; } || continue
-    [ -e "$home_skills/$(basename "$entry")" ] || [ -L "$home_skills/$(basename "$entry")" ] ||
-      ln -s "$entry" "$home_skills/$(basename "$entry")" || return 1
+    [ -e "$home_skills/${entry##*/}" ] || [ -L "$home_skills/${entry##*/}" ] ||
+      ln -s "$entry" "$home_skills/${entry##*/}" || return 1
   done
   # 移行済みの管理・生成コピーはプールへのリンクに切り替える (同期が届くようにする)。
   # マーカーの無い fork や自作コピーは実ディレクトリのまま残し、そのホストから読み続ける。
@@ -379,7 +410,7 @@ setup_single_host_farm() {
   mkdir -p "$home_skills.back.d" || return 1
   for entry in "$home_skills"/*; do
     [ -d "$entry" ] && [ ! -L "$entry" ] || continue
-    name="$(basename "$entry")"
+    name="${entry##*/}"
     [ -e "$pool_phys/$name" ] || continue
     is_single_host_record "$name" && continue
     is_managed_or_generated_copy "$entry" || continue
@@ -457,10 +488,12 @@ setup_single_host_farm() {
     for entry in "$legacy_dir"/*; do
       if [ -L "$entry" ]; then
         # 既に自前のリンクが置かれている場合はそちらを優先し、プールへのリンクだけを置き換える。
-        if resolved="$(cd "$entry" 2>/dev/null && pwd -P)"; then
-          is_managed_or_generated_copy "$resolved" "$(basename "$entry")" && continue
+        if phys_dir "$entry"; then
+          resolved="$PHYS_DIR"
+          is_managed_or_generated_copy "$resolved" "${entry##*/}" && continue
         else
-          resolved="$(link_target_path "$entry")" || continue
+          link_target_path "$entry" || continue
+          resolved="$LINK_TARGET"
           for original in "${moved[@]}"; do
             if [ "$resolved" = "$original" ]; then
               resolved="$home_skills/${original##*/}"
@@ -472,9 +505,10 @@ setup_single_host_farm() {
           done
         fi
         [ -f "$resolved/SKILL.md" ] || continue
-        name="$(basename "$entry")"
+        name="${entry##*/}"
         if [ -L "$home_skills/$name" ]; then
-          case "$(link_target_path "$home_skills/$name")" in
+          link_target_path "$home_skills/$name"
+          case "$LINK_TARGET" in
             "$pool_phys"/*) rm -f "$home_skills/$name" || return 1 ;;
             *) continue ;;
           esac
@@ -488,7 +522,7 @@ setup_single_host_farm() {
         continue
       fi
       [ -d "$entry" ] && [ ! -L "$entry" ] && [ -f "$entry/SKILL.md" ] || continue
-      name="$(basename "$entry")"
+      name="${entry##*/}"
       # 同名の共有版があっても、その CLI 専用の fork と自作版を優先する。
       if [ -e "$pool_phys/$name" ] && is_managed_or_generated_copy "$entry"; then
         continue
@@ -533,12 +567,12 @@ has_legacy_host_copies() {
     if [ -L "$entry" ]; then
       resolved="$(cd "$entry" 2>/dev/null && pwd -P)" || continue
       [ -f "$resolved/SKILL.md" ] || continue
-      is_managed_or_generated_copy "$resolved" "$(basename "$entry")" || return 0
+      is_managed_or_generated_copy "$resolved" "${entry##*/}" || return 0
       continue
     fi
     [ -d "$entry" ] && [ -f "$entry/SKILL.md" ] || continue
     is_managed_or_generated_copy "$entry" || return 0
-    [ -e "$DOTDIR/agent-shared/skills/$(basename "$entry")" ] || return 0
+    [ -e "$DOTDIR/agent-shared/skills/${entry##*/}" ] || return 0
   done
   return 1
 }
@@ -560,41 +594,62 @@ ensure_skills_home() {
   fi
 }
 
+# 毎回の setup で同じ設定を書き直すと git の起動が増える。値が同じなら書かない。
+DOTDIR_GIT_CHECKED=0
+DOTDIR_IS_GIT=1
+DOTDIR_LOCAL_CONFIG=
+dotdir_is_git() {
+  if [ "$DOTDIR_GIT_CHECKED" = 0 ]; then
+    DOTDIR_GIT_CHECKED=1
+    if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
+      DOTDIR_IS_GIT=0
+      DOTDIR_LOCAL_CONFIG=$'\n'"$(git -C "$DOTDIR" config --local --list 2>/dev/null)"$'\n'
+    fi
+  fi
+  return "$DOTDIR_IS_GIT"
+}
+
+set_local_git_config() {
+  dotdir_is_git || return 1
+  case "$DOTDIR_LOCAL_CONFIG" in *$'\n'"$1=$2"$'\n'*) return 0 ;; esac
+  git -C "$DOTDIR" config --local "$1" "$2"
+}
+
 configure_codex_config_filter() {
-  if ! git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
+  if ! dotdir_is_git; then
     echo "setup.sh: $DOTDIR is not a Git checkout; skip Codex config filter"
     return
   fi
 
-  git -C "$DOTDIR" config --local filter.codex-config.clean \
+  set_local_git_config filter.codex-config.clean \
     "bash agent-shared/bin/clean-codex-config.sh" &&
     # smudge のスクリプトが無い古い commit を checkout しても止まらないよう、無ければそのまま出す。
-    git -C "$DOTDIR" config --local filter.codex-config.smudge \
+    set_local_git_config filter.codex-config.smudge \
       "[ -f agent-shared/bin/smudge-codex-config.sh ] && exec bash agent-shared/bin/smudge-codex-config.sh || exec cat" &&
-    git -C "$DOTDIR" config --local filter.codex-config.required true ||
+    set_local_git_config filter.codex-config.required true ||
     echo "setup.sh: could not configure Codex config filter"
 }
 
 
 configure_claude_settings_filter() {
-  if ! git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
+  if ! dotdir_is_git; then
     echo "setup.sh: $DOTDIR is not a Git checkout; skip Claude settings filter"
     return
   fi
 
-  git -C "$DOTDIR" config --local filter.claude-settings.clean     "python3 agent-shared/bin/clean-claude-settings.py" &&
+  set_local_git_config filter.claude-settings.clean     "python3 agent-shared/bin/clean-claude-settings.py" &&
     # smudge のスクリプトが無い古い commit を checkout しても止まらないよう、無ければそのまま出す。
-    git -C "$DOTDIR" config --local filter.claude-settings.smudge       "[ -f agent-shared/bin/smudge-claude-settings.py ] && exec python3 agent-shared/bin/smudge-claude-settings.py || exec cat" &&
-    git -C "$DOTDIR" config --local filter.claude-settings.required true ||
+    set_local_git_config filter.claude-settings.smudge       "[ -f agent-shared/bin/smudge-claude-settings.py ] && exec python3 agent-shared/bin/smudge-claude-settings.py || exec cat" &&
+    set_local_git_config filter.claude-settings.required true ||
     echo "setup.sh: could not configure Claude settings filter"
 }
 
 configure_antigravity_settings_filter() {
-  git -C "$DOTDIR" config --local filter.antigravity-settings.clean \
+  set_local_git_config filter.antigravity-settings.clean \
     "bash agent-shared/bin/clean-antigravity-settings.sh" &&
-    git -C "$DOTDIR" config --local filter.antigravity-settings.smudge \
+    set_local_git_config filter.antigravity-settings.smudge \
       "bash agent-shared/bin/smudge-antigravity-settings.sh" &&
-    git -C "$DOTDIR" config --local filter.antigravity-settings.required true
+    set_local_git_config filter.antigravity-settings.required true
 }
 
 approved_memory_url() {
@@ -616,7 +671,8 @@ approved_memory_repo() {
 }
 
 # Environment
-case "$(uname -s)" in
+os_name="$(uname -s)"
+case "$os_name" in
 MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;
 esac
 
@@ -628,7 +684,7 @@ fi
 [ -d "$XDG_CONFIG_HOME" ] || prepare_config_home "$XDG_CONFIG_HOME" || exit 1
 
 DOTDIR="$(cd "$(dirname "$0")" && pwd -P)"
-case "$(uname -s)" in
+case "$os_name" in
 MINGW* | MSYS*)
   if [ -e "$DOTDIR/.git" ]; then repair_windows_checkout_links || exit 1; fi
   ;;
@@ -677,7 +733,7 @@ fi
 # Terminals
 if [ "${REMOTE_CONTAINERS:-}" != true ]; then
   link_agent_path "$DOTDIR/wezterm" "$XDG_CONFIG_HOME/wezterm" || exit 1
-  case "$(uname -s)" in
+  case "$os_name" in
   Darwin | Linux) link_agent_path "$DOTDIR/ghostty" "$XDG_CONFIG_HOME/ghostty" || exit 1 ;;
   MINGW* | MSYS*)
     noctty_config_dir="$(cygpath -u "$LOCALAPPDATA")/noctty"
@@ -689,7 +745,7 @@ if [ "${REMOTE_CONTAINERS:-}" != true ]; then
 fi
 
 # herdr-core reads %APPDATA% on Windows and $XDG_CONFIG_HOME elsewhere.
-case "$(uname -s)" in
+case "$os_name" in
 MINGW* | MSYS*)
   herdr_config_root="$(cygpath -u "$APPDATA")"
   herdr_config_os=windows
@@ -704,7 +760,7 @@ link_agent_path "$DOTDIR/herdr-core/config.$herdr_config_os.toml" "$herdr_config
 
 # On Linux the core runs as a transient user unit named hc-serve-<id>; systemd
 # applies a drop-in for that name prefix to each of them.
-if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1; then
+if [ "$os_name" = Linux ] && command -v systemctl >/dev/null 2>&1; then
   herdr_serve_dropin="$XDG_CONFIG_HOME/systemd/user/hc-serve-.service.d"
   mkdir -p "$herdr_serve_dropin"
   link_agent_path "$DOTDIR/herdr-core/hc-serve.herdr-env.conf" "$herdr_serve_dropin/herdr-env.conf" -f || exit 1
@@ -716,14 +772,14 @@ fi
 # Each OS starts from the app's own defaults (Cmd-based on macOS); the Ctrl+;
 # chords for navigating panes, tabs, spaces and agents are the same on every OS.
 # Package managers may move the app home with HERDR_APP_HOME (Scoop does).
-case "$(uname -s)" in
+case "$os_name" in
 Darwin) herdr_app_os=macos ;;
 Linux) herdr_app_os=linux ;;
 MINGW* | MSYS*) herdr_app_os=windows ;;
 *) herdr_app_os= ;;
 esac
 if [ -n "${HERDR_APP_HOME:-}" ]; then
-  case "$(uname -s)" in
+  case "$os_name" in
   MINGW* | MSYS*) herdr_app_home="$(cygpath -u "$HERDR_APP_HOME")" ;;
   *) herdr_app_home="$HERDR_APP_HOME" ;;
   esac
@@ -731,22 +787,11 @@ else
   herdr_app_home="$XDG_CONFIG_HOME/herdr-app"
 fi
 install_herdr_app_files() {
-  local dest="$1" peer="${2:-}" mod settings_source="$DOTDIR/herdr-app/settings.$herdr_app_os.json"
+  local dest="$1" mod settings_source="$DOTDIR/herdr-app/settings.$herdr_app_os.json"
   [ -d "$dest" ] || prepare_config_home "$dest" || return 1
-  if [ -n "$herdr_app_os" ] && [ -f "$settings_source" ] && [ ! -e "$dest/settings.json" ] && [ ! -L "$dest/settings.json" ]; then
-    (
-      if [ -n "$peer" ] && [ -f "$peer/settings.json" ] && [ ! -L "$peer/settings.json" ]; then
-        settings_source="$peer/settings.json"
-      fi
-      settings=$(mktemp "$dest/.settings.json.XXXXXX") || exit 1
-      trap 'rm -f -- "$settings"' EXIT
-      cp "$settings_source" "$settings" || exit 1
-      if [ "$herdr_app_os" = macos ]; then
-        mv -n "$settings" "$dest/settings.json"
-      else
-        mv -nT -- "$settings" "$dest/settings.json"
-      fi
-    ) || return 1
+  # Herdr writes Settings changes through this link into the repo file.
+  if [ -n "$herdr_app_os" ] && [ -f "$settings_source" ]; then
+    link_agent_path "$settings_source" "$dest/settings.json" -f || return 1
   fi
   if [ "$herdr_config_os" = windows ]; then
     [ -d "$dest/mods" ] || prepare_config_home "$dest/mods" || return 1
@@ -774,15 +819,15 @@ if [ "$herdr_config_os" = windows ]; then
   esac
 fi
 
-install_herdr_app_files "$herdr_app_home" "$herdr_persist" || exit 1
+install_herdr_app_files "$herdr_app_home" || exit 1
 if [ -n "$herdr_persist" ]; then
-  install_herdr_app_files "$herdr_persist" "$herdr_app_home" || exit 1
+  install_herdr_app_files "$herdr_persist" || exit 1
 fi
 
 # Herdr's terminal takes Ctrl+J before macSKK sees it, so the skk-kana mod
 # selects the hiragana mode instead (docs/herdr-app.md). Herdr writes its own
 # files into the mod folder, so link the sources one by one.
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$os_name" = Darwin ]; then
   herdr_skk_kana_src="$DOTDIR/herdr-app/mods/skk-kana"
   herdr_skk_kana="$herdr_app_home/mods/skk-kana"
   mkdir -p "$herdr_skk_kana"
@@ -803,7 +848,7 @@ prepare_config_home "$XDG_CONFIG_HOME/hunk" config.toml || exit 1
 link_agent_path "$DOTDIR/hunk/config.toml" "$XDG_CONFIG_HOME/hunk/config.toml" -f || exit 1
 
 # Git and package tools
-case "$(uname -s)" in
+case "$os_name" in
 Darwin)
   link_agent_path "$DOTDIR/.gitconfig.mac" "$HOME/.gitconfig" -f || exit 1
   link_agent_path "$DOTDIR/Brewfile" "$HOME/Brewfile" -f || exit 1
@@ -877,7 +922,7 @@ fi
 
 configure_codex_config_filter
 configure_claude_settings_filter
-if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
+if dotdir_is_git; then
   (cd "$DOTDIR" && bash agent-shared/bin/install-dotfiles-hooks.sh) || {
     echo "setup.sh: dotfiles commit hook installation failed" >&2
     exit 1
@@ -913,19 +958,20 @@ link_agents_compat_entries() {
     local entry compat_name compat_backup compat_n compat_resolved compat_target
     for entry in "$HOME/.agent-shared/skills"/*; do
       { [ -e "$entry" ] || [ -L "$entry" ]; } || continue
-      [ -e "$HOME/.agents/skills/$(basename "$entry")" ] || [ -L "$HOME/.agents/skills/$(basename "$entry")" ] ||
-        ln -s "$entry" "$HOME/.agents/skills/$(basename "$entry")" ||
-        echo "setup.sh: could not link $HOME/.agents/skills/$(basename "$entry"); skip"
+      [ -e "$HOME/.agents/skills/${entry##*/}" ] || [ -L "$HOME/.agents/skills/${entry##*/}" ] ||
+        ln -s "$entry" "$HOME/.agents/skills/${entry##*/}" ||
+        echo "setup.sh: could not link $HOME/.agents/skills/${entry##*/}; skip"
     done
     # 移行済みの管理・生成コピーは退避してプールリンクに切り替える。fork と自作は残す。
     for entry in "$HOME/.agents/skills"/*; do
       if [ -L "$entry" ]; then
-        compat_name="$(basename "$entry")"
+        compat_name="${entry##*/}"
         [ -e "$HOME/.agent-shared/skills/$compat_name" ] || continue
         is_single_host_record "$compat_name" && continue
         if [ ! -e "$entry" ]; then
           # 移行で切れた旧配置への同名リンクはプールへ付け替える。
-          compat_target="$(link_target_path "$entry")" || continue
+          link_target_path "$entry" || continue
+          compat_target="$LINK_TARGET"
           [ "${compat_target##*/}" = "$compat_name" ] || continue
           case "$compat_target" in
             "$DOTDIR/claude/skills"/* | "$DOTDIR/codex/skills"/*)
@@ -946,7 +992,7 @@ link_agents_compat_entries() {
         continue
       fi
       [ -d "$entry" ] && [ ! -L "$entry" ] || continue
-      compat_name="$(basename "$entry")"
+      compat_name="${entry##*/}"
       [ -e "$HOME/.agent-shared/skills/$compat_name" ] || continue
       is_single_host_record "$compat_name" && continue
       is_managed_or_generated_copy "$entry" || continue
@@ -973,7 +1019,7 @@ link_agents_compat_entries() {
 if [ -d "$HOME/.agents" ] && [ ! -L "$HOME/.agents" ]; then
   legacy_only=1
   while IFS= read -r -d '' entry; do
-    case "$(basename "$entry")" in
+    case "${entry##*/}" in
       bin | hooks | skills) [ -L "$entry" ] || legacy_only=0 ;;
       *) legacy_only=0 ;;
     esac
@@ -1013,7 +1059,7 @@ for py_bin in python3 python; do
   py_bin=
 done
 if [ -n "$py_bin" ]; then
-  if git -C "$DOTDIR" rev-parse --git-dir >/dev/null 2>&1; then
+  if dotdir_is_git; then
     configure_antigravity_settings_filter || exit 1
   fi
   prepare_config_home "$HOME/.gemini/antigravity-cli" || exit 1

@@ -51,13 +51,20 @@ link_target_path() {
     anc="$(dirname "$target")"
     while [ ! -d "$anc" ] && [ "$anc" != "/" ]; do anc="$(dirname "$anc")"; done
     phys="$(cd -P "$anc" 2>/dev/null && pwd -P)" || return 1
-    rest="${target#$anc/}"
+    rest="${target#"$anc"/}"
     [ "$anc" = "/" ] && rest="${target#/}"
-    if command -v python3 >/dev/null 2>&1; then
-      python3 -c 'import os,sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])))' "$phys" "$rest"
-    else
-      printf '%s/%s\n' "$phys" "$rest"
-    fi
+    # . と .. を字句で畳む。Windows の Python は引数の /tmp などを C:/ 形式に変えるので使わない。
+    local out="${phys%/}" part
+    while [ -n "$rest" ]; do
+      part="${rest%%/*}"
+      case "$rest" in */*) rest="${rest#*/}" ;; *) rest= ;; esac
+      case "$part" in
+        "" | .) ;;
+        ..) out="${out%/*}" ;;
+        *) out="$out/$part" ;;
+      esac
+    done
+    printf '%s\n' "${out:-/}"
   fi
 }
 

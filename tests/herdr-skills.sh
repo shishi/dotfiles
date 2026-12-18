@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Herdr の CLI が出す手引きに repo の上書きを重ねて skill を生成する契約を検証する。
 set -u
+# Git Bash の ln -s は既定で複製を作るので、setup.sh と同じく Windows の symlink を作らせる。
+case "$(uname -s)" in
+  MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;
+esac
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SCRIPT="$REPO/agent-shared/bin/herdr-skills.sh"
@@ -119,8 +123,14 @@ assert "an empty hc manual keeps the previous herdr-core skill" \
 
 # CLI が入っていない端末では、既存の skill を残して正常終了する。
 mkdir -p "$TMP/no-herdr"
+# 関数や alias ではなく実行ファイルを探す。
 for tool in bash cat mktemp mv rm mkdir dirname; do
-  ln -s "$(command -v "$tool")" "$TMP/no-herdr/$tool"
+  ln -s "$(type -P "$tool")" "$TMP/no-herdr/$tool"
+done
+# Git Bash のコマンドは、起動したフォルダーにある MSYS の共有ライブラリを読む。
+for dll in /usr/bin/msys-*.dll; do
+  [ -e "$dll" ] || continue
+  ln -s "$dll" "$TMP/no-herdr/${dll##*/}"
 done
 assert "sync succeeds without Herdr CLIs" run_sync "$TMP/no-herdr"
 assert "a missing hc keeps the previous herdr-core skill" \

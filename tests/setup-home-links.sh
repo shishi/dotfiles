@@ -195,6 +195,7 @@ case "$(uname -s)" in
     ;;
 esac
 printf '{"old": true}\n' >"$app_home/keys.json"
+printf '{"local": true}\n' >"$app_home/settings.json"
 # 移行前の配備先に残る生成・管理 skill は、リンク切替前にプールへ引き継がれる。
 mkdir -p "$DOTFILES/claude/skills/herdr-core" "$DOTFILES/claude/skills/deslop" \
   "$DOTFILES/claude/skills/custom-managed" "$DOTFILES/claude/skills/single-only" \
@@ -309,19 +310,10 @@ assert "Hunk config is linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTF
 assert "Hunk runtime stays local" grep -qx '{"local":true}' "$CONFIG_DIR/hunk/state.json"
 assert "herdr-core config is linked" resolves_to "$HERDR_CORE_CONFIG" "$HERDR_CORE_SOURCE"
 assert "Herdr app replaces the existing keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
-assert "Herdr App installs the OS settings on first setup" cmp "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
-assert "Herdr App settings are a regular file" bash -c 'test -f "$1" && test ! -L "$1"' bash "$app_home/settings.json"
-printf '{"font_size":19}\n' >"$TMP/herdr-app-local-settings.json"
-rm -f "$app_home/settings.json"
-cp "$TMP/herdr-app-local-settings.json" "$app_home/settings.json" || exit 1
+assert "Herdr App settings link to the OS settings" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
+assert "Herdr App keeps the previous settings file as a backup" grep -qx '{"local": true}' "$app_home/settings.json.back"
 if [ -n "${persist_home:-}" ]; then
-  assert "Scoop persist has the Windows settings" cmp "$persist_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
-  rm "$persist_home/settings.json" || exit 1
-  assert "setup handles settings only in Scoop current" run_setup
-  assert "Scoop persist inherits the local settings" cmp "$persist_home/settings.json" "$TMP/herdr-app-local-settings.json"
-  rm "$app_home/settings.json" || exit 1
-  assert "setup handles settings only in Scoop persist" run_setup
-  assert "Scoop current inherits the local settings" cmp "$app_home/settings.json" "$TMP/herdr-app-local-settings.json"
+  assert "Scoop persist settings link to the Windows settings" resolves_to "$persist_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
   assert "Scoop persist has the new keymap for the next upgrade" resolves_to "$persist_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
   for mod in launch-codex launch-claude launch-agy; do
     assert "Herdr app has $mod main.js" resolves_to "$app_home/mods/$mod/main.js" "$DOTFILES/herdr-app/mods/launch-agent.js"
@@ -481,7 +473,7 @@ assert "rerun keeps the installed kata link without another backup" test ! -e "$
 assert "rerun preserves real shared memory directory" grep -qx local "$HOME_DIR/.agent-shared/memory/keep"
 assert "setup reports skipped memory link" grep -Fq "$HOME_DIR/.agent-shared/memory is a real path; skip" "$TMP/setup.log"
 assert "rerun repairs a dangling keymap link" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
-assert "Herdr App keeps locally updated settings on rerun" cmp "$app_home/settings.json" "$TMP/herdr-app-local-settings.json"
+assert "rerun keeps the Herdr App settings link" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
 assert "rerun keeps Hunk config linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"
 if [ ! -e "$HOME_DIR/.claude.back.1" ] && [ ! -e "$HOME_DIR/.codex.back.1" ]; then
   ok "rerun keeps correct links without extra backups"
@@ -692,6 +684,7 @@ if [ -n "$persist_home" ]; then
   assert "Noctty can read the Windows configuration" resolves_to "$TMP/localappdata/noctty/config.ghostty" "$DOTFILES/ghostty/config.windows.ghostty"
   assert "Herdr's previous home is backed up" grep -qx previous "$app_home.back"
   assert "Herdr can read the Windows keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
+  assert "Herdr can read the Windows settings" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
 fi
 
 app_home="$TMP/herdr-without-defaults"

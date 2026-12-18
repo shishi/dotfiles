@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # 外部 skill の導入・同期・fork の契約を共有プール (agent-shared/skills) で検証し、管理外の skill を壊さない。
 set -u
+# Git Bash の ln -s は既定で複製を作るので、setup.sh と同じく Windows の symlink を作らせる。
+case "$(uname -s)" in
+  MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;
+esac
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SCRIPT="$REPO/agent-shared/bin/managed-skills.sh"
@@ -513,6 +517,27 @@ prepare_tracked_skill
 run_manager remove tracked-local || ng "remove accepts a stale tracked marker"
 assert "remove preserves a Git-tracked skill" test -f "$TRACKED_SKILL/SKILL.md"
 assert "remove releases a tracked marker" test ! -e "$TRACKED_SKILL/.dotfiles-managed-skill"
+
+# dotfiles 本体の index で追跡する fork。入れ子の repo が無いので、一度だけ読む追跡一覧で判定する経路を通る。
+REPO_TRACKED="$POOL/repo-tracked"
+mkdir -p "$REPO_TRACKED"
+printf 'repo authored contents\n' >"$REPO_TRACKED/SKILL.md"
+git -C "$DOTFILES" add -- agent-shared/skills/repo-tracked/SKILL.md
+: >"$REPO_TRACKED/.dotfiles-managed-skill"
+run_manager sync || ng "sync accepts a fork tracked by the dotfiles repo"
+assert "sync preserves a fork tracked by the dotfiles repo" test -f "$REPO_TRACKED/SKILL.md"
+assert "sync releases the stale marker of a repo-tracked fork" test ! -e "$REPO_TRACKED/.dotfiles-managed-skill"
+# 旧配置からのリンク経由で同じ追跡済みの実体に届く場合も、追跡一覧で判定する。
+mkdir -p "$DOTFILES/claude/skills"
+ln -s "$REPO_TRACKED" "$DOTFILES/claude/skills/repo-tracked"
+: >"$REPO_TRACKED/.dotfiles-managed-skill"
+printf 'repo-tracked\texample/skills\tskills/repo-tracked\tclaude,codex\n' >>"$DOTFILES/agent-shared/managed-skills.tsv"
+run_manager remove repo-tracked || ng "remove accepts a repo-tracked fork with a stale marker"
+assert "remove preserves a repo-tracked fork" test -f "$REPO_TRACKED/SKILL.md"
+assert "remove releases the stale marker of a repo-tracked fork" test ! -e "$REPO_TRACKED/.dotfiles-managed-skill"
+rm -f "$DOTFILES/claude/skills/repo-tracked"
+git -C "$DOTFILES" rm -q --cached -- agent-shared/skills/repo-tracked/SKILL.md
+rm -rf "$REPO_TRACKED"
 
 if run_manager add example/skills brand-new claude; then
   ng "single-host add is rejected"
