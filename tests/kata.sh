@@ -289,7 +289,7 @@ if [ "${KATA_SMOKE:-}" = 1 ]; then
   if command -v claude >/dev/null 2>&1; then
     smoke_cwd="$tmp/smoke-cwd"
     mkdir -p "$smoke_cwd"
-    if out=$(cd "$smoke_cwd" && bash "$REPO/tests/agent-evals/lib/timeout.sh" 240 claude -p --plugin-dir "$claude_plugin" --model sonnet --effort low --output-format json "Use the Agent tool to spawn subagent_type kata:kata-agent with this brief: 'context: scoped. Reply with exactly: scoped-ok'. Then reply with only the subagent's reply text." 2>&1) &&
+    if out=$(cd "$smoke_cwd" && AGENT_DELEGATED_SESSION=1 bash "$REPO/tests/agent-evals/lib/timeout.sh" 240 claude -p --plugin-dir "$claude_plugin" --model sonnet --effort low --output-format json "Use the Agent tool to spawn subagent_type kata:kata-agent with this brief: 'context: scoped. Reply with exactly: scoped-ok'. Then reply with only the subagent's reply text." 2>&1) &&
       printf '%s' "$out" | grep -q '"result":"scoped-ok"' &&
       printf '%s' "$out" | grep -q '"spawned":1,' &&
       printf '%s' "$out" | grep -q '"kata:kata-agent":1}'; then

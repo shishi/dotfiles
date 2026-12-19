@@ -80,7 +80,7 @@ Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を�
 
 `empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../agent-shared/skills/review-gate/SKILL.md) の初回は Claude CLI と Codex CLI に spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../agent-shared/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
 
-[hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶と、Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
+[hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶・kata の入口・Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
 
 `run_command` で Git や GitHub に書き込むと、`PostToolUse` で共有 hook が確認した結果を会話ごとに保存します。PR や issue の URL はツールの実行結果からも取得します。編集・コメント対象の URL が分からなければ、作業ディレクトリと指定先を使って `gh` に問い合わせます。ツール終了時には空の JSON を返し、`PostInvocation` で保存した通知を一度だけ渡します。
 
@@ -232,6 +232,23 @@ Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開い�
 - 圧縮だけを理由に承認を求め直さないこと
 
 引数 `claude` / `codex` で、現在の作業を確かめる手段 (TaskList / 計画) を切り替えます。
+
+## kata の入口を渡すフック
+
+kata の入口 (`kata-mode`) は手動起動専用で、skill の一覧に出ません。[kata-entry.sh](../agent-shared/hooks/kata-entry.sh) が本文を会話に直接渡し、エージェントが開き忘れても kata の手順で始められるようにします。手動起動専用の設定は残し、自動で渡す役割はこのフックだけが担います。設定を外すと、届いた本文をもう一度開いたり、委譲された子が自分で開いて計画や再委譲を始めたりするためです。本文には、読み替え表と依頼に合う playbook を作業前に読む指示と、相対リンクの基準になるパスを添えます。
+
+| 製品 | 渡す時点 |
+| --- | --- |
+| Claude Code | 起動・`/clear`・圧縮の直後。追加コンテキストが 1 万文字を超えると先頭しか届かないため、2 回に分けて渡します |
+| Codex | 起動・`/clear`・圧縮の直後。登録を変えたときは `/hooks` で信頼し直すまで届きません |
+| OpenCode | モデルへの送信ごと。会話の履歴には残りません |
+| Antigravity | 会話の開始時。圧縮の完了を知らせるイベントがないため、圧縮後には渡し直しません |
+
+Claude Code と Codex は、会話を再開したときには渡しません。元の会話で渡した本文が残っているためです。フックの導入前や、Codex でフックを信頼する前に始めた会話には本文が残っていません。その会話を続ける場合は、`/kata:kata-mode`（Codex は `$kata:kata-mode`）で開きます。Codex でフックを信頼したあとなら、圧縮の直後にも届きます。`/clear` で新しく始めた会話には最初から届きます。
+
+委譲された子には渡しません。別のプロセスで起動する子は `AGENT_DELEGATED_SESSION=1` か T3 Code のスレッド ID で、OpenCode と Antigravity の内蔵の子は親の会話の ID で見分けます。一行だけを出力させる `claude -p` のように kata が要らない起動にも、この環境変数を付けてください。
+
+本文が届くまでほかのツールを止める方式は採りません。判定用の子が結果を返せなくなるうえ、ツールを使わない回答には働かないためです。
 
 ## skill を開かせる注記
 

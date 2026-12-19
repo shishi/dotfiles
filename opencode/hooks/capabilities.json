@@ -5,6 +5,7 @@
     "startup": ["context"],
     "lookup": ["context"],
     "skill": ["context"],
+    "kata": ["context"],
     "herdr": ["context"],
     "compact": ["compaction", "context"],
     "before": {"inapplicable": "Claude の gh 警告と Codex のコマンド監視は対象外"},

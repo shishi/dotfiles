@@ -175,6 +175,9 @@ def main(action, command):
         except OSError as error:
             print(error, file=sys.stderr)
             return {}
+    # 製品内で委譲された子は、親の会話を起点の ID に持つ。kata の入口は司令塔だけに渡す。
+    if action == "kata-entry" and (payload.get("rootConversationId") or event["session_id"]) != event["session_id"]:
+        return {}
     result = run_hook(command, event)
     sys.stderr.write(result.stderr)
     return system_message(result.stdout)

@@ -40,7 +40,15 @@ export default Plugin.define({
     const sessions = new Map()
     const memory = join(shared, "memory")
     const skill = await run("skill-check-note.sh", ["opencode"], {cwd})
+    const kata = await run("kata-entry.sh", ["opencode"], {cwd})
     const herdr = process.env.HC_TERMINAL_ID ? await run("herdr-skill-nudge.sh", [], {cwd}) : ""
+
+    // 子の会話は同じサーバー内で動き、環境変数では見分けられない。親 ID は途中で変わらないので一度だけ調べる。
+    const children = new Map()
+    async function isChild(sessionID) {
+      if (!children.has(sessionID)) children.set(sessionID, Boolean((await ctx.session.get({sessionID})).parentID))
+      return children.get(sessionID)
+    }
 
     // 圧縮の開始だけでは要約の成功は分からない。次の送信で履歴の置換を確認する。
     const compacting = new Map()
@@ -60,6 +68,7 @@ export default Plugin.define({
         sessions.delete(event.sessionID)
       }
       add(herdr)
+      if (!await isChild(event.sessionID)) add(kata)
       add(skill)
       add(`ブラウザーの操作や画面確認が必要になったら、操作前に opencode-browse skill を開いて従ってください。
 一覧に出ない場合は、読み取りが許可されている OpenCode 設定ディレクトリの skills/opencode-browse/SKILL.md を read ツールで開いてください。設定ディレクトリは通常 ~/.config/opencode です。XDG_CONFIG_HOME があればその配下の opencode です。

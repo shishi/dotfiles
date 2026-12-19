@@ -86,8 +86,13 @@
    ]
   ],
   [
-   null,
-   []
+   "startup|clear|compact",
+   [
+    [
+     "bash ~/.agent-shared/hooks/kata-entry.sh codex",
+     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/kata-entry.sh codex'"
+    ]
+   ]
   ],
   [
    null,

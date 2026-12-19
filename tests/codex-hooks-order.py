@@ -14,7 +14,7 @@ EXPECTED = {
     "PostToolUse": [["outward-write-readback.sh"], ["task-monitor.sh"], ["task-monitor.sh"],
                     ["task-monitor.sh"], ["task-monitor.sh"]],
     "PreToolUse": [["pre-tool-use.sh"], ["task-monitor.sh"]],
-    "SessionStart": [["inject-memory.sh"], ["herdr-skill-nudge.sh"], [], [],
+    "SessionStart": [["inject-memory.sh"], ["herdr-skill-nudge.sh"], ["kata-entry.sh"], [],
                      ["compaction-recovery.sh"]],
     "Stop": [["task-monitor.sh"]],
     "SubagentStart": [["task-monitor.sh"]],

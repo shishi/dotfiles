@@ -19,6 +19,9 @@ process.env.HC_TERMINAL_ID = "example"
 delete process.env.OPENCODE_MEMORY_MODEL
 delete process.env.OPENCODE_MEMORY_MODELS
 delete process.env.OPENCODE_MEMORY_ENABLED
+// 委譲された子がこの試験を実行しても、親の会話の条件で確かめる。
+delete process.env.AGENT_DELEGATED_SESSION
+delete process.env.T3CODE_THREAD_ID
 const hooks = {}
 const register = async (name, fn) => {
   assert.ok(!hooks[name])
@@ -30,6 +33,7 @@ try {
   const memory = join(shared, "memory")
   mkdirSync(memory, {recursive:true})
   cpSync(join(root, "agent-shared/hooks"), join(shared, "hooks"), {recursive:true})
+  cpSync(join(root, "agent-shared/kata/dist/opencode/skills/kata-mode/SKILL.md"), join(shared, "kata/dist/opencode/skills/kata-mode/SKILL.md"))
   cpSync(join(root, "agent-shared/bin/memory-write-preflight.sh"), join(shared, "bin/memory-write-preflight.sh"))
   const git = (...args) => execFileSync("git", args, {cwd:memory})
   git("init", "-q", "-b", "main")
@@ -48,7 +52,7 @@ try {
     source = source.replace('join(homedir(), "scoop/apps/git/current/bin/bash.exe")', JSON.stringify(bash))
   }
   const plugin = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))
-  await plugin.default.setup({ location: { directory: root }, session: { hook: register }, tool: { hook: register } })
+  await plugin.default.setup({ location: { directory: root }, session: { hook: register, get: async ({sessionID}) => ({id:sessionID, parentID: sessionID === "child" ? "one" : undefined}) }, tool: { hook: register } })
   const event = {sessionID:"one", model:{providerID:"example", id:"model"}, system:[],
     messages:[{role:"user", id:"first", content:[{type:"text", text:"Brave で開いているページを確認して"}]}]}
   const before = JSON.stringify(event.messages)
@@ -58,6 +62,10 @@ try {
   assert.match(text, /\bopencode-browse\b/, "ブラウザーの依頼では OpenCode 専用 skill を案内する")
   assert.match(text, /SKILL\.md/)
   assert.match(text, /herdr-context/)
+  assert.match(text, /<kata-mode part="all">[^]+<\/kata-mode>/, "親の会話に kata の入口を渡す")
+  const child = {...event, sessionID:"child", system:[]}
+  await hooks.context(child)
+  assert.doesNotMatch(child.system.map(part => part.text).join(""), /<kata-mode/, "委譲された子には渡さない")
   assert.doesNotMatch(text, /personal-memory/)
   assert.match(text, /個人記憶の取得は無効/)
   assert.equal(typeof hooks.compaction, "function")

@@ -10,6 +10,7 @@
     "startup": ["SessionStart memory-startup"],
     "lookup": ["PreInvocation memory-lookup"],
     "skill": ["PreInvocation memory-lookup"],
+    "kata": ["SessionStart kata-entry"],
     "herdr": ["SessionStart herdr-nudge"],
     "compact": {"unsupported": "圧縮完了イベントがない"},
     "before": {"native": "agy-safety-hook"},

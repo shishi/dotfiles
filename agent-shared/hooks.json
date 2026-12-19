@@ -2,6 +2,7 @@
   "startup": "inject-memory.sh",
   "lookup": "inject-memory.sh",
   "skill": "skill-check-note.sh",
+  "kata": "kata-entry.sh",
   "herdr": "herdr-skill-nudge.sh",
   "compact": "compaction-recovery.sh",
   "before": "pre-tool-use.sh",

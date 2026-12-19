@@ -9,7 +9,7 @@ case "$(uname -s)" in
   MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict USERPROFILE="$(cygpath -w "$HOME")" ;;
 esac
 export AGENT_MEMORY_DIR="$HOME/.agent-shared/memory"
-unset HC_TERMINAL_ID GH_REPO CDPATH SKILL_CHECK_NOTE
+unset HC_TERMINAL_ID GH_REPO CDPATH SKILL_CHECK_NOTE AGENT_DELEGATED_SESSION T3CODE_THREAD_ID
 mkdir -p "$HOME/.agent-shared" "$HOME/.gemini/config" "$tmp/workspace"
 ln -s "$repo/antigravity/hooks" "$HOME/.gemini/config/hooks"
 ln -s "$repo/agent-shared/hooks" "$HOME/.agent-shared/hooks"
@@ -25,8 +25,8 @@ invoke() {
     '.[$group][$event][] | if has("hooks") then select(.matcher == "run_command") | .hooks[] else . end | select(.type == "command") | .command' "$repo/antigravity/hooks.json") || return
   jq -n --arg session "$conversation" --arg transcript "$transcript" --arg cwd "$PWD" \
     --arg event "$2" --arg prompt "${3:-}" --argjson steps "$steps" --arg tool_dir "${tool_dir:-$PWD}" \
-    --arg call "${call_id:-test-call}" --argjson index "${step_index:-5}" --arg error "${tool_error:-}" \
-    '{conversationId:$session, transcriptPath:$transcript, cwd:$cwd, hookEventName:$event,
+    --arg call "${call_id:-test-call}" --argjson index "${step_index:-5}" --arg error "${tool_error:-}" --arg root "${root_conversation:-$conversation}" \
+    '{conversationId:$session, rootConversationId:$root, transcriptPath:$transcript, cwd:$cwd, hookEventName:$event,
       lastUserInput:$prompt} + (if $steps == null then {} else {initialNumSteps:$steps} end)
       + (if $event == "PostToolUse" then {stepIdx:$index,toolCall:{id:$call,name:"run_command",args:{CommandLine:$prompt,Cwd:$tool_dir}}} else {} end)
       + (if $error == "" then {} else {error:$error} end)' | bash -c "$command"
@@ -303,6 +303,8 @@ for round in 1 2; do
   lookup Quartz | check "lookup with unavailable cache ($round)" "$context | contains(\"quartz.md\")"
 done
 invoke herdr-nudge SessionStart | check "outside Herdr" "$empty"
+invoke kata-entry SessionStart | check "kata entry" "$context | contains(\"<kata-mode \")"
+root_conversation=parent invoke kata-entry SessionStart | check "kata entry skips a delegated child" "$empty"
 HC_TERMINAL_ID=test invoke herdr-nudge SessionStart | check "inside Herdr" "$context | contains(\"<herdr-context>\")"
 
 rm "$HOME/.agent-shared/hooks" "$HOME/.cache"

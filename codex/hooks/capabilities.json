@@ -4,6 +4,7 @@
     "startup": ["SessionStart:startup|resume|clear|compact ~/.codex/memory"],
     "lookup": ["UserPromptSubmit ~/.codex/memory lookup"],
     "skill": ["UserPromptSubmit codex"],
+    "kata": ["SessionStart:startup|clear|compact codex"],
     "herdr": ["SessionStart"],
     "compact": ["SessionStart:compact codex"],
     "before": ["PreToolUse:Bash codex"],

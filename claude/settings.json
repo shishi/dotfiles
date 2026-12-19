@@ -184,6 +184,21 @@
         ]
       },
       {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.agent-shared/hooks/kata-entry.sh claude 1",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.agent-shared/hooks/kata-entry.sh claude 2",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",

@@ -12,6 +12,7 @@ fi
 case "$action" in
   memory-startup) set -- "$hooks_dir/inject-memory.sh" "$memory" ;;
   memory-lookup)  set -- "$hooks_dir/inject-memory.sh" "$memory" lookup ;;
+  kata-entry)     set -- "$hooks_dir/kata-entry.sh" antigravity ;;
   herdr-nudge)    set -- "$hooks_dir/herdr-skill-nudge.sh" ;;
   outward-readback-capture) set -- "$hooks_dir/outward-write-readback.sh" ;;
   outward-readback-emit) set -- ;;

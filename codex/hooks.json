@@ -107,7 +107,16 @@
         ]
       },
       {
-        "hooks": []
+        "hooks": [
+          {
+            "additionalContextLimit": 30000,
+            "command": "bash ~/.agent-shared/hooks/kata-entry.sh codex",
+            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/kata-entry.sh codex'",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "startup|clear|compact"
       },
       {
         "hooks": []

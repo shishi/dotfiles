@@ -7,6 +7,11 @@
       {"type": "command", "command": "bash ~/.gemini/config/hooks/antigravity-hook.sh memory-lookup", "timeout": 20}
     ]
   },
+  "kata-entry": {
+    "SessionStart": [
+      {"type": "command", "command": "bash ~/.gemini/config/hooks/antigravity-hook.sh kata-entry", "timeout": 10}
+    ]
+  },
   "herdr-nudge": {
     "SessionStart": [
       {"type": "command", "command": "bash ~/.gemini/config/hooks/antigravity-hook.sh herdr-nudge", "timeout": 10}
