@@ -10,7 +10,7 @@
 | 対象を編集しない実操作・計測 | `Read,Grep,Glob,Bash,Skill` |
 | 定型修正・実装 | `Read,Grep,Glob,Edit,Write,Skill` |
 
-Antigravity から通常の作業を渡すときは、読み取り専用でも Opus / medium を使います。実操作や時間計測を伴う受入・検証を Claude に渡す場合は、下記の起動例で Bash の許可を絞ります。Codex が Claude に資料を読むだけの調査・確認を委譲した場合は、シェルを使う検証を司令塔の Codex が実行します。
+Antigravity から通常の作業を渡すときは、利用者の明示指定や `kata-models.md` など上位の役割設定で解決した値があれば、モデル・推論量ごとにその値を `DELEGATE_MODEL` と `DELEGATE_EFFORT` に引き継ぎます。未決定の項目にだけ、読み取り専用でも既定の Opus / medium を使います。実操作や時間計測を伴う受入・検証を Claude に渡す場合は、下記の起動例で Bash の許可を絞ります。Codex が Claude に資料を読むだけの調査・確認を委譲した場合は、シェルを使う検証を司令塔の Codex が実行します。
 
 `--permission-mode dontAsk` で作業ディレクトリ外の資料を読む場合は、必要なディレクトリだけを `--add-dir` で渡します。たとえばプラグインの役割定義や比較対象の worktree が該当します。必要な資料を担当が読める場所に用意しても構いません。通常の skill 本文を開かせるには `--tools` に `Skill` を含めます（skill が不要な委譲では外せます）。skill 配下の `references/` や `disable-model-invocation: true` の skill 本文を `Read` で読ませる場合は、必要な skill やプラグインのディレクトリだけを `--add-dir` で渡すか、必要な資料を担当が読める場所に用意します。
 
@@ -38,7 +38,7 @@ commit・stash・ブランチ作成は禁止です。変更は作業ツリーに
 
 ## 起動して結果を取り出す
 
-以下は Antigravity から読み取り調査を渡す例です。`WORK` を準備で得た実パスにします。Codex から渡すときは `DELEGATE_MODEL` と `DELEGATE_EFFORT` を「権限とモデルを選ぶ」で選んだ値に替えます。
+以下は Antigravity から読み取り調査を渡す例で、既定の Opus / medium を入れています。`WORK` を準備で得た実パスにします。Antigravity と Codex のどちらから渡す場合も、`DELEGATE_MODEL` と `DELEGATE_EFFORT` を「権限とモデルを選ぶ」で解決したモデルと推論量に替えて実行します。
 
 ```sh
 WORK=/tmp/claude-delegate-XXXXXX

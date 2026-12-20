@@ -14,7 +14,14 @@
 
 未コミットの内容が上書きされると事後の差分からは復元できません。書込範囲が重なる場合は事前に承認範囲内で commit するか、担当範囲を変えます。`writable_roots=[]` でも `$TMPDIR` と `/tmp` には書き込めます。他の委譲の作業ディレクトリも同じ一時領域にあります。
 
-Antigravity から作成・編集・調査・確認・受入・検証を渡す場合は、読み取り専用でも Astra / xhigh を使います。Claude Code からの定型作業は Luna / high、通常の実装・調査は Sol / medium から選びます。複雑なら Sol / high、影響の広い難題は Astra / high から選びます。特定モデルの挙動検証では指定を維持します。下の `codex-model` に選んだ系統を渡し、解決した最新モデルと推論量を `codex exec` に明示します。子のモデル設定はこの CLI のモデルを選びません。
+Antigravity から作成・編集・調査・確認・受入・検証を渡す場合は、利用者の明示指定や `kata-models.md` など上位の役割設定で解決した値があれば、モデル・推論量ごとにその値を引き継ぎます。未決定の項目にだけ、読み取り専用でも既定の Astra / xhigh を使います。Claude Code からの定型作業は Luna / high、通常の実装・調査は Sol / medium から選びます。複雑なら Sol / high、影響の広い難題は Astra / high から選びます。特定モデルの挙動検証では指定を維持します。
+
+モデルの渡し方は、決まった値の形で分けます。
+
+- 系統名 (`astra`・`sol`・`luna`) なら、`codex-model <系統>` で最新モデルに解決し、その結果を `DELEGATE_MODEL` に入れます。
+- 具体的なモデル ID (例: `gpt-6.3-astra`) なら、`codex debug models` の一覧にあることを確かめ、`codex-model` を通さずにそのまま `DELEGATE_MODEL` に入れます。`codex-model` は系統名しか受け付けず、モデル ID を渡すと終了コード 1 で失敗します。
+
+推論量は `DELEGATE_EFFORT` に入れます。どちらの値も `codex exec` の `--model` と `model_reasoning_effort` に明示します。子のモデル設定はこの CLI のモデルを選びません。
 
 ## 入力を作る
 
@@ -32,7 +39,7 @@ Do not commit, stash, or create branches. Leave all changes in the working tree.
 
 ## 起動して結果を取り出す
 
-以下は Antigravity から読み取り調査を渡す前景実行の例です。Claude Code から渡すときは `codex-model` の引数と `DELEGATE_EFFORT` を「権限とモデルを選ぶ」で選んだ値に替えます。`WORK` を準備で得た実パスにします。
+以下は Antigravity から読み取り調査を渡す前景実行の例で、既定の Astra / xhigh を入れています。Antigravity と Claude Code のどちらから渡す場合も、「権限とモデルを選ぶ」で決めた値に替えて実行します。系統名なら `codex-model` の引数を替えます。具体的なモデル ID なら、`codex-model` を呼ぶ行を `DELEGATE_MODEL=<モデル ID>` に置き換えます。推論量は `DELEGATE_EFFORT` を替えます。`WORK` を準備で得た実パスにします。
 
 書き込み作業では `-s read-only` を `-s workspace-write` に替え、`ROLE` を担当に合わせます。次の例のうち、プラグイン同梱の skill が必要なら `--config features.plugins=false` を外します。承認済みのコネクターや MCP ツールが必要なら、該当する機能を無効にしている `--config` を外します。必要な接続先とツールだけが有効になる設定で起動します。
 

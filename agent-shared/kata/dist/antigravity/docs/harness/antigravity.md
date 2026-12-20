@@ -4,13 +4,23 @@
 
 ## 担当とモデル
 
-最上位の Antigravity は `agent-delegation` に従い、各 `Task` を Codex (Astra / xhigh) または Claude Code (Opus / medium) に委譲します。作成・編集・読み取り調査・確認・受入・検証が対象です。`arena` の cross-judge（設計案の比較に限る）にもこのいずれかを割り当てます。敵対的なレビュー役は置きません。担当者は依頼された判定を自分で行い、別 CLI が必要な作業は司令塔に返します。
+最上位の Antigravity は `agent-delegation` に従い、各 `Task` を外部の Codex CLI (既定は Astra / xhigh) または Claude Code CLI (既定は Opus / medium) に委譲します。作成・編集・読み取り調査・確認・受入・検証が対象です。`arena` の cross-judge（設計案の比較に限る）にもこのいずれかを割り当てます。敵対的なレビュー役は置きません。担当者は依頼された判定を自分で行い、別 CLI が必要な作業は司令塔に返します。
 
 初回から両系統に独立レビューを依頼するのは `review-gate` だけです。Claude CLI (Opus / high) と Codex CLI (Sol / high) にそれぞれ spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、`review-gate/references/recovery.md` に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は未通過です。Antigravity はレビュー担当とその代替先から除外します。
 
+kata の各 playbook や skill が司令塔自身に求める調査・再現・成果物の作成・設定ファイルの保存と読み戻し・検証も、Antigravity は実作業を外部の Codex CLI または Claude Code CLI に委譲します。たとえば `bug-fix` の再現操作、`arena` の採用案の統合と検証、`setup-kata` の設定の保存と確認が該当します。Antigravity が担うのは、条件・採用案・設定値の決定と、返された結果の判定です。
+
+`<kata>/docs/harness/workflow.md` の「Start a delegate」は、Antigravity では役割と分岐を次のように分けて扱います。
+
+役割別の設定は Antigravity の `~/.gemini/config/kata-models.md` から読みます。`workflow.md` の `parent CLI`'s `kata-models.md` は Antigravity のこのファイルを指し、委譲先の Codex CLI や Claude Code CLI 側の設定には読み替えません。
+
+`policies/models.json` の `harness: "inherit"` と、`workflow`・`arena`・`swarm` などで委譲先を選ぶときの継承や `native` 扱い (`native kata agent on this CLI` など) は、Antigravity 自身にも `<kata>/agents` の役割を組み込みサブエージェント (`invoke_subagent` など) にも割り当てません。常に `workflow.md` の `another CLI`・`other CLI` の経路として、外部の Codex CLI (`codex`) または Claude Code CLI (`claude`) を起動します。`workflow.md` の `native` 向けの分岐、つまり Arena の候補と judge で引数を省く分岐と、Codex・Claude Code 内の子の表を使う分岐は Antigravity には適用しません。
+
+Opus・Sol・Astra・Fable などのモデル指定は、外部の Claude Code CLI か Codex CLI を起動するときに渡すモデルを指します。Antigravity 自身のモデル選択や組み込みサブエージェントの指定としては扱いません。
+
 `kata-agent` と `comment-sicko` には、該当する役割定義 `<kata>/agents/<役割名>.md` と `<kata>/skills/kata-mode/SKILL.md` の実パスを渡します。
 
-`setup-kata` は役割別の設定を `~/.gemini/config/kata-models.md` に保存します。担当を選ぶときにこのファイルを読みます。上流のモデル名 (`claude-*`・`gpt-*`・`gemini-*`・`grok-*`) や `auto`・`inherit-parent` を含め、モデル指定にはこの表の委譲先と推論量を優先します。
+`setup-kata` では、Antigravity が役割別の設定値を決め、外部の Codex CLI または Claude Code CLI に `~/.gemini/config/kata-models.md` への保存と読み戻しを委譲します。Antigravity は担当を選ぶときにこのファイルを読みます。上流のモデル名 (`claude-*`・`gpt-*`) を含め、モデル指定は後述の優先順位で外部 CLI の委譲先と推論量に解決します。`auto`・`inherit-parent` の項目は、モデル・推論量ごとに選んだ外部 CLI の既定値へ解決し、起動引数として明示的に渡します。`workflow.md` が他の CLI 向けに定める、引数を省いて継承させる経路は使いません。`gemini-*`・`grok-*` など対応する外部 CLI がない値は利用できない割当として報告し、利用者が承認した代替がある場合にだけ切り替えます。
 
 | Cursor の指定 | Antigravity での対応 |
 |---|---|
@@ -41,7 +51,7 @@ Claude Code の読み取り調査には `--permission-mode dontAsk --tools Read,
 
 起動したプロセスを保ったまま指示を追記する場合は、最初から Herdr Core の子端末で委譲先の CLI を対話モードで起動します。同じ子端末に `hc send` で追記します。非対話の `codex exec` や `claude -p` で開始した担当へ訂正する場合は、結果を回収するか停止を確認します。その後、新しい依頼に訂正内容とそれまでの成果を含めて引き継ぎます。
 
-Antigravity の組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。`send_message` は利用者が明示した組み込みサブエージェントへの追記に限ります。両 CLI が使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を報告して利用者の判断を待ちます。Antigravity が直接編集するのは利用者が明示した場合だけです。
+Antigravity の組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。`send_message` は利用者が明示した組み込みサブエージェントへの追記に限ります。Antigravity が調査・作成・編集・確認・受入・検証を直接実行するのは、利用者が Antigravity 自身の直接実行を明示した場合だけです。それ以外で、依頼の条件を満たせる外部の Codex CLI・Claude Code CLI をいずれも使えない場合は委譲対象の作業を保留し、理由・試した経路・残件を報告して利用者の判断を待ちます。
 
 `/how` など完成した本文を返す読み取り工程では、司令塔は依頼文で本文全体を求めます。`agent-delegation` の要約用 `schema.json` と JSON 形式の報告指示を外します。
 
@@ -51,7 +61,7 @@ Codex では `--output-schema` と構造化報告用の `jq` 判定を外しま�
 
 Claude Code では `--json-schema` と `.structured_output` 用の `jq` 判定を外します。CLI の終了コードが 0 なら、`--output-format json` の応答を `jq -er 'select(.is_error == false and .subtype == "success") | .result | select(type == "string" and length > 0)'` に渡します。`jq` が成功した場合だけ、取り出した文字列を本文ファイルに保存します。
 
-途中訂正のため Herdr Core の子端末で対話モードを使う場合は、`-o` や `--output-format json` を指定しません。司令塔は子端末で起動した担当のセッション ID を控えます。訂正後のターンが完了したら、その ID と訂正内容が一致する会話記録から、そのターンの最終応答を全文取り出します。記録の場所は Codex が `~/.codex/sessions/`、Claude Code が `~/.claude/projects/` です。本文は司令塔が保存するため、担当には読み取り権限だけを渡します。
+途中訂正のため Herdr Core の子端末で対話モードを使う場合は、`-o` や `--output-format json` を指定しません。司令塔は子端末で起動した担当のセッション ID を控えます。訂正後のターンが完了したら、その ID と訂正内容が一致する会話記録から、そのターンの最終応答を全文取り出します。記録の場所は Codex が `~/.codex/sessions/`、Claude Code が `~/.claude/projects/` です。本文を会話へ返す工程では、司令塔が担当の出力を回収して提示するため、担当には読み取り権限だけを渡します。司令塔が自ら保存するのは、回収のための一時的な実行記録だけです。保存先が最初から分かっている場合は、承認された保存先へ書き込める作業場所と権限で担当を起動し、保存と読み戻しも任せます。読み取り専用の担当を起動した後に利用者がファイル保存も求めた場合は、その担当へ保存を追記しません。司令塔は確定した本文を、承認された保存先への書き込み権限を持つ別の保存担当へ渡し、保存と読み戻しを任せます。
 
 | Cursor の指定 | Antigravity での対応 |
 |---|---|
@@ -99,6 +109,6 @@ Cursor Automations、Bugbot の起動または Cursor cloud agent 固有の画�
 
 子担当への文脈は `scoped` が既定です。依頼文に目的・範囲・仕様・受入条件・工程・関連 Principles・テスト要件を含め、不足するときは子が必要な資料を追加で読みます。`full` は kata-mode の本文全体を読む上流相当の供給です。
 
-モデルの優先順位は `kata-models` の行、`policies/models.json` の役割、親の継承の順です。Principles の適用は `policies/principles.json` で切り替えます。
+外部 CLI に渡すモデルと推論量は、依頼での明示指定 → `kata-models.md` の行 → `policies/models.json` の役割 → `agent-delegation` が定める外部 CLI の委譲先の既定の順に決めます。Principles の適用は `policies/principles.json` で切り替えます。
 
 計測するときは `<kata>/docs/harness/workflow.md` の「Record the run」を読み、Antigravity の実行を `harness: "agy"` として記録します。
