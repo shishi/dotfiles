@@ -187,6 +187,8 @@ Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[m
 
 ## 記憶
 
+[SQLite に作業履歴を保存して端末間で統合する](memory-sqlite.md)手順では、各端末の動作確認と過去の記録の検索方法を説明します。
+
 個人の記憶は非公開リポジトリで管理し、Claude Code・Codex・Antigravity が `~/.agent-shared/memory` から参照・保存します。従来の `~/.claude/memory` と `~/.codex/memory` も同じ clone を指します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。
 
 ```sh

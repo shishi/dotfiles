@@ -63,17 +63,23 @@ def scan(body):
         raise ValueError("秘密情報の可能性または検査失敗のため、本文を出力・保存できません")
 
 
+def decision_paths(index):
+    links = set(re.findall(r"^- \[[^\]]+\]\(([^)]+\.md)\)", index, re.MULTILINE))
+    links.add("CORE.md")
+    return {path for path in links if path not in ("CONVENTIONS.md", "MEMORY.md")
+            and not path.startswith("archives/")}
+
+
 def read_store(repo, snapshot):
     index = git(repo, "show", f"{snapshot}:MEMORY.md")
     scan(index)
-    links = set(re.findall(r"^- \[[^\]]+\]\(([^)]+\.md)\)", index, re.MULTILINE))
-    links.add("CORE.md")
+    links = decision_paths(index)
     paths = []
     for row in git(repo, "ls-tree", "-rz", snapshot).split("\0"):
         if not row:
             continue
         mode_type, path = row.split("\t", 1)
-        if path in links and path not in ("CONVENTIONS.md", "MEMORY.md") and not path.startswith("archives/"):
+        if path in links:
             if not mode_type.startswith(("100644 blob ", "100755 blob ")) or "\n" in path or "\r" in path:
                 raise ValueError("記憶の参照先は通常のファイルにしてください")
             paths.append(path)

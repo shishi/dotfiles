@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from datetime import datetime, timezone
+
+sys.dont_write_bytecode = True
+for stream in (sys.stdin, sys.stdout, sys.stderr):
+    stream.reconfigure(encoding="utf-8")
+
+try:
+    import sqlite3
+    from compression import zstd
+    zstd.compress(b"")
+except (ImportError, AttributeError):
+    sys.exit("sqlite3 と compression.zstd を含む Python 3.14 以降で実行してください。")
+
+import memory_store as store
+
+BIN = Path(__file__).resolve().parent
+DEFAULT_DB = Path.home() / ".local" / "state" / "agent-memory" / "history.sqlite3"
+
+
+pattern = (BIN.parent / "hooks/lib/memory-secret-pattern.ere").read_text(encoding="utf-8").strip()
+if not pattern:
+    sys.exit("秘密情報の検査設定が空です。")
+SECRET = re.compile(pattern.replace("[:alnum:]", "a-zA-Z0-9").replace("[:space:]", r"\s").encode(), re.I)
+
+
+def doctor(directory):
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        path = Path(tmp) / "probe.sqlite3"
+        with contextlib.closing(store.connect(path)) as db:
+            if db.execute("PRAGMA foreign_keys").fetchone() != (1,):
+                raise ValueError("外部キーを有効にできません。")
+            probe = dict(id="probe", kind="note", source="local", project="test",
+                         time="", key="", parents=[], body="記憶の検索")
+            with db:
+                store.put(db, probe)
+            with contextlib.closing(store.connect(path)) as reader:
+                if store.search(reader, "test", "の検索", 1) != [probe]:
+                    raise ValueError("圧縮した日本語の再読込に失敗しました。")
+                store.put(reader, {**probe, "id": "rollback"})
+                reader.rollback()
+                if list(store.records(reader, "test")) != [probe]:
+                    raise ValueError("ロールバックに失敗しました。")
+    return dict(ok=True, python=sys.version.split()[0], sqlite=sqlite3.sqlite_version,
+                features=["WAL", "foreign_keys", "FTS5 trigram", "zstd", "rollback"])
+
+
+def encode(value):
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True) + "\n").encode()
+
+
+class SensitiveRecord(ValueError):
+    pass
+
+
+def check_content(record):
+    for value in record.values():
+        for field in value if isinstance(value, list) else (value,):
+            if not isinstance(field, str):
+                raise ValueError("記録の形式が違います。")
+            if SECRET.search(field.encode()):
+                raise SensitiveRecord("秘密情報の疑いがあります。入力を確認してください。")
+
+
+def save(db, project, rows, *, skip_sensitive=False):
+    count = skipped = 0
+    with db:
+        for row in rows:
+            if not isinstance(row, dict) or row.get("project") != project:
+                raise ValueError("指定したプロジェクト以外の記録があります。")
+            try:
+                check_content(row)
+            except SensitiveRecord:
+                if not skip_sensitive:
+                    raise
+                skipped += 1
+                continue
+            count += store.put(db, row)
+    return {"added": count, "skipped": skipped}
+
+
+def export(db, project, path, rows):
+    digest = hashlib.sha256()
+    count = 0
+    with path.open("xb") as raw:
+        try:
+            with zstd.open(raw, "wb") as out:
+                out.write(encode({"version": 1, "project": project}))
+                for row in rows:
+                    check_content(row)
+                    data = encode(row)
+                    out.write(data)
+                    digest.update(data)
+                    count += 1
+                out.write(encode({"sha256": digest.hexdigest()}))
+        except BaseException:
+            raw.close()
+            path.unlink()
+            raise
+    return {"exported": count}
+
+
+def unpack(path, project):
+    with zstd.open(path, "rb") as f:
+        if json.loads(f.readline()) != {"version": 1, "project": project}:
+            raise ValueError("転送元の版またはプロジェクトが違います。")
+        digest = hashlib.sha256()
+        for line in f:
+            row = json.loads(line)
+            if row == {"sha256": digest.hexdigest()} and not f.read(1):
+                return
+            digest.update(line)
+            yield row
+    raise ValueError("転送データが途中で切れています。")
+
+
+def sync(db, project, folder):
+    folder = folder / hashlib.sha256(project.encode()).hexdigest()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    packets = sorted(folder.glob("*.zst"))
+    generation = 0
+    added = 0
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DROP TABLE IF EXISTS temp.shared")
+        db.execute("CREATE TEMP TABLE shared(id TEXT PRIMARY KEY NOT NULL)")
+        for path in packets:
+            generation = max(generation, int(path.stem.split("-", 1)[0]))
+            for row in unpack(path, project):
+                if not isinstance(row, dict) or row.get("project") != project:
+                    raise ValueError("共有先と記録のプロジェクトが違います。")
+                check_content(row)
+                added += store.put(db, row)
+                db.execute("INSERT OR IGNORE INTO shared VALUES (?)", (row["id"],))
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            pending = Path(tmp) / "pending"
+            rows = (row for row in store.records(db, project)
+                    if not db.execute("SELECT 1 FROM shared WHERE id=?", (row["id"],)).fetchone())
+            result = export(db, project, pending, rows)
+            if result["exported"]:
+                pending.rename(folder / f"{generation + 1:016d}-{uuid.uuid4().hex}.zst")
+    return dict(added=added, **result)
+
+
+def decide(db, project, key, resolve):
+    body = sys.stdin.read().rstrip("\r\n")
+    if not key.strip() or not body.strip():
+        raise ValueError("決定のキーと本文を指定してください。")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        ids = sorted(r["id"] for r in store.heads(db, project, key))
+        if (resolve and sorted(resolve) != ids) or (len(ids) > 1 and not resolve):
+            raise ValueError("決定が競合しています。heads で確認した全 ID を --resolve に指定してください。")
+        db.execute("CREATE TABLE IF NOT EXISTS replica(slot INTEGER PRIMARY KEY NOT NULL CHECK(slot=1), id TEXT NOT NULL)")
+        db.execute("INSERT OR IGNORE INTO replica VALUES(1,?)", (uuid.uuid4().hex,))
+        origin = db.execute("SELECT id FROM replica").fetchone()[0]
+        row = dict(project=project, kind="decision", body=body, key=key, parents=ids,
+                   source="replica:" + origin, time=datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+                   id=uuid.uuid4().hex)
+        return save(db, project, [row])
+
+
+def legacy(repo, project):
+    old = runpy.run_path(str(BIN / "memory-decision"))
+    git = old["git"]
+    rev = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
+    timestamp = datetime.fromtimestamp(int(git(repo, "show", "-s", "--format=%ct", rev)), timezone.utc)
+    paths = []
+    for entry in git(repo, "ls-tree", "-rz", rev).split("\0"):
+        if entry:
+            mode, path = entry.split("\t", 1)
+            if not mode.startswith(("100644 blob ", "100755 blob ")) or "\n" in path or "\r" in path:
+                raise ValueError("通常ファイル以外の記憶があります。")
+            paths.append(path)
+    files = old["read_bodies"](repo, rev, paths)
+    if "MEMORY.md" not in files:
+        raise ValueError("main に MEMORY.md がありません。移行元を確認してください。")
+    links = old["decision_paths"](files["MEMORY.md"])
+    decisions = old["decisions"]({path: body for path, body in files.items() if path in links})
+
+    def item(path, body, key=""):
+        source = f"{rev}:{path}"
+        uid = hashlib.sha256(encode([project, source, key])).hexdigest()
+        return dict(id=uid, project=project, kind="decision" if key else "memory",
+                    body=body, key=key, parents=[], source=source,
+                    time=timestamp.isoformat(timespec="microseconds"))
+
+    for path, body in files.items():
+        yield item(path, body)
+    for (scope, key), d in decisions.items():
+        yield item(d.path, d.value, scope + ":" + key)
+
+
+def report_source(source, reason):
+    label = "非表示" if SECRET.search(source.encode()) else json.dumps(source, ensure_ascii=False)
+    print(f"取り込み元 {label}: {reason}", file=sys.stderr, flush=True)
+
+
+def collect(db, project, path, seen=None):
+    import memory_sources
+
+    config = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict) or config.get("project") != project or not config.get("sources"):
+        raise ValueError("設定の project と sources を確認してください。")
+    if not isinstance(config["sources"], list):
+        raise ValueError("sources には配列を指定してください。")
+    added = 0
+    failed = skipped = 0
+    names = set()
+    for entry in config["sources"]:
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) and entry[k]
+                                                for k in ("format", "name", "path")):
+            raise ValueError("各取り込み元に format、name、path を指定してください。")
+        fmt, name = entry["format"], entry["name"]
+        root = Path(entry["path"]).expanduser()
+        if not root.is_absolute() or name in names:
+            raise ValueError("重複しない名前と存在する絶対パスを指定してください。")
+        names.add(name)
+        name = name.replace("%", "%25").replace("/", "%2F")
+        suffixes = (".md", ".tsv") if fmt == "note" else (".jsonl", ".jsonl.zst")
+        if fmt not in ("note", "codex", "claude"):
+            raise ValueError("format を確認してください。")
+        if root.is_symlink() or not root.exists() or (not root.is_dir() and not root.name.endswith(suffixes)):
+            report_source(name, "存在する通常のファイルと拡張子、またはディレクトリを確認してください。リンクは対象外です。")
+            failed += 1
+            continue
+        files = root.rglob("*") if root.is_dir() else [root]
+        for file in files:
+            if file.is_symlink() or not file.is_file() or not file.name.endswith(suffixes):
+                continue
+            relative = file.relative_to(root).as_posix().removesuffix(".zst")
+            source = name if relative == "." else f"{name}/{relative}"
+            try:
+                stat = file.stat()
+                stamp = (file, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+                if seen is not None and seen.get((source, fmt)) == stamp:
+                    continue
+                rows = memory_sources.read(file, project, source, fmt)
+                result = save(db, project, rows, skip_sensitive=True)
+                added += result["added"]
+                skipped += result["skipped"]
+                if result["skipped"]:
+                    report_source(source, f"秘密情報の疑いがある記録を {result['skipped']} 件除外しました。")
+                if seen is not None:
+                    seen[source, fmt] = stamp
+            except (OSError, ValueError, sqlite3.Error, zstd.ZstdError, EOFError) as exc:
+                failed += 1
+                report_source(source, str(exc) if type(exc) is ValueError else type(exc).__name__)
+    if failed:
+        print(f"{failed} 件の取り込みに失敗しました。", file=sys.stderr, flush=True)
+    return {"added": added, "failed": failed, "skipped": skipped}
+
+
+
+def recall(db, project, prompt):
+    terms = re.findall(r"「([^」]+)」|([一-龯]{2,}|[ァ-ヺー]{3,}|[a-zA-Z][a-zA-Z0-9_+-]{2,})", prompt)
+    queries = sorted({phrase or word for phrase, word in terms}, key=lambda q: (-len(q), q))
+    if not queries and prompt.strip():
+        queries = [prompt.strip()]
+    matches = {}
+    for query in queries[:3]:
+        for row in store.search(db, project, query, 3, prefer_notes=True):
+            check_content(row)
+            if row["kind"] == "note" and any(r["kind"] == "note" and r["source"] == row["source"]
+                                              for r in matches.values()):
+                continue
+            if row["id"] not in matches:
+                start = max(0, row["body"].casefold().find(query.casefold()) - 80)
+                matches[row["id"]] = {**row, "body": row["body"][start:start + 240]}
+            if len(matches) == 3:
+                return list(matches.values())
+    return list(matches.values())
+
+
+def watch(db, args):
+    seen = {}
+    while True:
+        try:
+            result = collect(db, args.project, args.path, seen)
+            if args.exchange:
+                result["sync"] = sync(db, args.project, args.exchange)
+            print(json.dumps(result), flush=True)
+        except (OSError, ValueError, sqlite3.Error, zstd.ZstdError, EOFError) as exc:
+            print(f"収集または同期に失敗しました ({type(exc).__name__})。次の周期で再試行します。", file=sys.stderr, flush=True)
+        time.sleep(args.interval)
+
+
+def backup(db, path):
+    with path.open("xb"):
+        pass
+    try:
+        with contextlib.closing(sqlite3.connect(path)) as copy:
+            db.backup(copy)
+            if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("バックアップの整合性を確認できません。")
+    except BaseException:
+        path.unlink()
+        raise
+    return {"ok": True}
+
+
+def execute(db, args):
+    project = args.project
+    match args.command:
+        case "watch":
+            return watch(db, args)
+        case "backup":
+            return backup(db, args.path)
+        case "collect":
+            return collect(db, project, args.path)
+        case "recall":
+            return recall(db, project, sys.stdin.read())
+        case "sync":
+            return sync(db, project, args.path)
+        case "decide":
+            return decide(db, project, args.key, args.resolve)
+        case "heads":
+            return store.heads(db, project, args.key)
+        case "export":
+            return export(db, project, args.path, store.records(db, project))
+        case "merge":
+            return save(db, project, unpack(args.path, project))
+        case "migrate":
+            return save(db, project, legacy(args.path.resolve(), project))
+        case "ingest":
+            import memory_sources
+            rows = memory_sources.read(args.path, project, args.source, args.format)
+            return save(db, project, rows, skip_sensitive=True)
+        case "search":
+            if not args.query or args.limit < 1:
+                raise ValueError("検索語と正の表示件数を指定してください。")
+            if not args.all:
+                return store.search(db, project, args.query, args.limit)
+            from itertools import islice
+            hits = (r for r in store.records(db, project) if args.query.casefold() in r["body"].casefold())
+            return list(islice(hits, args.limit))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB)
+    parser.add_argument("--project")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor")
+    commands.add_parser("recall")
+    commands.add_parser("backup").add_argument("path", type=Path)
+    monitor = commands.add_parser("watch")
+    monitor.add_argument("path", type=Path)
+    monitor.add_argument("--interval", type=int, required=True)
+    monitor.add_argument("--exchange", type=Path)
+    for name in ("export", "merge", "migrate", "sync", "collect"):
+        commands.add_parser(name).add_argument("path", type=Path)
+    ingest = commands.add_parser("ingest")
+    ingest.add_argument("format", choices=["note", "codex", "claude"])
+    ingest.add_argument("source")
+    ingest.add_argument("path", type=Path)
+    search = commands.add_parser("search")
+    search.add_argument("query")
+    search.add_argument("--limit", type=int, default=10)
+    search.add_argument("--all", action="store_true")
+    commands.add_parser("heads").add_argument("key")
+    update = commands.add_parser("decide")
+    update.add_argument("key")
+    update.add_argument("--resolve", nargs="+")
+    args = parser.parse_args()
+    if args.command == "watch" and args.interval < 1:
+        parser.error("収集間隔を秒単位の正の整数で指定してください。")
+    if args.command in ("export", "recall") and not args.db.is_file():
+        parser.error("保存済みの DB を指定してください。")
+    if args.command == "backup" and (args.project is not None or not args.db.is_file()):
+        parser.error("backup は既存の DB 全体を対象にします。--project は指定できません。")
+    if args.command not in ("doctor", "backup") and not (args.project or "").strip():
+        parser.error("--project を指定してください。")
+    args.db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if args.command == "doctor":
+        return doctor(args.db.parent)
+    with contextlib.closing(store.connect(args.db)) as db:
+        return execute(db, args)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        result = main()
+        print(json.dumps(result, ensure_ascii=False))
+        if isinstance(result, dict) and result.get("failed"):
+            sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, sqlite3.Error, zstd.ZstdError, EOFError, ValueError, subprocess.SubprocessError) as exc:
+        if type(exc) in (ValueError, SensitiveRecord):
+            sys.exit(f"memory-sqlite: {exc}")
+        sys.exit(f"memory-sqlite: {type(exc).__name__}。保存先の権限と空き容量、入力形式、SQLite の FTS5 対応を確認してください。")
