@@ -112,32 +112,31 @@ instr() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, message:{co
 call() { jq -cn --arg ts "$(at "$1")" '{type:"assistant", timestamp:$ts, message:{content:[{type:"tool_use",name:"Bash",input:{}}]}}'; }
 result() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, message:{content:[{type:"tool_result",content:"x"}]}}'; }
 compacted() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, isCompactSummary:true, message:{content:"This session is being continued"}}'; }
-# 文だけの発言: said <時刻> [stop_reason]。end_turn はターンの終わり、tool_use は続けて道具を呼ぶ途中
-said() { jq -cn --arg ts "$(at "$1")" --arg sr "${2:-}" '{type:"assistant", timestamp:$ts, message:({content:[{type:"text",text:"終わりました"}]} + if $sr == "" then {} else {stop_reason:$sr} end)}'; }
+said() { jq -cn --arg ts "$(at "$1")" '{type:"assistant", timestamp:$ts, message:{content:[{type:"text",text:"終わりました"}]}}'; }
+# ターンの途中に入る注記 (本文は文字列で isMeta が付く)
+noted() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, isMeta:true, message:{content:"Output token limit hit. Resume"}}'; }
+# ターンを終えた後に追記される、背景の作業の知らせ
+pinged() { jq -cn --arg ts "$(at "$1")" '{type:"attachment", timestamp:$ts, attachment:{type:"queued_command", origin:{kind:"task-notification"}, prompt:"<task-notification>"}}'; }
 stop_long() { jq -cn --arg p "$lproj/s4.jsonl" '{session_id:"s4", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p, background_tasks:[]}'; }
 run_long() { set +e; out=$(stop_long | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?; set -e; }
 
-# 要約で会話が続いた記録や道具の結果は、新しい指示として数えない。
+# 要約で会話が続いた記録・注記・道具の結果は、新しい指示として数えない。
 # 待ち時間を短くするため、始まりを 190 秒前にして、次の確かめまでは 240 秒に届かないようにする
-long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -60)" "$(call -2)"
-long_mate talking "$(instr -400)" "$(call -300)" "$(said -1 tool_use)"
+long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -60)" "$(noted -50)" "$(call -2)"
 run_long
 [ $rc = 2 ] || fail "動き続ける担当: rc=$rc out=$out"
-has "$out" "talking" "文を出して道具へ進む途中の担当"
 has "$out" "measure" "動き続ける担当の起床文"; has "$out" "TaskStop" "動き続ける担当の起床文"; has "$out" "指示が届きません" "動き続ける担当の起床文"
-ok "1 つの指示で 120 分を超えて動き続ける担当がいれば、文を出して道具へ進む途中でも、実行中のタスクが無くても起こす"
+ok "1 つの指示で 120 分を超えて動き続ける担当がいれば、実行中のタスクが無くても起こす"
 
 long_mate short "$(instr -60)" "$(call -2)"
 long_mate finished "$(instr -400)" "$(call -300)" "$(said -290)"
-touch -t "$(jq -nr --argjson t $((T0 - 1200)) '$t | strflocaltime("%Y%m%d%H%M.%S")')" "$lproj/s4/subagents/agent-afinished.jsonl"
+# ターンを終えた後に知らせが追記され、記録のファイルだけが新しくなった担当
+long_mate pinged "$(instr -400)" "$(call -300)" "$(said -290)" "$(pinged -1)"
 long_mate renewed "$(instr -400)" "$(call -300)" "$(instr -30)" "$(call -2)"
 # TaskStop で止めた担当の記録は道具の呼び出しで終わり、その後は増えない
 long_mate killed "$(instr -400)" "$(call -300)"
-# 長く動いて、いま最終応答を返したばかりの担当
-long_mate justdone "$(instr -400)" "$(call -300)" "$(said -1 end_turn)"
-# 監視は 10 秒 (10 分の代わり) 待ってから確かめるので、確かめる時に数秒前の更新となるよう先の時刻にする
-touch -t "$(jq -nr --argjson t $(( $(date +%s) + 8 )) '$t | strflocaltime("%Y%m%d%H%M.%S")')" "$lproj/s4/subagents/agent-ajustdone.jsonl"
-touch -t "$(jq -nr --argjson t $((T0 - 1200)) '$t | strflocaltime("%Y%m%d%H%M.%S")')" "$lproj/s4/subagents/agent-akilled.jsonl"
+# 長く動いて、いま最終応答を返したばかりの担当。監視は 10 秒待ってから確かめるので、先の時刻で書く
+long_mate justdone "$(instr -400)" "$(call -300)" "$(said 8)"
 run_long
 [ $rc = 0 ] && [ -z "$out" ] || fail "起こさない担当: rc=$rc out=$out"
 ok "同じ段階では 2 度起こさず、120 分未満・ターンを終えた (直後を含む)・新しい指示を受けた・止めた担当は起こさない"
@@ -147,11 +146,11 @@ while [ $(date +%s) -lt $((T0 + 42)) ]; do sleep 1; done
 long_mate short "$(instr 38)" "$(call 41)"
 long_mate renewed "$(instr 38)" "$(call 41)"
 # measure は動き続けているので、記録も増えている
-touch "$lproj/s4/subagents/agent-ameasure.jsonl"
+long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -60)" "$(noted -50)" "$(call -2)" "$(result 40)" "$(call 41)"
 run_long
 [ $rc = 2 ] || fail "240 分を超えた担当: rc=$rc out=$out"
 has "$out" "measure" "240 分の起床文"
-case $out in *short*|*finished*|*renewed*|*killed*|*justdone*|*talking*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
+case $out in *short*|*finished*|*pinged*|*renewed*|*killed*|*justdone*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
 ok "240 分を超えたら同じ担当をもう一度起こす"
 
 # 担当の確かめは、出力ファイルに書くプロセスが残っていないことを /proc で見る。見られない OS では働かない
@@ -202,23 +201,29 @@ kill $alive 2>/dev/null || :
 ok "同じ作業では 2 度起こさず、知らせを受けた・動いている・先に終わったと知っている・作業がまだ動いている担当と、チーム以外の子は起こさない"
 
 # 走査の途中で新しい Stop が来たら、知らせも印も残さない。印だけが残ると、新しい監視がその知らせを飛ばす。
-# 1 人の担当で、終わった作業を待つ知らせと長く動き続ける知らせの両方を出す。会話記録を FIFO にして、
-# 2 度目に読まれる時 (作業の知らせを見つけた後) に世代を書き換える
-rproj="$work/rproj"; mkdir -p "$rproj/s5/subagents"
+# 2 人の担当に終わった作業を待たせ、会話記録を FIFO にする。2 人目の記録が初めて読まれる時 (1 人目の
+# 知らせを見つけた後) に世代を書き換える
+rproj="$work/rproj"; mkdir -p "$rproj/s5/subagents" "$work/state/claude/s5"
 T0=$(date +%s)
-echo done > "$work/tasks/t9.output"
-jq -cn '{name:"racer", taskKind:"in_process_teammate"}' > "$rproj/s5/subagents/agent-aracer.meta.json"
-mkfifo "$rproj/s5/subagents/agent-aracer.jsonl"
-recs=$(printf '%s\n' "$(instr -400)" "$(started t9)" "$(said 0)")
-mkdir -p "$work/state/claude/s5"
-( printf '%s\n' "$recs" > "$rproj/s5/subagents/agent-aracer.jsonl"
-  { echo other > "$work/state/claude/s5/gen"; printf '%s\n' "$recs"; } > "$rproj/s5/subagents/agent-aracer.jsonl" ) &
-writer=$!
+writers=
+for n in racer1 racer2; do
+  jq -cn --arg n "$n" '{name:$n, taskKind:"in_process_teammate"}' > "$rproj/s5/subagents/agent-a$n.meta.json"
+  f="$rproj/s5/subagents/agent-a$n.jsonl"
+  mkfifo "$f"
+  recs=$(printf '%s\n' "$(started "t-$n")" "$(said 0)")
+  ( { if [ -e "$work/racer.seen" ]; then echo other > "$work/state/claude/s5/gen"; else : > "$work/racer.seen"; fi
+      printf '%s\n' "$recs"; } > "$f"
+    # すぐ開き直すと、1 度目に読んでいる側へ 2 度目の分も流れ込むので、読み終わるのを待つ
+    sleep 1
+    printf '%s\n' "$recs" > "$f" ) &
+  writers="$writers $!"
+done
 set +e
 out=$(jq -cn --arg p "$rproj/s5.jsonl" '{session_id:"s5", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p, background_tasks:[]}' |
   TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
 set -e
-kill $writer 2>/dev/null || :
+kill $writers 2>/dev/null || :
+[ -e "$work/racer.seen" ] || fail "走査中の新しい Stop: 担当の記録が読まれていない"
 [ $rc = 0 ] && [ -z "$out" ] || fail "走査中の新しい Stop: rc=$rc out=$out"
 marks=$(ls "$work/state/claude/s5" | grep '^woke-' || :)
 [ -z "$marks" ] || fail "走査中に新しい Stop が来たのに印が残っている: $marks"

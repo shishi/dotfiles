@@ -50,10 +50,9 @@ monitor_claude() {
       | (.turn.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) as $end
       | .notified as $n | .started | to_entries[] | select($n[.key] | not) | [.key, (.value | if . == "" then "-" else . end), $end] | @tsv' "$1" 2>/dev/null
   }
-  # いまのターンを始めた指示の時刻と、ターンの状態を返す。状態は、ターンを終えていれば 0、道具の呼び出し中か結果待ち、
-  # または続けて道具を呼ぶ途中なら 1、終えたか途中かを記録から決められなければ 2。発言の記録は内容の区切りごとに
-  # 分かれ、どれにもその応答の stop_reason が入る (ターンの終わりは end_turn。出力の上限で切れた max_tokens は
-  # 自動で続きを書くので途中とみなす)。stop_reason の無い古い形の記録で、最後が文だけなら 2 を返す。
+  # いまのターンを始めた指示の時刻、ターンの状態、最後の発言の時刻を返す。状態は、最後の発言が文だけならターンを
+  # 終えたとみなして 0、道具の呼び出し中か結果待ちなら 1。文を書いてから次の道具を呼ぶまでの間に当たると 0 になるが、
+  # 次の確かめで拾える。ターンを終えた後にも知らせ (attachment) が追記されるので、ファイルの更新時刻は使わない。
   # 司令塔からの SendMessage や最初の依頼は、本文が文字列の user のレコードとして入る。道具の結果・注記 (isMeta)・
   # 要約で会話を続けた記録は同じターンの続きなので数えない。指示が無ければ何も返さない。
   turn_start() {
@@ -66,27 +65,22 @@ monitor_claude() {
         else . end)
       | select(.start != null)
       | [(.start | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601),
-         (if .turn.type != "assistant" then 1
-          elif .turn.message.stop_reason == "end_turn" then 0
-          elif .turn.message.stop_reason != null then 1
-          elif .turn.message.content | if type == "array" then any(.[]; .type == "tool_use") else false end then 1
-          else 2 end)] | @tsv' "$1" 2>/dev/null
+         (if .turn.type == "assistant" and (.turn.message.content | if type == "array" then any(.[]; .type == "tool_use") else false end | not)
+          then 0 else 1 end),
+         (.turn.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)] | @tsv' "$1" 2>/dev/null
   }
   # 担当は 1 ターンの間、送った指示を受け取らない。方式の悪い作業を何時間も続けても誰も止められないので、
-  # 1 つの指示で長く動き続ける担当を、知らせの候補 (long と marks) に足す。実測では担当の 1 ターンは中央値 2 分、95% が 52 分以内で、
-  # 120 分を超えたのは止めるべき作業だけだった。120 分で知らせ、その後は 240 分、480 分…で知らせ直す。
+  # 1 つの指示で長く動き続ける担当を、知らせの候補 (long と marks) に足す。実測では担当の 1 ターンは
+  # 中央値 2 分、95% が 52 分以内で、120 分以上は 0.6% だった。120 分で知らせ、その後は 240 分、480 分…で知らせ直す。
   check_long_turn() {
-    local t=$1 start calling mtime now limit stage key name unit=$TASK_MONITOR_MINUTE
+    local t=$1 start calling last now limit stage key name unit=$TASK_MONITOR_MINUTE
     [ "$unit" -gt 0 ] || unit=1
-    IFS=$'\t' read -r start calling <<<"$(turn_start "$t")"
-    [ -n "$start" ] || return 0
+    IFS=$'\t' read -r start calling last <<<"$(turn_start "$t")"
+    [ -n "$start" ] && [ "$calling" = 1 ] || return 0
     now=$(date +%s)
-    mtime=$(stat -c %Y "$t" 2>/dev/null || stat -f %m "$t" 2>/dev/null) || mtime=0
-    # TaskStop で止めた担当の記録は道具の呼び出しで終わるので、30 分記録が増えなければ止まったとみなす。
-    # 1 回の道具の呼び出しで 30 分を超えて記録が増えない担当は見落とす (Bash の 1 回の上限は 10 分)。
-    # 終えたか途中か決められない担当は、直近 10 分に記録が増えていれば動いているとみなす
-    case $calling in 1) limit=30 ;; 2) limit=10 ;; *) return 0 ;; esac
-    [ $((now - mtime)) -lt $((limit * unit)) ] || return 0
+    # TaskStop で止めた担当の記録は道具の呼び出しで終わるので、30 分発言が無ければ止まったとみなす。
+    # 1 回の道具の呼び出しで 30 分を超える担当は見落とす (Bash の 1 回の上限は 10 分)
+    [ $((now - last)) -lt $((30 * unit)) ] || return 0
     limit=$((120 * unit)) stage=0
     [ $((now - start)) -ge $limit ] || return 0
     while [ $((now - start)) -ge $((limit * 2)) ]; do limit=$((limit * 2)) stage=$((stage + 1)); done
