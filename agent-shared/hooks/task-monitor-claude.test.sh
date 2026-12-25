@@ -126,9 +126,12 @@ run_long() { set +e; out=$(stop_long | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET
 long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -60)" "$(noted -50)" "$(call -2)"
 # 文を出して、続けて道具を呼ぶ途中の担当
 long_mate talking "$(instr -400)" "$(call -300)" "$(said -1 tool_use)"
+# 出力の上限で文が切れた担当は、自動で続きを書く
+long_mate cutoff "$(instr -400)" "$(call -300)" "$(said -1 max_tokens)"
 run_long
 [ $rc = 2 ] || fail "動き続ける担当: rc=$rc out=$out"
 has "$out" "talking" "文を出して道具へ進む途中の担当"
+has "$out" "cutoff" "出力の上限で文が切れた担当"
 has "$out" "measure" "動き続ける担当の起床文"; has "$out" "TaskStop" "動き続ける担当の起床文"; has "$out" "指示が届きません" "動き続ける担当の起床文"
 ok "1 つの指示で 120 分を超えて動き続ける担当がいれば、文を出して道具へ進む途中でも、実行中のタスクが無くても起こす"
 
@@ -156,7 +159,7 @@ long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -
 run_long
 [ $rc = 2 ] || fail "240 分を超えた担当: rc=$rc out=$out"
 has "$out" "measure" "240 分の起床文"
-case $out in *short*|*finished*|*pinged*|*renewed*|*killed*|*stale*|*justdone*|*talking*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
+case $out in *short*|*finished*|*pinged*|*renewed*|*killed*|*stale*|*justdone*|*talking*|*cutoff*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
 ok "240 分を超えたら同じ担当をもう一度起こす"
 
 # 担当の確かめは、出力ファイルに書くプロセスが残っていないことを /proc で見る。見られない OS では働かない
