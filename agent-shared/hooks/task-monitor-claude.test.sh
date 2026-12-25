@@ -8,6 +8,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor claude.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export TASK_MONITOR_STATE_DIR="$work/state" TASK_MONITOR_TASKS_DIR="$work/tasks" TASK_MONITOR_MINUTE=0
 export TASK_MONITOR_JUDGE="$work/judge.sh"
+# 起こさない退行では監視が回り続けるので、時間で切る。macOS には timeout が無いため、repo の代替を使う
+TIMEOUT="$HOOK_DIR/../../tests/agent-evals/lib/timeout.sh"
 mkdir -p "$work/tasks"
 
 fail() { echo "not ok: $1" >&2; exit 1; }
@@ -110,17 +112,20 @@ instr() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, message:{co
 call() { jq -cn --arg ts "$(at "$1")" '{type:"assistant", timestamp:$ts, message:{content:[{type:"tool_use",name:"Bash",input:{}}]}}'; }
 result() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, message:{content:[{type:"tool_result",content:"x"}]}}'; }
 compacted() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, isCompactSummary:true, message:{content:"This session is being continued"}}'; }
-said() { jq -cn --arg ts "$(at "$1")" '{type:"assistant", timestamp:$ts, message:{content:[{type:"text",text:"終わりました"}]}}'; }
+# 文だけの発言: said <時刻> [stop_reason]。end_turn はターンの終わり、tool_use は続けて道具を呼ぶ途中
+said() { jq -cn --arg ts "$(at "$1")" --arg sr "${2:-}" '{type:"assistant", timestamp:$ts, message:({content:[{type:"text",text:"終わりました"}]} + if $sr == "" then {} else {stop_reason:$sr} end)}'; }
 stop_long() { jq -cn --arg p "$lproj/s4.jsonl" '{session_id:"s4", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p, background_tasks:[]}'; }
-run_long() { set +e; out=$(stop_long | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 timeout 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?; set -e; }
+run_long() { set +e; out=$(stop_long | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?; set -e; }
 
 # 要約で会話が続いた記録や道具の結果は、新しい指示として数えない。
 # 待ち時間を短くするため、始まりを 190 秒前にして、次の確かめまでは 240 秒に届かないようにする
 long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -60)" "$(call -2)"
+long_mate talking "$(instr -400)" "$(call -300)" "$(said -1 tool_use)"
 run_long
 [ $rc = 2 ] || fail "動き続ける担当: rc=$rc out=$out"
+has "$out" "talking" "文を出して道具へ進む途中の担当"
 has "$out" "measure" "動き続ける担当の起床文"; has "$out" "TaskStop" "動き続ける担当の起床文"; has "$out" "指示が届きません" "動き続ける担当の起床文"
-ok "1 つの指示で 120 分を超えて動き続ける担当がいれば、実行中のタスクが無くても起こす"
+ok "1 つの指示で 120 分を超えて動き続ける担当がいれば、文を出して道具へ進む途中でも、実行中のタスクが無くても起こす"
 
 long_mate short "$(instr -60)" "$(call -2)"
 long_mate finished "$(instr -400)" "$(call -300)" "$(said -290)"
@@ -128,10 +133,14 @@ touch -t "$(jq -nr --argjson t $((T0 - 1200)) '$t | strflocaltime("%Y%m%d%H%M.%S
 long_mate renewed "$(instr -400)" "$(call -300)" "$(instr -30)" "$(call -2)"
 # TaskStop で止めた担当の記録は道具の呼び出しで終わり、その後は増えない
 long_mate killed "$(instr -400)" "$(call -300)"
+# 長く動いて、いま最終応答を返したばかりの担当
+long_mate justdone "$(instr -400)" "$(call -300)" "$(said -1 end_turn)"
+# 監視は 10 秒 (10 分の代わり) 待ってから確かめるので、確かめる時に数秒前の更新となるよう先の時刻にする
+touch -t "$(jq -nr --argjson t $(( $(date +%s) + 8 )) '$t | strflocaltime("%Y%m%d%H%M.%S")')" "$lproj/s4/subagents/agent-ajustdone.jsonl"
 touch -t "$(jq -nr --argjson t $((T0 - 1200)) '$t | strflocaltime("%Y%m%d%H%M.%S")')" "$lproj/s4/subagents/agent-akilled.jsonl"
 run_long
 [ $rc = 0 ] && [ -z "$out" ] || fail "起こさない担当: rc=$rc out=$out"
-ok "同じ段階では 2 度起こさず、120 分未満・ターンを終えた・新しい指示を受けた・止めた担当は起こさない"
+ok "同じ段階では 2 度起こさず、120 分未満・ターンを終えた (直後を含む)・新しい指示を受けた・止めた担当は起こさない"
 
 # 240 分 (ここでは 240 秒) を超えたら、もう一度起こす
 while [ $(date +%s) -lt $((T0 + 42)) ]; do sleep 1; done
@@ -142,7 +151,7 @@ touch "$lproj/s4/subagents/agent-ameasure.jsonl"
 run_long
 [ $rc = 2 ] || fail "240 分を超えた担当: rc=$rc out=$out"
 has "$out" "measure" "240 分の起床文"
-case $out in *short*|*finished*|*renewed*|*killed*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
+case $out in *short*|*finished*|*renewed*|*killed*|*justdone*|*talking*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
 ok "240 分を超えたら同じ担当をもう一度起こす"
 
 # 担当の確かめは、出力ファイルに書くプロセスが残っていないことを /proc で見る。見られない OS では働かない
@@ -164,8 +173,7 @@ notified() { jq -cn --arg i "$1" '{type:"attachment", timestamp:"2026-01-01T00:0
 
 teammate integrate in_process_teammate "$(started t1)" "$(ended)"
 set +e
-# 起こさない退行では監視が回り続けるので、時間で切る
-out=$(stop_team | timeout 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
+out=$(stop_team | bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
 set -e
 [ $rc = 2 ] || fail "終わった作業を待つ担当: rc=$rc out=$out"
 has "$out" "integrate" "担当の起床文"; has "$out" "SendMessage" "担当の起床文"; has "$out" "t1" "担当の起床文"
@@ -174,7 +182,7 @@ jq -cn '{name:"nopath", taskKind:"in_process_teammate"}' > "$proj/s3/subagents/a
 echo done > "$work/tasks/t7.output"
 { jq -cn '{type:"user", timestamp:"2026-01-01T00:00:00.000Z", toolUseResult:{backgroundTaskId:"t7"}, message:{content:[]}}'; ended; } > "$proj/s3/subagents/agent-anopath.jsonl"
 set +e
-out=$(stop_team | timeout 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
+out=$(stop_team | bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
 set -e
 [ $rc = 2 ] || fail "出力の場所が記録に無い作業: rc=$rc out=$out"; has "$out" "t7" "出力の場所が無い作業"
 ok "担当が待っている背景の作業が終わっていれば、実行中のタスクが無くても起こす"
@@ -192,3 +200,26 @@ set -e
 kill $alive 2>/dev/null || :
 [ $rc = 0 ] && [ -z "$out" ] || fail "起こさない担当: rc=$rc out=$out"
 ok "同じ作業では 2 度起こさず、知らせを受けた・動いている・先に終わったと知っている・作業がまだ動いている担当と、チーム以外の子は起こさない"
+
+# 走査の途中で新しい Stop が来たら、知らせも印も残さない。印だけが残ると、新しい監視がその知らせを飛ばす。
+# 1 人の担当で、終わった作業を待つ知らせと長く動き続ける知らせの両方を出す。会話記録を FIFO にして、
+# 2 度目に読まれる時 (作業の知らせを見つけた後) に世代を書き換える
+rproj="$work/rproj"; mkdir -p "$rproj/s5/subagents"
+T0=$(date +%s)
+echo done > "$work/tasks/t9.output"
+jq -cn '{name:"racer", taskKind:"in_process_teammate"}' > "$rproj/s5/subagents/agent-aracer.meta.json"
+mkfifo "$rproj/s5/subagents/agent-aracer.jsonl"
+recs=$(printf '%s\n' "$(instr -400)" "$(started t9)" "$(said 0)")
+mkdir -p "$work/state/claude/s5"
+( printf '%s\n' "$recs" > "$rproj/s5/subagents/agent-aracer.jsonl"
+  { echo other > "$work/state/claude/s5/gen"; printf '%s\n' "$recs"; } > "$rproj/s5/subagents/agent-aracer.jsonl" ) &
+writer=$!
+set +e
+out=$(jq -cn --arg p "$rproj/s5.jsonl" '{session_id:"s5", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p, background_tasks:[]}' |
+  TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
+set -e
+kill $writer 2>/dev/null || :
+[ $rc = 0 ] && [ -z "$out" ] || fail "走査中の新しい Stop: rc=$rc out=$out"
+marks=$(ls "$work/state/claude/s5" | grep '^woke-' || :)
+[ -z "$marks" ] || fail "走査中に新しい Stop が来たのに印が残っている: $marks"
+ok "走査の途中で新しい Stop が来たら、知らせも印も残さない"
