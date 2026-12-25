@@ -71,7 +71,7 @@ def decision_paths(index):
 
 
 def read_store(repo, snapshot):
-    index = git(repo, "show", f"{snapshot}:MEMORY.md")
+    index = read_bodies(repo, snapshot, ["MEMORY.md"])["MEMORY.md"]
     scan(index)
     links = decision_paths(index)
     paths = []

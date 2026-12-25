@@ -189,6 +189,11 @@ else
     || { warn "memory worktree is not clean after commit"; exit 1; }
 fi
 
+if [ -d "$HOME/.local/state/agent-memory/active" ]; then
+  python3 -B "$BIN_DIR/../hooks/lib/memory_snapshot.py" --refresh "$repo" \
+    || warn "Git の保存は完了しました。SQLite の更新に失敗しました。保存先を確認し、次のコマンドで再作成してください $(printf 'python3 %q activate %q' "$BIN_DIR/memory-sqlite" "$repo")"
+fi
+
 # Once release starts, interruption must not skip it or invoke it twice.
 trap '' HUP INT TERM PIPE
 owns_lock=false

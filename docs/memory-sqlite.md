@@ -1,6 +1,6 @@
 # SQLite に作業履歴を保存して端末間で統合する
 
-各端末で独立した DB を使います。既存の Git 記憶と保存手順はそのまま使えます。SQLite の記録は Git に書き戻しません。以下は dotfiles のルートから実行します。
+各端末で独立した DB を使います。個人記憶を SQLite から読む設定と、会話や作業資料を蓄積する設定は独立しています。以下は dotfiles のルートから実行します。
 
 ## 実行環境を確認する
 
@@ -18,6 +18,27 @@ Python 3.14 以降の `sqlite3` と `compression.zstd` を使います。SQLite 
 `doctor` は保存先と同じディレクトリに一時 DB を作り、実際の保存・圧縮・別接続からの日本語検索・ロールバックを試します。`"ok": true` と実行時の版を確認します。失敗したら Python の配布元と書き込み権限を確認し、同じ検査を再実行します。既定は `~/.local/state/agent-memory/history.sqlite3` です。別の保存先はサブコマンドの前に `--db PATH` で指定します。自分だけが読み書きできるローカルディレクトリを使い、ネットワークドライブや同期フォルダーに DB を置かないでください。
 
 ## 既存の個人記憶を引き継ぐ
+
+フックと保存コマンドが使う `python3` で `doctor` が成功することを確認します。次の操作で、この端末ではセッション開始時と入力ごとの検索時に SQLite から記憶を読みます。本文を指定して取得するときや、決定を参照・更新するときも SQLite を使います。
+
+```sh
+python3 agent-shared/bin/memory-sqlite activate ~/.agent-shared/memory
+python3 agent-shared/bin/memory-sqlite status ~/.agent-shared/memory
+```
+
+`activate` は `main` の全ファイルと索引に登録した決定を一時 DB に保存します。読み戻した全件が一致したら、`~/.local/state/agent-memory/active/` の専用 DB を差し替えます。`status` は有効な DB と `main` を照合し、版と件数を表示します。専用 DB は直接編集せず、履歴の収集や端末間の交換にも使いません。
+
+Git は引き続き必要です。フックは確定版と対象ファイルを Git で特定し、SQLite から読んだ本文がその版に一致するか検査します。保存は従来のパッチ検査と非公開リポジトリへの同期を経て、SQLite の内容も更新します。別の端末から変更を取り込んだ場合は、次の読み込み時に更新します。会話履歴の収集や外部ノートへの転送は始まりません。
+
+DB が読めない場合は Git の確定版から取得します。秘密情報の疑いで取り込みを中止した版は、繰り返し取り込まず、従来どおり取得時に検査します。該当箇所を修正して保存すると、新しい版で取り込みを再開します。Git への保存後に DB の更新だけが失敗したときは、同じ変更を再送せず、保存先の空き容量と権限を確認して `activate` と `status` を再実行してください。元の読み込み方法に戻すには次のコマンドを使います。DB と Git の履歴は残ります。
+
+```sh
+python3 agent-shared/bin/memory-sqlite deactivate ~/.agent-shared/memory
+```
+
+## 個人記憶の特定の版を作業履歴にも保存する
+
+過去の版を履歴として検索したい場合だけ実行します。普段の読み込み先は変わりません。
 
 ```sh
 python3 agent-shared/bin/memory-sqlite --project legacy migrate ~/.agent-shared/memory

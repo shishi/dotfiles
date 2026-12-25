@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 
-from memory_snapshot import file_scope, git, read_bodies, visible_body
+from memory_snapshot import file_scope, git, pinned_command, read_bodies, visible_body
 
 
 # Transcript replay found 5 observed reads among 40 second suggestions and 2 among 39 third suggestions.
@@ -144,9 +144,9 @@ def main():
         for path in ["CORE.md", project] if mode == "reset" else [project]:
             if path and subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{snapshot}:{path}"],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-                remember_document(path, git(repo, "show", f"{snapshot}:{path}"))
+                remember_document(path, read_bodies(repo, snapshot, [path])[path])
         if record == ["index"]:
-            remember("MEMORY.md", git(repo, "show", f"{snapshot}:MEMORY.md"))
+            remember("MEMORY.md", read_bodies(repo, snapshot, ["MEMORY.md"])["MEMORY.md"])
         save(core_cache if mode == "record-core" else cache)
         return
 
@@ -299,7 +299,7 @@ def main():
                 for path, _ in oversized:
                     if path == "MEMORY.md":
                         lines.append(f"索引の版: {index_version}")
-                    lines.append(f"git -C {shlex.quote(repo)} show {shlex.quote(f'{snapshot}:{path}')}")
+                    lines.append(pinned_command(repo, snapshot, path))
         else:
             lines.append("語句検索の候補: " + ", ".join(deferred[:MAX_AUTOMATIC_CANDIDATES]))
     if not manual:

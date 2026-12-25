@@ -162,7 +162,11 @@ if [ "$mode" != lookup ]; then
 fi
 
 emit_file() { # $1=repo 相対パス
-  git -C "$MEMORY_DIR" show "${snapshot}:$1" 2>/dev/null
+  if [ -n "$py_bin" ] && [ -d "$HOME/.local/state/agent-memory/active" ]; then
+    "$py_bin" -B "$(dirname "$lookup_script")/memory_snapshot.py" "$MEMORY_DIR" "$snapshot" "$1"
+  else
+    git -C "$MEMORY_DIR" show "${snapshot}:$1" 2>/dev/null
+  fi
 }
 probe_file() { # $1=repo 相対パス; 0=存在、1=正常な不存在、2=Git異常
   [ -n "$1" ] || return 1
@@ -551,9 +555,8 @@ if [ "$mode" = core ] || [ "$mode" = project ]; then
   [ -z "$py_bin" ] || chars=$(printf '%s' "$output" | count_chars)
   delivered="$doc_path"
   if is_num "$chars" && [ "$chars" -ge "$claude_limit" ]; then
-    mem_q=$(printf '%q' "$MEMORY_DIR")
-    show_q=$(printf '%q' "${snapshot}:${doc_path}")
-    output=$(render "<personal-memory-warning>${doc_path} を含む起動時の注入が ${chars} 文字で、Claude の hook 出力上限(${claude_limit} 文字)を超えるため本文を省略しました。作業前に \`git -C ${mem_q} show ${show_q}\` で全文を読むこと</personal-memory-warning>")
+    read_command=$("$py_bin" -B "$(dirname "$lookup_script")/memory_snapshot.py" --command "$MEMORY_DIR" "$snapshot" "$doc_path") || exit 2
+    output=$(render "<personal-memory-warning>${doc_path} を含む起動時の注入が ${chars} 文字で、Claude の hook 出力上限(${claude_limit} 文字)を超えるため本文を省略しました。作業前に \`${read_command}\` で全文を読むこと</personal-memory-warning>")
     delivered=""
   fi
   [ -n "$doc_present" ] || delivered=""

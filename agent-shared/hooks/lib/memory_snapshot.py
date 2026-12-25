@@ -1,10 +1,13 @@
 """Read private memory at an immutable Git revision."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 
 
 KEY = r"[a-z0-9][a-z0-9._-]*"
@@ -74,7 +77,7 @@ def git(repo, *args):
     return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.PIPE).decode("utf-8")
 
 
-def read_bodies(repo, snapshot, paths):
+def git_bodies(repo, snapshot, paths):
     """Return what `git show snapshot:path` prints for each path.
 
     Starting a git process costs tens of milliseconds on Windows, so blobs are read through
@@ -100,3 +103,82 @@ def read_bodies(repo, snapshot, paths):
                 continue
         bodies[path] = git(repo, "show", f"{snapshot}:{path}")
     return bodies
+
+
+STATE = Path.home() / ".local" / "state" / "agent-memory"
+
+
+def active_paths(repo):
+    name = hashlib.sha256(os.fsencode(Path(repo).resolve())).hexdigest()
+    return STATE / "active" / name, STATE / "active" / (name + ".sqlite3")
+
+
+def sqlite_bodies(database, repo, snapshot, paths):
+    import sqlite3
+    from compression import zstd
+    from contextlib import closing
+
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        rows = db.execute("""
+            SELECT e.source, b.compressed FROM events e JOIN bodies b ON b.number=e.body
+            WHERE e.project='legacy' AND e.kind='memory'
+        """)
+        wanted = set(paths)
+        bodies = {}
+        for source, compressed in rows:
+            revision, _, path = source.partition(":")
+            if revision != snapshot:
+                return None
+            if path in wanted:
+                bodies[path] = zstd.decompress(compressed)
+    tree = git(repo, "ls-tree", "-rz", snapshot)
+    objects = {name: info.split()[-1] for info, name in
+               (entry.split("\t", 1) for entry in tree.split("\0") if entry)}
+    for path in wanted:
+        data = bodies[path]
+        oid = objects[path]
+        header = f"blob {len(data)}\0".encode()
+        if hashlib.new("sha1" if len(oid) == 40 else "sha256", header + data).hexdigest() != oid:
+            raise ValueError("記憶の本文が確定版と一致しません。")
+    return {path: bodies[path].decode() for path in paths}
+
+
+def refresh(repo):
+    cli = Path(__file__).resolve().parents[2] / "bin/memory-sqlite"
+    subprocess.run([sys.executable, cli, "refresh", repo], check=True, stdout=subprocess.DEVNULL)
+
+
+def pinned_command(repo, snapshot, path):
+    if active_paths(repo)[0].is_file():
+        return shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), repo, snapshot, path])
+    return shlex.join(["git", "-C", repo, "show", f"{snapshot}:{path}"])
+
+
+def read_bodies(repo, snapshot, paths):
+    marker, database = active_paths(repo)
+    if marker.is_file():
+        try:
+            bodies = sqlite_bodies(database, repo, snapshot, paths)
+            if bodies is None and git(repo, "rev-parse", "main").strip() == snapshot:
+                rejected = database.with_suffix(".rejected")
+                if rejected.is_file() and rejected.read_text(encoding="ascii") == snapshot:
+                    print("秘密情報の疑いで SQLite に移せなかった版です。Git の確定版を検査して読みます。", file=sys.stderr)
+                    return git_bodies(repo, snapshot, paths)
+                refresh(repo)
+                bodies = sqlite_bodies(database, repo, snapshot, paths)
+            if bodies is not None:
+                return bodies
+        except Exception as exc:
+            print(f"SQLite から取得できないため Git の確定版を読みます ({type(exc).__name__})。", file=sys.stderr)
+    return git_bodies(repo, snapshot, paths)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--refresh":
+        if active_paths(sys.argv[2])[0].is_file():
+            refresh(sys.argv[2])
+    elif sys.argv[1] == "--command":
+        print(pinned_command(*sys.argv[2:]))
+    else:
+        repo, snapshot, path = sys.argv[1:]
+        sys.stdout.buffer.write(read_bodies(repo, snapshot, [path])[path].encode())

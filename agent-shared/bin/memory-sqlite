@@ -28,7 +28,10 @@ except (ImportError, AttributeError):
 import memory_store as store
 
 BIN = Path(__file__).resolve().parent
-DEFAULT_DB = Path.home() / ".local" / "state" / "agent-memory" / "history.sqlite3"
+sys.path.insert(0, str(BIN.parent / "hooks/lib"))
+from memory_snapshot import STATE, active_paths, git, git_bodies
+
+DEFAULT_DB = STATE / "history.sqlite3"
 
 
 pattern = (BIN.parent / "hooks/lib/memory-secret-pattern.ere").read_text(encoding="utf-8").strip()
@@ -173,10 +176,10 @@ def decide(db, project, key, resolve):
         return save(db, project, [row])
 
 
-def legacy(repo, project):
+def legacy(repo, project, rev=None):
     old = runpy.run_path(str(BIN / "memory-decision"))
     git = old["git"]
-    rev = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
+    rev = rev or git(repo, "rev-parse", "--verify", "main^{commit}").strip()
     timestamp = datetime.fromtimestamp(int(git(repo, "show", "-s", "--format=%ct", rev)), timezone.utc)
     paths = []
     for entry in git(repo, "ls-tree", "-rz", rev).split("\0"):
@@ -185,7 +188,7 @@ def legacy(repo, project):
             if not mode.startswith(("100644 blob ", "100755 blob ")) or "\n" in path or "\r" in path:
                 raise ValueError("通常ファイル以外の記憶があります。")
             paths.append(path)
-    files = old["read_bodies"](repo, rev, paths)
+    files = git_bodies(repo, rev, paths)
     if "MEMORY.md" not in files:
         raise ValueError("main に MEMORY.md がありません。移行元を確認してください。")
     links = old["decision_paths"](files["MEMORY.md"])
@@ -202,6 +205,48 @@ def legacy(repo, project):
         yield item(path, body)
     for (scope, key), d in decisions.items():
         yield item(d.path, d.value, scope + ":" + key)
+
+
+def personal(repo, command):
+    marker, database = active_paths(repo)
+    if command == "deactivate":
+        marker.unlink(missing_ok=True)
+        return dict(backend="git")
+    if command != "activate" and not marker.is_file():
+        return dict(backend="git")
+    rev = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
+    rows = list(legacy(repo, "legacy", rev))
+
+    def verify(path):
+        with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or list(store.records(db, "legacy")) != rows:
+                raise ValueError("SQLite の記憶が main と一致しません。activate で再作成してください。")
+
+    if command == "status":
+        verify(database)
+    else:
+        marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if command == "activate":
+            doctor(marker.parent)
+        with tempfile.TemporaryDirectory(dir=marker.parent) as tmp:
+            candidate = Path(tmp) / "memory.sqlite3"
+            with contextlib.closing(store.connect(candidate)) as db:
+                try:
+                    save(db, "legacy", rows)
+                except SensitiveRecord:
+                    rejected = Path(tmp) / "rejected"
+                    rejected.write_text(rev, encoding="ascii")
+                    rejected.replace(database.with_suffix(".rejected"))
+                    raise
+                db.execute("PRAGMA journal_mode=DELETE")
+            verify(candidate)
+            if git(repo, "rev-parse", "--verify", "main^{commit}").strip() != rev:
+                raise ValueError("移行中に main が更新されました。もう一度実行してください。")
+            candidate.replace(database)
+            if command == "activate":
+                marker.touch(mode=0o600)
+    files = sum(row["kind"] == "memory" for row in rows)
+    return dict(backend="sqlite", revision=rev, files=files, decisions=len(rows) - files, db=str(database))
 
 
 def report_source(source, reason):
@@ -354,6 +399,9 @@ def main():
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--project")
     commands = parser.add_subparsers(dest="command", required=True)
+    lifecycle = ("activate", "status", "refresh", "deactivate")
+    for command in lifecycle:
+        commands.add_parser(command).add_argument("repo", type=Path)
     commands.add_parser("doctor")
     commands.add_parser("recall")
     commands.add_parser("backup").add_argument("path", type=Path)
@@ -376,6 +424,10 @@ def main():
     update.add_argument("key")
     update.add_argument("--resolve", nargs="+")
     args = parser.parse_args()
+    if args.command in lifecycle:
+        if args.db != DEFAULT_DB or args.project is not None:
+            parser.error("個人記憶の切り替えには --db と --project を指定できません。")
+        return personal(args.repo.resolve(), args.command)
     if args.command == "watch" and args.interval < 1:
         parser.error("収集間隔を秒単位の正の整数で指定してください。")
     if args.command in ("export", "recall") and not args.db.is_file():
