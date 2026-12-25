@@ -96,6 +96,55 @@ set +e; wait $first; rc=$?; set -e
 [ $rc = 0 ] && [ ! -s "$work/first.out" ] || fail "古い監視: rc=$rc out=$(cat "$work/first.out")"
 ok "新しい Stop が来たら古い監視は黙って終わる"
 
+# 1 つの指示で動き続ける担当。TASK_MONITOR_MINUTE=1 では 1 分を 1 秒として、120 秒を超えたら起こす。
+# 記録の時刻は T0 からの秒で書く: long_mate <名前> <行...>
+lproj="$work/lproj"; mkdir -p "$lproj/s4/subagents"
+T0=$(date +%s)
+at() { jq -nr --argjson t $((T0 + $1)) '$t | todate'; }
+long_mate() {
+  local name=$1; shift
+  jq -cn --arg n "$name" '{name:$n, taskKind:"in_process_teammate"}' > "$lproj/s4/subagents/agent-a$name.meta.json"
+  printf '%s\n' "$@" > "$lproj/s4/subagents/agent-a$name.jsonl"
+}
+instr() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, message:{content:"<teammate-message teammate_id=\"team-lead\">\n測って</teammate-message>"}}'; }
+call() { jq -cn --arg ts "$(at "$1")" '{type:"assistant", timestamp:$ts, message:{content:[{type:"tool_use",name:"Bash",input:{}}]}}'; }
+result() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, message:{content:[{type:"tool_result",content:"x"}]}}'; }
+compacted() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, isCompactSummary:true, message:{content:"This session is being continued"}}'; }
+said() { jq -cn --arg ts "$(at "$1")" '{type:"assistant", timestamp:$ts, message:{content:[{type:"text",text:"終わりました"}]}}'; }
+stop_long() { jq -cn --arg p "$lproj/s4.jsonl" '{session_id:"s4", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p, background_tasks:[]}'; }
+run_long() { set +e; out=$(stop_long | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 timeout 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?; set -e; }
+
+# 要約で会話が続いた記録や道具の結果は、新しい指示として数えない。
+# 待ち時間を短くするため、始まりを 190 秒前にして、次の確かめまでは 240 秒に届かないようにする
+long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -60)" "$(call -2)"
+run_long
+[ $rc = 2 ] || fail "動き続ける担当: rc=$rc out=$out"
+has "$out" "measure" "動き続ける担当の起床文"; has "$out" "TaskStop" "動き続ける担当の起床文"; has "$out" "指示が届きません" "動き続ける担当の起床文"
+ok "1 つの指示で 120 分を超えて動き続ける担当がいれば、実行中のタスクが無くても起こす"
+
+long_mate short "$(instr -60)" "$(call -2)"
+long_mate finished "$(instr -400)" "$(call -300)" "$(said -290)"
+touch -t "$(jq -nr --argjson t $((T0 - 1200)) '$t | strflocaltime("%Y%m%d%H%M.%S")')" "$lproj/s4/subagents/agent-afinished.jsonl"
+long_mate renewed "$(instr -400)" "$(call -300)" "$(instr -30)" "$(call -2)"
+# TaskStop で止めた担当の記録は道具の呼び出しで終わり、その後は増えない
+long_mate killed "$(instr -400)" "$(call -300)"
+touch -t "$(jq -nr --argjson t $((T0 - 1200)) '$t | strflocaltime("%Y%m%d%H%M.%S")')" "$lproj/s4/subagents/agent-akilled.jsonl"
+run_long
+[ $rc = 0 ] && [ -z "$out" ] || fail "起こさない担当: rc=$rc out=$out"
+ok "同じ段階では 2 度起こさず、120 分未満・ターンを終えた・新しい指示を受けた・止めた担当は起こさない"
+
+# 240 分 (ここでは 240 秒) を超えたら、もう一度起こす
+while [ $(date +%s) -lt $((T0 + 42)) ]; do sleep 1; done
+long_mate short "$(instr 38)" "$(call 41)"
+long_mate renewed "$(instr 38)" "$(call 41)"
+# measure は動き続けているので、記録も増えている
+touch "$lproj/s4/subagents/agent-ameasure.jsonl"
+run_long
+[ $rc = 2 ] || fail "240 分を超えた担当: rc=$rc out=$out"
+has "$out" "measure" "240 分の起床文"
+case $out in *short*|*finished*|*renewed*|*killed*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
+ok "240 分を超えたら同じ担当をもう一度起こす"
+
 # 担当の確かめは、出力ファイルに書くプロセスが残っていないことを /proc で見る。見られない OS では働かない
 [ -d /proc/self/fd ] || { ok "(/proc の無い OS なので、チームの担当の確かめは試さない)"; exit 0; }
 
