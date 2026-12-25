@@ -19,7 +19,66 @@ monitor_claude() {
   printf '%s\n' "$gen" > "$state/gen"
 
   tasks=$(jq -c '[.background_tasks[]? | select(.type == "shell" or .type == "subagent")]' <<<"$in")
-  [ "$(jq length <<<"$tasks")" -gt 0 ] || exit 0
+
+  # チームの担当は、背景の作業の終わりを待ってターンを終えると、終わりの知らせが届いても動き出さないことがある。
+  # ターンを終えた担当は実行中の一覧に載らないので、この 1 日に動いた担当の会話記録を直接見る。
+  transcript=$(jq -r '.transcript_path // empty' <<<"$in")
+  team_dir=${transcript%.jsonl}/subagents
+  teammates() {
+    [ -n "$transcript" ] && [ -d "$team_dir" ] || return 0
+    local t
+    find "$team_dir" -maxdepth 1 -name '*.jsonl' -mmin -1440 2>/dev/null | while IFS= read -r t; do
+      [ "$(jq -r '.taskKind // empty' "${t%.jsonl}.meta.json" 2>/dev/null)" = in_process_teammate ] && printf '%s\n' "$t"
+    done
+    return 0
+  }
+  # 担当がターンを終えていれば、始めたのに終わりの知らせをまだ受け取っていない背景の作業を
+  # 「ID、出力ファイル、ターンを終えた時刻」で返す。最後の発言が道具の呼び出しなら実行中なので返さない。
+  awaited_tasks() {
+    jq -R -n -r '
+      reduce (inputs | fromjson?) as $r ({started: {}, notified: {}, turn: null};
+        if $r.type == "assistant" or $r.type == "user" then
+          .turn = $r
+          | if ($r.toolUseResult | type) == "object" and $r.toolUseResult.backgroundTaskId != null
+            then .started[$r.toolUseResult.backgroundTaskId | tostring] = ($r.toolUseResult.backgroundOutputPath // "") else . end
+        elif $r.type == "attachment" and $r.attachment.origin.kind == "task-notification" then
+          (($r.attachment.prompt // "" | capture("<task-id>(?<i>[^<]+)</task-id>").i)? // null) as $i
+          | if $i then .notified[$i] = true else . end
+        else . end)
+      | select(.turn != null and .turn.type == "assistant"
+          and (.turn.message.content | if type == "array" then any(.[]; .type == "tool_use") else false end | not))
+      | (.turn.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) as $end
+      | .notified as $n | .started | to_entries[] | select($n[.key] | not) | [.key, (.value | if . == "" then "-" else . end), $end] | @tsv' "$1" 2>/dev/null
+  }
+  check_teammates() {
+    local t id out ended mtime now name woke=
+    while IFS= read -r t; do
+      [ -n "$t" ] || continue
+      while IFS=$'\t' read -r id out ended; do
+        [[ $id =~ ^[A-Za-z0-9._-]+$ ]] || continue
+        [ "$out" != - ] || out="$tasks_dir/$id.output"
+        [ -e "$state/woke-task-$id" ] && continue
+        mtime=$(stat -c %Y "$out" 2>/dev/null || stat -f %m "$out" 2>/dev/null) || continue
+        now=$(date +%s)
+        # 担当がターンを終える 2 分前より後に終わった作業だけを見る。それより前に終わった作業は、担当が知ったうえで
+        # 手を止めている。最後の応答を作っている間に終わった作業は、知らせがそのターンに間に合わないので含める。
+        # Claude Code は作業が終わると出力ファイルの末尾に終了コードの行を書くので、更新時刻を終わった時刻として使う。
+        # 終わった直後は知らせで担当が動き出すことがあるので 5 分待つ。
+        [ "$mtime" -ge $((ended - 120)) ] && [ $((now - mtime)) -ge $((5 * TASK_MONITOR_MINUTE)) ] || continue
+        tm_activity "$out" "$helper_dir" | grep -q '^processes: none' || continue
+        # 読んでいる間に新しい Stop が来ていたら、新しい監視に任せる
+        superseded && exit 0
+        : > "$state/woke-task-$id"
+        name=$(jq -r '.name // empty' "${t%.jsonl}.meta.json" 2>/dev/null)
+        woke="$woke- 担当 ${name:-?}: 背景の作業 $id は $(( (now - mtime) / 60 )) 分前に終わっています (出力 $out)"$'\n'
+      done <<<"$(awaited_tasks "$t")"
+    done <<<"$(teammates)"
+    [ -n "$woke" ] || return 0
+    printf '監視: チームの担当が始めた背景の作業が、担当がターンを終えた後に終わりましたが、担当は終わりの知らせを受け取っていません。出力を確かめ、担当がその結果を待っていたなら SendMessage で結果を伝えて続きを促して。\n%s' "$woke" >&2
+    exit 2
+  }
+
+  [ "$(jq length <<<"$tasks")" -gt 0 ] || [ -n "$(teammates)" ] || exit 0
   # 判定役を待つ上限。後から来た Stop で古い監視が 1 分以内に終わるよう、1 分より短くする (実測は 1〜2 秒)。
   JUDGE_TIMEOUT=50
 
@@ -56,6 +115,8 @@ monitor_claude() {
   while :; do
     interval=$(tm_interval $n)
     if [ $(( $(date +%s) + (interval * 60 + JUDGE_TIMEOUT * ntasks) * TASK_MONITOR_MINUTE / 60 )) -gt "$deadline" ]; then
+      # 担当だけを見ていた場合は、報告するタスクが無いので黙って終える
+      [ "$ntasks" -gt 0 ] || exit 0
       printf '監視: hook の制限時間が近いため、監視をここで終えます。実行中のタスクと直近の判定は次のとおりです。各タスクの出力を確かめ、止まっていれば TaskStop で止めて、原因を調べ、直すか別の方法で元の目的をやり直してください。進んでいれば、ターンを終えると監視が始め直されます。\n%s' "$summary" >&2
       exit 2
     fi
@@ -65,6 +126,7 @@ monitor_claude() {
       superseded && exit 0
       i=$((i + 1))
     done
+    check_teammates
     summary=
     for row in $(jq -r '.[] | @base64' <<<"$tasks"); do
       task=$(base64 -d <<<"$row")

@@ -95,3 +95,51 @@ kill -0 $first 2>/dev/null && fail "古い監視が 1 分 (代役では 1 秒) �
 set +e; wait $first; rc=$?; set -e
 [ $rc = 0 ] && [ ! -s "$work/first.out" ] || fail "古い監視: rc=$rc out=$(cat "$work/first.out")"
 ok "新しい Stop が来たら古い監視は黙って終わる"
+
+# 担当の確かめは、出力ファイルに書くプロセスが残っていないことを /proc で見る。見られない OS では働かない
+[ -d /proc/self/fd ] || { ok "(/proc の無い OS なので、チームの担当の確かめは試さない)"; exit 0; }
+
+# チームの担当の会話記録を作る: teammate <名前> <種類> <会話記録の行...>
+proj="$work/proj"; mkdir -p "$proj/s3/subagents"
+teammate() {
+  local name=$1 kind=$2; shift 2
+  jq -cn --arg n "$name" --arg k "$kind" '{name:$n, taskKind:$k}' > "$proj/s3/subagents/agent-a$name.meta.json"
+  printf '%s\n' "$@" > "$proj/s3/subagents/agent-a$name.jsonl"
+}
+stop_team() { jq -cn --arg p "$proj/s3.jsonl" '{session_id:"s3", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p, background_tasks:[]}'; }
+# 背景の作業を始めた記録。出力ファイルも作る: started <ID>
+started() { echo done > "$work/tasks/$1.output"; jq -cn --arg i "$1" --arg o "$work/tasks/$1.output" '{type:"user", timestamp:"2026-01-01T00:00:00.000Z", toolUseResult:{backgroundTaskId:$i, backgroundOutputPath:$o}, message:{content:[{type:"tool_result",content:"x"}]}}'; }
+ended() { jq -cn --arg ts "${1:-2026-01-01T00:00:01.000Z}" '{type:"assistant", timestamp:$ts, message:{content:[{type:"text",text:"知らせを待ちます"}]}}'; }
+CALLING='{"type":"assistant","timestamp":"2026-01-01T00:00:02.000Z","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}'
+notified() { jq -cn --arg i "$1" '{type:"attachment", timestamp:"2026-01-01T00:00:03.000Z", attachment:{type:"queued_command", origin:{kind:"task-notification"}, prompt:("<task-notification>\n<task-id>" + $i + "</task-id>")}}'; }
+
+teammate integrate in_process_teammate "$(started t1)" "$(ended)"
+set +e
+# 起こさない退行では監視が回り続けるので、時間で切る
+out=$(stop_team | timeout 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
+set -e
+[ $rc = 2 ] || fail "終わった作業を待つ担当: rc=$rc out=$out"
+has "$out" "integrate" "担当の起床文"; has "$out" "SendMessage" "担当の起床文"; has "$out" "t1" "担当の起床文"
+
+jq -cn '{name:"nopath", taskKind:"in_process_teammate"}' > "$proj/s3/subagents/agent-anopath.meta.json"
+echo done > "$work/tasks/t7.output"
+{ jq -cn '{type:"user", timestamp:"2026-01-01T00:00:00.000Z", toolUseResult:{backgroundTaskId:"t7"}, message:{content:[]}}'; ended; } > "$proj/s3/subagents/agent-anopath.jsonl"
+set +e
+out=$(stop_team | timeout 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
+set -e
+[ $rc = 2 ] || fail "出力の場所が記録に無い作業: rc=$rc out=$out"; has "$out" "t7" "出力の場所が無い作業"
+ok "担当が待っている背景の作業が終わっていれば、実行中のタスクが無くても起こす"
+
+teammate got in_process_teammate "$(started t2)" "$(ended)" "$(notified t2)"
+teammate working in_process_teammate "$(started t3)" "$(ended)" "$CALLING"
+teammate child subagent "$(started t4)" "$(ended)"
+teammate knew in_process_teammate "$(started t5)" "$(ended 2099-01-01T00:00:00.000Z)"
+teammate running in_process_teammate "$(started t6)" "$(ended)"
+sleep 30 > "$work/tasks/t6.output" &
+alive=$!
+set +e
+out=$(stop_team | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1); rc=$?
+set -e
+kill $alive 2>/dev/null || :
+[ $rc = 0 ] && [ -z "$out" ] || fail "起こさない担当: rc=$rc out=$out"
+ok "同じ作業では 2 度起こさず、知らせを受けた・動いている・先に終わったと知っている・作業がまだ動いている担当と、チーム以外の子は起こさない"
