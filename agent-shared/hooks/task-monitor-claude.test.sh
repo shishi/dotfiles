@@ -112,7 +112,8 @@ instr() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, message:{co
 call() { jq -cn --arg ts "$(at "$1")" '{type:"assistant", timestamp:$ts, message:{content:[{type:"tool_use",name:"Bash",input:{}}]}}'; }
 result() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, message:{content:[{type:"tool_result",content:"x"}]}}'; }
 compacted() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, isCompactSummary:true, message:{content:"This session is being continued"}}'; }
-said() { jq -cn --arg ts "$(at "$1")" '{type:"assistant", timestamp:$ts, message:{content:[{type:"text",text:"終わりました"}]}}'; }
+# 文だけの発言: said <時刻> [stop_reason]。end_turn はターンの終わり、tool_use は続けて道具を呼ぶ途中
+said() { jq -cn --arg ts "$(at "$1")" --arg sr "${2:-}" '{type:"assistant", timestamp:$ts, message:({content:[{type:"text",text:"終わりました"}]} + if $sr == "" then {} else {stop_reason:$sr} end)}'; }
 # ターンの途中に入る注記 (本文は文字列で isMeta が付く)
 noted() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, isMeta:true, message:{content:"Output token limit hit. Resume"}}'; }
 # ターンを終えた後に追記される、背景の作業の知らせ
@@ -123,10 +124,13 @@ run_long() { set +e; out=$(stop_long | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET
 # 要約で会話が続いた記録・注記・道具の結果は、新しい指示として数えない。
 # 待ち時間を短くするため、始まりを 190 秒前にして、次の確かめまでは 240 秒に届かないようにする
 long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -60)" "$(noted -50)" "$(call -2)"
+# 文を出して、続けて道具を呼ぶ途中の担当
+long_mate talking "$(instr -400)" "$(call -300)" "$(said -1 tool_use)"
 run_long
 [ $rc = 2 ] || fail "動き続ける担当: rc=$rc out=$out"
+has "$out" "talking" "文を出して道具へ進む途中の担当"
 has "$out" "measure" "動き続ける担当の起床文"; has "$out" "TaskStop" "動き続ける担当の起床文"; has "$out" "指示が届きません" "動き続ける担当の起床文"
-ok "1 つの指示で 120 分を超えて動き続ける担当がいれば、実行中のタスクが無くても起こす"
+ok "1 つの指示で 120 分を超えて動き続ける担当がいれば、文を出して道具へ進む途中でも、実行中のタスクが無くても起こす"
 
 long_mate short "$(instr -60)" "$(call -2)"
 long_mate finished "$(instr -400)" "$(call -300)" "$(said -290)"
@@ -135,8 +139,10 @@ long_mate pinged "$(instr -400)" "$(call -300)" "$(said -290)" "$(pinged -1)"
 long_mate renewed "$(instr -400)" "$(call -300)" "$(instr -30)" "$(call -2)"
 # TaskStop で止めた担当の記録は道具の呼び出しで終わり、その後は増えない
 long_mate killed "$(instr -400)" "$(call -300)"
+# 最後の発言が 40 分前 (道具へ進む途中) で止まり、その後に別の種類の記録が追記された担当
+long_mate stale "$(instr -400)" "$(said -40 tool_use)" "$(pinged -1)"
 # 長く動いて、いま最終応答を返したばかりの担当。監視は 10 秒待ってから確かめるので、先の時刻で書く
-long_mate justdone "$(instr -400)" "$(call -300)" "$(said 8)"
+long_mate justdone "$(instr -400)" "$(call -300)" "$(said 8 end_turn)"
 run_long
 [ $rc = 0 ] && [ -z "$out" ] || fail "起こさない担当: rc=$rc out=$out"
 ok "同じ段階では 2 度起こさず、120 分未満・ターンを終えた (直後を含む)・新しい指示を受けた・止めた担当は起こさない"
@@ -150,7 +156,7 @@ long_mate measure "$(instr -190)" "$(call -189)" "$(result -100)" "$(compacted -
 run_long
 [ $rc = 2 ] || fail "240 分を超えた担当: rc=$rc out=$out"
 has "$out" "measure" "240 分の起床文"
-case $out in *short*|*finished*|*pinged*|*renewed*|*killed*|*justdone*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
+case $out in *short*|*finished*|*pinged*|*renewed*|*killed*|*stale*|*justdone*|*talking*) fail "240 分の起床文にほかの担当が入っている: $out" ;; esac
 ok "240 分を超えたら同じ担当をもう一度起こす"
 
 # 担当の確かめは、出力ファイルに書くプロセスが残っていないことを /proc で見る。見られない OS では働かない
