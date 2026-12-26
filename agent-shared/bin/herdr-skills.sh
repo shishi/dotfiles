@@ -53,14 +53,15 @@ link_target_path() {
     phys="$(cd -P "$anc" 2>/dev/null && pwd -P)" || return 1
     rest="${target#"$anc"/}"
     [ "$anc" = "/" ] && rest="${target#/}"
-    # . と .. を字句で畳む。Windows の Python は引数の /tmp などを C:/ 形式に変えるので使わない。
+    # . を字句で畳む。Windows の Python は引数の /tmp などを C:/ 形式に変えるので使わない。
+    # 消えた要素の後の .. は、その要素がリンクだった場合の行き先が分からないので解決しない。
     local out="${phys%/}" part
     while [ -n "$rest" ]; do
       part="${rest%%/*}"
       case "$rest" in */*) rest="${rest#*/}" ;; *) rest= ;; esac
       case "$part" in
         "" | .) ;;
-        ..) out="${out%/*}" ;;
+        ..) return 1 ;;
         *) out="$out/$part" ;;
       esac
     done

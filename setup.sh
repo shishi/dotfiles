@@ -236,7 +236,8 @@ link_target_path() {
   cd -- "$here" 2>/dev/null || cd /
   rest="${target#"$anc"/}"
   [ "$anc" = "/" ] && rest="${target#/}"
-  # . と .. を字句で畳む。Windows の Python は引数の /tmp などを C:/ 形式に変えるので使わない。
+  # . を字句で畳む。Windows の Python は引数の /tmp などを C:/ 形式に変えるので使わない。
+  # 消えた要素の後の .. は、その要素がリンクだった場合の行き先が分からないので解決しない。
   out="${phys%/}"
   local part
   # 単語分割を使うと * などが展開されるので、/ ごとに切り出す。
@@ -245,7 +246,7 @@ link_target_path() {
     case "$rest" in */*) rest="${rest#*/}" ;; *) rest= ;; esac
     case "$part" in
       "" | .) ;;
-      ..) out="${out%/*}" ;;
+      ..) return 1 ;;
       *) out="$out/$part" ;;
     esac
   done
@@ -623,7 +624,8 @@ approved_memory_repo() {
 
 unlink_retired_dir() {
   [ -L "$1" ] && [ ! -e "$1" ] || return 0
-  link_target_path "$1" || return 1
+  # 行き先を決められないリンクは利用者のものとして残す。
+  link_target_path "$1" || return 0
   if [ "$LINK_TARGET" = "$2" ]; then unlink "$1"; fi
 }
 
