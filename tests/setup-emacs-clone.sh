@@ -11,8 +11,8 @@ HOME_DIR="$TMP/home"
 CONFIG_DIR="$TMP/config"
 mkdir -p \
   "$DOTFILES/fish" "$DOTFILES/nvim" "$DOTFILES/helix" "$DOTFILES/nushell" \
-  "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/opencode/kata" \
-  "$DOTFILES/opencode/plugin" "$DOTFILES/opencode/themes" "$DOTFILES/agent-shared" \
+  "$DOTFILES/opencode/skills" "$DOTFILES/opencode/agent" "$DOTFILES/agent-shared/kata/dist/opencode" \
+  "$DOTFILES/opencode/plugin" "$DOTFILES/agent-shared" \
   "$HOME_DIR/.emacs.d" "$CONFIG_DIR" "$TMP/bin" || exit 1
 cp "$REPO/setup.sh" "$DOTFILES/setup.sh" || exit 1
 touch "$DOTFILES/opencode/opencode.json" "$DOTFILES/agent-shared/AGENTS.md" \

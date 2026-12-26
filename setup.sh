@@ -20,6 +20,10 @@ link_agent_path() {
     return 1
   fi
   if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then
+    if [[ "$target_path" = "$HOME/.agents/"* || "$target_path" = "$XDG_CONFIG_HOME/opencode/kata" ]] && [ "$(readlink "$target_path")" != "$source_path" ]; then
+      ln -sfn "$source_path" "$target_path"
+      return
+    fi
     if [ "$source_path" != "${shared_instructions:-}" ] || [ "$(readlink "$target_path")" = "$source_path" ]; then return 0; fi
   fi
   if [ "${source_path##*/}" = "${target_path##*/}" ] &&
@@ -28,6 +32,14 @@ link_agent_path() {
     return 1
   fi
   mkdir -p "${target_path%/*}" || return 1
+  if [ "$source_type" = -f ] && [ -f "$target_path" ] &&
+    { [ "$source_path" -ef "$target_path" ] || { [ ! -L "$target_path" ] && cmp -s "$source_path" "$target_path"; }; }; then
+    local replacement="$target_path.setup.$$"
+    ln -s "$source_path" "$replacement" || return 1
+    mv -f "$replacement" "$target_path" && return 0
+    rm -f "$replacement"
+    return 1
+  fi
   if [ -e "$target_path" ] || [ -L "$target_path" ]; then
     backup=$(backup_path "$target_path" "${4:-}") || return 1
   fi
@@ -41,19 +53,28 @@ link_agent_path() {
   fi
 }
 
-prepare_config_home() (
-  local target="$1" entry backup stage managed original link relative destination
-  shift
+prepare_config_home() {
+  local target="${1%/}"
   if [ ! -L "$target" ]; then
     if [ -d "$target" ]; then return 0; fi
     if [ ! -e "$target" ]; then mkdir -p "$target"; return; fi
   fi
+  migrate_config_home "$target" "${@:2}"
+}
 
+migrate_config_home() (
+  local target="$1" entry backup stage managed original="" parent link relative destination
+  shift
+  if [ -d "$target" ]; then
+    original=$(realpath "$target") || return 1
+    parent=$(realpath "$(dirname "$target")") || return 1
+    # 親や祖先への誤リンクでは、作業用フォルダーを含む上位の内容をコピーしない。
+    case "$parent/" in "${original%/}/"*) original="" ;; esac
+  fi
   stage=$(mktemp -d "$target.setup.XXXXXX") || return 1
   trap 'rm -rf -- "$stage"' EXIT
   shopt -s dotglob nullglob
-  if [ -d "$target" ]; then
-    original=$(realpath "$target") || return 1
+  if [ -n "$original" ]; then
     for entry in "$target"/*; do
       for managed in "$@"; do
         [ "${entry##*/}" = "$managed" ] && continue 2
@@ -254,16 +275,15 @@ is_single_host_record() {
 }
 
 has_existing_farm_copies() {
-  local entry resolved_dir resolved
+  local entry resolved_dir
   [ -e "$1" ] || return 1
   resolved_dir="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
   [ "$resolved_dir" != "$(cd "$DOTDIR/agent-shared/skills" 2>/dev/null && pwd -P)" ] || return 1
   for entry in "$resolved_dir"/*/; do
     entry="${entry%/}"
     if [ -L "$entry" ]; then
-      resolved="$(cd "$entry" 2>/dev/null && pwd -P)" || continue
-      [ -f "$resolved/SKILL.md" ] || continue
-      is_managed_or_generated_copy "$resolved" "${entry##*/}" || return 0
+      [ "$entry" -ef "$DOTDIR/agent-shared/skills/${entry##*/}" ] && continue
+      [ -f "$entry/SKILL.md" ] && return 0
       continue
     fi
     [ -d "$entry" ] && [ -f "$entry/SKILL.md" ] || continue
@@ -274,74 +294,17 @@ has_existing_farm_copies() {
   return 1
 }
 
-codex_system_backup() {
-  local path="$1.back.d/.system" n=1
-  while [ -e "$path" ] || [ -L "$path" ]; do
-    path="$1.back.d/.system.$n"
-    n=$((n + 1))
-  done
-  printf '%s\n' "$path"
-}
-
-migrate_codex_system_skills() {
-  local dest="$1/.system" shared="$2/.system" tmp="" backup linked=0
-  if [ -L "$dest" ] && link_target_path "$dest" && [ "$LINK_TARGET" = "$shared" ]; then
-    linked=1
-  fi
-  if [ "$linked" = 1 ] || { [ ! -e "$dest" ] && [ ! -L "$dest" ]; }; then
-    if [ -d "$shared" ] && [ -L "$shared" ]; then
-      tmp="$(mktemp -d "$1.back.d/system.XXXXXX")" || return 1
-      if ! cp -R "$shared/." "$tmp/"; then
-        rm -rf "$tmp"
-        return 1
-      fi
-    elif [ -d "$shared" ]; then
-      tmp="$shared"
-    fi
-    if [ "$linked" = 1 ]; then unlink "$dest" || return 1; fi
-    if [ -n "$tmp" ] && ! mv "$tmp" "$dest"; then
-      if [ "$linked" = 1 ]; then ln -s "$shared" "$dest"; fi
-      return 1
-    fi
-  fi
-  if [ -L "$shared" ]; then
-    backup="$(codex_system_backup "$1")" || return 1
-    link_target_path "$shared" && ln -s "$LINK_TARGET" "$backup" && unlink "$shared" || return 1
-  elif [ -e "$shared" ]; then
-    mv "$shared" "$(codex_system_backup "$1")" || return 1
+can_replace_skill_link() {
+  if [ -e "$1" ]; then
+    [ "$1" -ef "$2/${1##*/}" ]
+  else
+    link_target_path "$1" || return 1
+    case "$LINK_TARGET" in
+      */"$3/skills/${1##*/}" | */"agent-shared/skills/${1##*/}") return 0 ;;
+      *) return 1 ;;
+    esac
   fi
 }
-
-prepare_codex_system_skills() (
-  local skills="$1" dest="$1/.system" stage fresh file backup=""
-  command -v codex >/dev/null 2>&1 || return 0
-  [ ! -L "$dest" ] || return 0
-  mkdir -p "$skills.back.d" || return 1
-  stage="$(mktemp -d "$skills.back.d/init.XXXXXX")" || return 1
-  trap 'rm -rf "$stage"' EXIT
-  cd / || return 1
-  CODEX_HOME="$stage" codex app-server </dev/null >/dev/null || return 1
-  fresh="$stage/skills/.system"
-  local manuals=("$fresh"/*/SKILL.md)
-  if [ ! -s "$fresh/.codex-system-skills.marker" ] || [ ! -s "${manuals[0]}" ]; then
-    echo "setup.sh: Codex did not initialize its system skills" >&2
-    return 1
-  fi
-  if [ -d "$dest" ]; then
-    while IFS= read -r -d '' file; do
-      if ! cmp -s "$file" "$dest/${file#"$fresh/"}"; then
-        backup="$(codex_system_backup "$skills")" || return 1
-        mv "$dest" "$backup" || return 1
-        break
-      fi
-    done < <(find "$fresh" -type f -print0)
-    [ -n "$backup" ] || return 0
-  fi
-  if ! mv "$fresh" "$dest"; then
-    if [ -n "$backup" ]; then mv "$backup" "$dest"; fi
-    return 1
-  fi
-)
 
 setup_single_host_farm() {
   local home_skills="$1" host="$2" manifest="$DOTDIR/agent-shared/managed-skills.tsv"
@@ -362,21 +325,7 @@ setup_single_host_farm() {
       backup="$home_skills.back.$backup_n"
       backup_n=$((backup_n + 1))
     done
-    if [ "$host" = codex ] && [ "$old_home_phys" != "$pool_phys" ] && [ -d "$home_skills/.system" ]; then
-      local stage
-      stage="$(mktemp -d "$home_skills.tmp.XXXXXX")" || return 1
-      if ! cp -R "$home_skills/.system/." "$stage/.system"; then
-        rm -rf "$stage"
-        return 1
-      fi
-      mv "$home_skills" "$backup" || return 1
-      if ! mv "$stage" "$home_skills"; then
-        mv "$backup" "$home_skills"
-        return 1
-      fi
-    else
-      mv "$home_skills" "$backup" || return 1
-    fi
+    mv "$home_skills" "$backup" || return 1
   fi
   mkdir -p "$home_skills" || return 1
   # プールから消えた skill への古いリンクを掃除し、新しい skill のリンクを足す。
@@ -407,13 +356,13 @@ setup_single_host_farm() {
   # 移行済みの管理・生成コピーはプールへのリンクに切り替える (同期が届くようにする)。
   # マーカーの無い fork や自作コピーは実ディレクトリのまま残し、そのホストから読み続ける。
   # 退避先は配備先の外 ($home_skills.back.d) に置き、探索対象に残さない。
-  mkdir -p "$home_skills.back.d" || return 1
   for entry in "$home_skills"/*; do
     [ -d "$entry" ] && [ ! -L "$entry" ] || continue
     name="${entry##*/}"
     [ -e "$pool_phys/$name" ] || continue
     is_single_host_record "$name" && continue
     is_managed_or_generated_copy "$entry" || continue
+    mkdir -p "$home_skills.back.d" || return 1
     backup="$home_skills.back.d/$name"
     backup_n=1
     while [ -e "$backup" ] || [ -L "$backup" ]; do
@@ -423,9 +372,6 @@ setup_single_host_farm() {
     mv "$entry" "$backup" || return 1
     ln -s "$pool_phys/$name" "$entry" || return 1
   done
-  if [ "$host" = codex ]; then
-    migrate_codex_system_skills "$home_skills" "$pool_phys" || return 1
-  fi
   while IFS=$'\t' read -r name _repo _selector targets _; do
     case "$name" in '' | \#*) continue ;; esac
     [ "$targets" = "$host" ] || continue
@@ -490,7 +436,7 @@ setup_single_host_farm() {
         # 既に自前のリンクが置かれている場合はそちらを優先し、プールへのリンクだけを置き換える。
         if phys_dir "$entry"; then
           resolved="$PHYS_DIR"
-          is_managed_or_generated_copy "$resolved" "${entry##*/}" && continue
+          [ "$entry" -ef "$pool_phys/${entry##*/}" ] && continue
         else
           link_target_path "$entry" || continue
           resolved="$LINK_TARGET"
@@ -507,11 +453,8 @@ setup_single_host_farm() {
         [ -f "$resolved/SKILL.md" ] || continue
         name="${entry##*/}"
         if [ -L "$home_skills/$name" ]; then
-          link_target_path "$home_skills/$name"
-          case "$LINK_TARGET" in
-            "$pool_phys"/*) rm -f "$home_skills/$name" || return 1 ;;
-            *) continue ;;
-          esac
+          can_replace_skill_link "$home_skills/$name" "$pool_phys" "$host" || continue
+          rm -f "$home_skills/$name" || return 1
         elif [ -e "$home_skills/$name" ]; then
           continue
         fi
@@ -528,7 +471,7 @@ setup_single_host_farm() {
         continue
       fi
       if [ -L "$home_skills/$name" ]; then
-        [ "$home_skills/$name" -ef "$entry" ] && continue
+        can_replace_skill_link "$home_skills/$name" "$pool_phys" "$host" || continue
         rm -f "$home_skills/$name" || return 1
       elif [ -e "$home_skills/$name" ]; then
         continue
@@ -567,7 +510,7 @@ has_legacy_host_copies() {
     if [ -L "$entry" ]; then
       resolved="$(cd "$entry" 2>/dev/null && pwd -P)" || continue
       [ -f "$resolved/SKILL.md" ] || continue
-      is_managed_or_generated_copy "$resolved" "${entry##*/}" || return 0
+      [ "$entry" -ef "$DOTDIR/agent-shared/skills/${entry##*/}" ] || return 0
       continue
     fi
     [ -d "$entry" ] && [ -f "$entry/SKILL.md" ] || continue
@@ -584,14 +527,22 @@ has_single_host_record() {
 }
 
 ensure_skills_home() {
-  local home_skills="$1" host="$2"
+  local home_skills="$1" host="$2" shared="$DOTDIR/agent-shared/skills"
   migrate_generated_skills "$home_skills" || return 1
-  if [ "$host" = codex ] || has_single_host_record "$host" ||
-    has_legacy_host_copies "$DOTDIR/claude/skills" || has_existing_farm_copies "$home_skills"; then
+  if has_single_host_record "$host" || has_legacy_host_copies "$DOTDIR/$host/skills" ||
+    has_existing_farm_copies "$home_skills"; then
     setup_single_host_farm "$home_skills" "$host"
-  else
-    link_agent_path "$DOTDIR/agent-shared/skills" "$home_skills" -d
+    return
   fi
+  if [ "$host" = codex ] && [ ! -L "$home_skills" ] &&
+    [ -d "$home_skills/.system" ] && [ ! -L "$home_skills/.system" ] &&
+    [ ! -e "$shared/.system" ] && [ ! -L "$shared/.system" ]; then
+    mv "$home_skills/.system" "$shared/.system" || return 1
+    link_agent_path "$shared" "$home_skills" -d && return 0
+    mv "$shared/.system" "$home_skills/.system"
+    return 1
+  fi
+  link_agent_path "$shared" "$home_skills" -d
 }
 
 # 毎回の setup で同じ設定を書き直すと git の起動が増える。値が同じなら書かない。
@@ -670,6 +621,12 @@ approved_memory_repo() {
   done <<< "$push_urls"
 }
 
+unlink_retired_dir() {
+  [ -L "$1" ] && [ ! -e "$1" ] || return 0
+  link_target_path "$1" || return 1
+  if [ "$LINK_TARGET" = "$2" ]; then unlink "$1"; fi
+}
+
 # Environment
 os_name="$(uname -s)"
 case "$os_name" in
@@ -697,14 +654,16 @@ link_agent_path "$DOTDIR/fish" "$XDG_CONFIG_HOME/fish" || exit 1
 shared_instructions="$DOTDIR/agent-shared/AGENTS.md"
 
 # OpenCode (設定ファイルと kata の入口だけをリンクし、端末ローカルな状態は実ディレクトリに残す)
-prepare_config_home "$XDG_CONFIG_HOME/opencode" opencode.json skills agent kata AGENTS.md plugin themes || exit 1
+prepare_config_home "$XDG_CONFIG_HOME/opencode" opencode.json skills agent kata AGENTS.md plugin || exit 1
 link_agent_path "$DOTDIR/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json" -f || exit 1
 link_agent_path "$DOTDIR/opencode/skills" "$XDG_CONFIG_HOME/opencode/skills" -d || exit 1
 link_agent_path "$DOTDIR/opencode/agent" "$XDG_CONFIG_HOME/opencode/agent" -d || exit 1
-link_agent_path "$DOTDIR/opencode/kata" "$XDG_CONFIG_HOME/opencode/kata" -d || exit 1
+link_agent_path "$DOTDIR/agent-shared/kata/dist/opencode" "$XDG_CONFIG_HOME/opencode/kata" -d || exit 1
 link_agent_path "$shared_instructions" "$XDG_CONFIG_HOME/opencode/AGENTS.md" -f || exit 1
 link_agent_path "$DOTDIR/opencode/plugin" "$XDG_CONFIG_HOME/opencode/plugin" -d || exit 1
-link_agent_path "$DOTDIR/opencode/themes" "$XDG_CONFIG_HOME/opencode/themes" -d || exit 1
+for dir in commands themes; do
+  unlink_retired_dir "$XDG_CONFIG_HOME/opencode/$dir" "$DOTDIR/opencode/$dir" || exit 1
+done
 
 prepare_config_home "$XDG_CONFIG_HOME/nushell" config.nu env.nu || exit 1
 link_agent_path "$DOTDIR/nushell/config.nu" "$XDG_CONFIG_HOME/nushell/config.nu" -f || exit 1
@@ -755,14 +714,16 @@ MINGW* | MSYS*)
   herdr_config_os=unix
   ;;
 esac
-[ -d "$herdr_config_root/herdr-core" ] || prepare_config_home "$herdr_config_root/herdr-core" || exit 1
+prepare_config_home "$herdr_config_root/herdr-core" config.toml || exit 1
 link_agent_path "$DOTDIR/herdr-core/config.$herdr_config_os.toml" "$herdr_config_root/herdr-core/config.toml" -f || exit 1
 
 # On Linux the core runs as a transient user unit named hc-serve-<id>; systemd
 # applies a drop-in for that name prefix to each of them.
 if [ "$os_name" = Linux ] && command -v systemctl >/dev/null 2>&1; then
   herdr_serve_dropin="$XDG_CONFIG_HOME/systemd/user/hc-serve-.service.d"
-  mkdir -p "$herdr_serve_dropin"
+  for dir in "$XDG_CONFIG_HOME/systemd" "$XDG_CONFIG_HOME/systemd/user" "$herdr_serve_dropin"; do
+    prepare_config_home "$dir" || exit 1
+  done
   link_agent_path "$DOTDIR/herdr-core/hc-serve.herdr-env.conf" "$herdr_serve_dropin/herdr-env.conf" -f || exit 1
   systemctl --user daemon-reload ||
     echo "setup.sh: systemd user manager not reloaded; the Herdr Core drop-in applies after the next login"
@@ -786,17 +747,23 @@ if [ -n "${HERDR_APP_HOME:-}" ]; then
 else
   herdr_app_home="$XDG_CONFIG_HOME/herdr-app"
 fi
+if dotdir_is_git; then
+  set_local_git_config filter.herdr-settings.clean 'python3 herdr-app/settings-filter.py clean %f' &&
+    set_local_git_config filter.herdr-settings.smudge '[ ! -f herdr-app/settings-filter.py ] && exec cat || exec python3 herdr-app/settings-filter.py smudge %f' &&
+    set_local_git_config filter.herdr-settings.required true || exit 1
+fi
 install_herdr_app_files() {
   local dest="$1" mod settings_source="$DOTDIR/herdr-app/settings.$herdr_app_os.json"
-  [ -d "$dest" ] || prepare_config_home "$dest" || return 1
-  # Herdr writes Settings changes through this link into the repo file.
   if [ -n "$herdr_app_os" ] && [ -f "$settings_source" ]; then
+    prepare_config_home "$dest" keys.json settings.json || return 1
     link_agent_path "$settings_source" "$dest/settings.json" -f || return 1
+  else
+    prepare_config_home "$dest" keys.json || return 1
   fi
   if [ "$herdr_config_os" = windows ]; then
-    [ -d "$dest/mods" ] || prepare_config_home "$dest/mods" || return 1
+    prepare_config_home "$dest/mods" || return 1
     for mod in launch-codex launch-claude launch-agy; do
-      [ -d "$dest/mods/$mod" ] || prepare_config_home "$dest/mods/$mod" || return 1
+      prepare_config_home "$dest/mods/$mod" main.js mod.json || return 1
       link_agent_path "$DOTDIR/herdr-app/mods/launch-agent.js" "$dest/mods/$mod/main.js" -f || return 1
       link_agent_path "$DOTDIR/herdr-app/mods/$mod/mod.json" "$dest/mods/$mod/mod.json" -f || return 1
     done
@@ -812,7 +779,10 @@ if [ "$herdr_config_os" = windows ]; then
   case "$herdr_app_home" in
   */apps/herdr-app/current/data)
     herdr_persist="${herdr_app_home%/apps/herdr-app/current/data}/persist/herdr-app/data"
-    if [ ! -d "$herdr_persist" ] || [ "$herdr_app_home" -ef "$herdr_persist" ]; then
+    if [ -L "$herdr_app_home" ] && link_target_path "$herdr_app_home" && [ "$LINK_TARGET" = "$herdr_persist" ]; then
+      herdr_app_home="$herdr_persist"
+      herdr_persist=
+    elif [ ! -d "$herdr_persist" ]; then
       herdr_persist=
     fi
     ;;
@@ -830,7 +800,8 @@ fi
 if [ "$os_name" = Darwin ]; then
   herdr_skk_kana_src="$DOTDIR/herdr-app/mods/skk-kana"
   herdr_skk_kana="$herdr_app_home/mods/skk-kana"
-  mkdir -p "$herdr_skk_kana"
+  prepare_config_home "$herdr_app_home/mods" || exit 1
+  prepare_config_home "$herdr_skk_kana" main.js mod.json select-input-source || exit 1
   link_agent_path "$herdr_skk_kana_src/main.js" "$herdr_skk_kana/main.js" -f || exit 1
   link_agent_path "$herdr_skk_kana_src/mod.json" "$herdr_skk_kana/mod.json" -f || exit 1
   if [ ! -x "$herdr_skk_kana/select-input-source" ] ||
@@ -867,7 +838,7 @@ done
 # Claude は設定ファイルと管理対象ディレクトリだけを個別にリンクし、実行時状態は実ディレクトリに残す。
 # マウントされた ~/.claude の中にも同じリンクを張れる。
 claude_files=(settings.json statusline.sh keybindings.json)
-claude_dirs=(agents hooks rules commands output-styles)
+claude_dirs=(agents hooks rules)
 codex_files=(config.toml hooks.json teachme-biz.config.toml g-dev.config.toml g-dev-design.config.toml g-dev-gokigen-super-express.config.toml g-dev-qa.config.toml)
 codex_dirs=(agents)
 prepare_config_home "$HOME/.claude" CLAUDE.md "${claude_files[@]}" "${claude_dirs[@]}" || exit 1
@@ -885,6 +856,9 @@ for file in "${claude_files[@]}"; do
 done
 for dir in "${claude_dirs[@]}"; do
   link_agent_path "$DOTDIR/claude/$dir" "$HOME/.claude/$dir" -d || exit 1
+done
+for dir in commands output-styles; do
+  unlink_retired_dir "$HOME/.claude/$dir" "$DOTDIR/claude/$dir" || exit 1
 done
 # 共有 skill の実体は agent-shared/skills に置く。Claude の skills はそこへの丸ごとリンクにする。
 migrate_generated_skills "$HOME/.claude/skills" || exit 1
@@ -936,15 +910,15 @@ for dir in "${codex_dirs[@]}"; do
   link_agent_path "$DOTDIR/codex/$dir" "$HOME/.codex/$dir" -d || exit 1
 done
 ensure_skills_home "$HOME/.codex/skills" codex || exit 1
-prepare_codex_system_skills "$HOME/.codex/skills" || exit 1
-if [ "${CODEX_HOME:-}" -ef "$DOTDIR/codex" ] && [ ! "$HOME/.codex" -ef "$DOTDIR/codex" ] &&
-  [ ! -L "$DOTDIR/codex/skills" ]; then
-  mkdir -p "$DOTDIR/codex/skills" || exit 1
-  prepare_codex_system_skills "$DOTDIR/codex/skills" || exit 1
-fi
 link_agent_path "$DOTDIR/agent-shared/skills" "$HOME/.agent-shared/skills" || exit 1
 link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agent-shared/bin" || exit 1
 link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agent-shared/hooks" || exit 1
+for suffix in "" /skills; do
+  dir="$HOME/.agents$suffix"
+  if [ -L "$dir" ] && [ ! "$dir" -ef "$HOME/.agent-shared$suffix" ]; then
+    prepare_config_home "$dir" || exit 1
+  fi
+done
 bash "$DOTDIR/agent-shared/bin/managed-skills.sh" sync ||
   echo "setup.sh: managed skill sync failed"
 bash "$DOTDIR/agent-shared/bin/herdr-skills.sh" sync ||
@@ -1008,12 +982,12 @@ link_agents_compat_entries() {
         echo "setup.sh: could not convert $entry; skip"
     done
   else
-    link_agent_path "$HOME/.agent-shared/skills" "$HOME/.agents/skills" -d "$HOME/.agents/skills.back" ||
+    link_agent_path "$DOTDIR/agent-shared/skills" "$HOME/.agents/skills" -d "$HOME/.agents/skills.back" ||
       echo "setup.sh: could not link $HOME/.agents/skills; skip"
   fi
-  link_agent_path "$HOME/.agent-shared/bin" "$HOME/.agents/bin" -d "$HOME/.agents/bin.back" ||
+  link_agent_path "$DOTDIR/agent-shared/bin" "$HOME/.agents/bin" -d "$HOME/.agents/bin.back" ||
     echo "setup.sh: could not link $HOME/.agents/bin; skip"
-  link_agent_path "$HOME/.agent-shared/hooks" "$HOME/.agents/hooks" -d "$HOME/.agents/hooks.back" ||
+  link_agent_path "$DOTDIR/agent-shared/hooks" "$HOME/.agents/hooks" -d "$HOME/.agents/hooks.back" ||
     echo "setup.sh: could not link $HOME/.agents/hooks; skip"
 }
 if [ -d "$HOME/.agents" ] && [ ! -L "$HOME/.agents" ]; then
@@ -1029,13 +1003,14 @@ if [ -d "$HOME/.agents" ] && [ ! -L "$HOME/.agents" ]; then
     if ! rmdir "$HOME/.agents" 2>/dev/null; then
       link_agents_compat_entries
     else
-      ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
+      link_agent_path "$HOME/.agent-shared" "$HOME/.agents" || exit 1
     fi
   else
     link_agents_compat_entries
   fi
+else
+  link_agent_path "$HOME/.agent-shared" "$HOME/.agents" || exit 1
 fi
-[ -e "$HOME/.agents" ] || ln -sfn "$HOME/.agent-shared" "$HOME/.agents"
 
 bash "$DOTDIR/agent-shared/bin/kata-claude-install.sh" ||
   echo "setup.sh: Claude kata plugin install failed"
@@ -1051,9 +1026,9 @@ if ! git -c hook.dotfiles-probe.command=true -c hook.dotfiles-probe.event=commit
 fi
 
 agy_config="$HOME/.gemini/config"
-[ -d "$HOME/.gemini" ] || prepare_config_home "$HOME/.gemini" || exit 1
+prepare_config_home "$HOME/.gemini" || exit 1
 prepare_config_home "$agy_config" AGENTS.md GEMINI.md skills.json || exit 1
-[ -d "$agy_config/plugins" ] || prepare_config_home "$agy_config/plugins" || exit 1
+prepare_config_home "$agy_config/plugins" kata || exit 1
 for py_bin in python3 python; do
   if command -v "$py_bin" >/dev/null 2>&1 && "$py_bin" -c '' >/dev/null 2>&1; then break; fi
   py_bin=

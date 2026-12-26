@@ -14,11 +14,16 @@ const DEFAULT_ARGUMENTS = {
 function skillRoots() {
   const pluginDir = dirname(fileURLToPath(import.meta.url))
   const repoRoot = join(pluginDir, "..", "..")
+  const repoSkills = join(repoRoot, "opencode", "skills")
+  const configHome = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+  const userSkills = join(configHome, "opencode", "skills")
   const candidates = [
     join(repoRoot, "agent-shared", "skills"),
-    join(repoRoot, "opencode", "skills"),
+    repoSkills,
+    join(repoSkills, "kata"),
     join(homedir(), ".agent-shared", "skills"),
-    join(homedir(), ".config", "opencode", "skills"),
+    userSkills,
+    join(userSkills, "kata"),
   ]
   const seen = new Set()
   const roots = []

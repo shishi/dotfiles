@@ -1,5 +1,6 @@
 claude/settings.json filter=claude-settings
 codex/config.toml filter=codex-config
+herdr-app/settings.*.json filter=herdr-settings text eol=lf
 antigravity/settings.json filter=antigravity-settings
 agent-shared/pstack/** text=auto eol=lf
 agent-shared/pstack-antigravity/** text=auto eol=lf
