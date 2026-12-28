@@ -19,6 +19,8 @@ ng() { FAIL=$((FAIL + 1)); echo "NG: $1"; }
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/memory-write-preflight.XXXXXX")" || exit 1
 TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+export HOME="$TMP/isolated-home" USERPROFILE="$TMP/isolated-home"
+mkdir -p "$HOME" || exit 1
 
 git_commit() {
   git -C "$1" -c user.name=test -c user.email=test@example.invalid \

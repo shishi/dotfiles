@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+sys.dont_write_bytecode = True
+
+try:
+    import memory_collect as collector
+    import memory_store
+except ImportError:
+    sys.exit("sqlite3 と compression.zstd を含む Python 3.14 以降で実行してください。")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--db", type=Path, default=Path(os.getenv("AGENT_HISTORY_DB") or
+                                                      Path.home() / ".local/state/agent-memory/history.sqlite3"))
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("enable")
+    commands.add_parser("pause-materials")
+    commands.add_parser("resume-materials")
+    commands.add_parser("workspace").add_argument("cwd", type=Path)
+    commands.add_parser("once")
+    commands.add_parser("status")
+    commands.add_parser("watch").add_argument("--interval", type=int, default=60)
+    args = parser.parse_args()
+    if args.command == "workspace":
+        collector.snapshot_workspace(args.cwd, args.db)
+        return 0
+    if args.command == "watch" and args.interval < 1:
+        parser.error("収集間隔を秒単位の正の整数で指定してください。")
+    if args.command != "enable" and not args.db.is_file():
+        if args.command == "status":
+            print(json.dumps(dict(enabled=False)))
+            return 0
+        parser.error("自動収集は無効です。先に enable で開始時刻を記録してください。")
+    args.db.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with closing(memory_store.connect(args.db)) as db:
+        db.executescript(collector.SCHEMA)
+        if args.command == "enable":
+            since = collector.enable(db)
+            errors = dict(db.execute("SELECT source,error FROM collection_errors"))
+            print(json.dumps(dict(enabled=True, since=since, materials=collector.material_state(db),
+                                  failed=len(errors), errors=errors)))
+            return 0
+        since = collector.enabled_since(db)
+        if since is None:
+            if args.command == "status":
+                print(json.dumps(dict(enabled=False)))
+                return 0
+            parser.error("自動収集は無効です。先に enable で開始時刻を記録してください。")
+        if args.command in ("pause-materials", "resume-materials"):
+            mode = collector.set_material_state(db, paused=args.command == "pause-materials")
+            print(json.dumps(dict(enabled=True, since=since, materials=mode)))
+            return 0
+        if args.command == "status":
+            print(json.dumps(collector.collect(db, since, status=True)))
+            return 0
+        while True:
+            started = time.monotonic()
+            result = collector.collect(db, since)
+            print(json.dumps(result), flush=True)
+            if args.command == "once":
+                return int(bool(result["failed"]))
+            time.sleep(max(0, args.interval - (time.monotonic() - started)))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except collector.ERRORS as error:
+        sys.exit(f"memory-collector: {type(error).__name__}。保存先の権限と空き容量を確認してください。")

@@ -2,10 +2,9 @@
 """Resolve and update marked decisions in committed personal memory."""
 
 import argparse
-from dataclasses import dataclass
-import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -13,64 +12,21 @@ import tempfile
 BIN = Path(__file__).resolve().parent
 LIB = BIN.parent / "hooks" / "lib"
 sys.path.insert(0, str(LIB))
-from memory_snapshot import BASH, KEY, SCOPE, block_end, file_scope, git, marker_lines, read_bodies, resolve_repo
-
-def scope_order(scope):
-    project, separator, environment = scope.partition("/")
-    if separator:
-        return ["global", environment, project, scope]
-    return ["global"] if scope == "global" else ["global", scope]
+import personal_memory as personal
+from memory_snapshot import (BASH, KEY, SCOPE, block_end, decision_paths, decisions, file_scope,
+                             git, read_bodies, resolve_repo, revision, scan, scope_order)
 
 
-@dataclass(frozen=True)
-class Decision:
-    scope: str
-    key: str
-    path: str
-    start: int
-    end: int
-    value: str
-
-
-def decisions(bodies):
-    entries = {}
-    for path, body in bodies.items():
-        lines = body.splitlines(keepends=True)
-        for idx, marker in marker_lines(lines):
-            end = block_end(lines, idx + 1)
-            if not marker or end == idx + 1:
-                raise ValueError(f"決定の記法または本文を確認してください ({path}:{idx + 1})")
-            key, scope = marker.groups()
-            default = file_scope(path)
-            if default != "global" and scope and default not in scope_order(scope):
-                raise ValueError(f"プロジェクトと適用範囲が一致しません ({path}:{idx + 1})")
-            scope = scope or default
-            old = entries.get((scope, key))
-            if old:
-                raise ValueError(f"決定の識別子が重複しています ({old.path}:{old.start + 1}, {path}:{idx + 1})")
-            entries[scope, key] = Decision(scope, key, path, idx, end,
-                                            "".join(lines[idx + 1:end]).rstrip("\r\n"))
-    return entries
-
-
-def scan(body):
-    pattern = (LIB / "memory-secret-pattern.ere").read_text().rstrip("\n")
-    if not pattern:
-        raise ValueError("秘密情報を検査する設定が空です")
-    result = subprocess.run(["grep", "-Eiq", "--", pattern], input=body.encode(),
-                            env={**os.environ, "LC_ALL": "C"})
-    if result.returncode != 1:
-        raise ValueError("秘密情報の可能性または検査失敗のため、本文を出力・保存できません")
-
-
-def decision_paths(index):
-    links = set(re.findall(r"^- \[[^\]]+\]\(([^)]+\.md)\)", index, re.MULTILINE))
-    links.add("CORE.md")
-    return {path for path in links if path not in ("CONVENTIONS.md", "MEMORY.md")
-            and not path.startswith("archives/")}
-
-
-def read_store(repo, snapshot):
+def read_store(repo, snapshot, patch=None):
+    if personal.active():
+        with personal.connect() as db:
+            files = personal.read(db, snapshot)
+        if patch:
+            files = personal.patched(files, snapshot, patch)
+            personal.inspect_files(files)
+        scan(files["MEMORY.md"])
+        links = decision_paths(files["MEMORY.md"])
+        return {p: text for p, text in files.items() if p in links}
     index = read_bodies(repo, snapshot, ["MEMORY.md"])["MEMORY.md"]
     scan(index)
     links = decision_paths(index)
@@ -87,6 +43,9 @@ def read_store(repo, snapshot):
 
 
 def publish(repo, snapshot, path, before, after):
+    if personal.active():
+        personal.update(snapshot, "memory: update scoped decision", lambda db, files: {**files, path: after})
+        return
     with tempfile.TemporaryDirectory(prefix="memory-decision-") as directory:
         draft = Path(directory)
         for side, body in (("a", before), ("b", after)):
@@ -114,10 +73,10 @@ def main():
         if name != "audit":
             sub.add_argument("--scope", default="global", required=name in ("set", "unset"))
         if name == "audit":
-            sub.add_argument("--patch", type=Path, help="check the proposed patch against committed main")
+            sub.add_argument("--patch", type=Path, help="check a patch against the current revision")
         if name in ("set", "unset"):
             sub.add_argument("--wait", action="store_true",
-                             help="sync before reading and wait until the decision is pushed")
+                             help="wait for the push when using the Git backend")
         if name == "set":
             sub.add_argument("--file", help="existing indexed Markdown file for a new decision")
     args = parser.parse_args()
@@ -126,22 +85,19 @@ def main():
     if hasattr(args, "scope") and not re.fullmatch(SCOPE, args.scope):
         parser.error("invalid scope")
     repo = resolve_repo()
-    writing = args.command in ("set", "unset")
-    # 既定は操作を裏の worker に積んで直ちに返る。worker が最新版で --wait として実行するので、
-    # 続けて保存しても互いの差分は衝突しない。
-    if writing and not args.wait:
-        argv = [a for a in sys.argv[1:]]
+    git_write = args.command in ("set", "unset") and not personal.active()
+    if git_write and not args.wait:
         value = sys.stdin.buffer.read() if args.command == "set" else b""
-        subprocess.run([BASH, BIN / "memory-write-queue.sh", "decision", *argv],
+        subprocess.run([BASH, BIN / "memory-write-queue.sh", "decision", *sys.argv[1:]],
                        input=value, stdout=subprocess.DEVNULL, check=True)
         return
-    if writing:
+    if git_write:
         subprocess.run([BASH, BIN / "memory-write-queue.sh", "wait-idle"], check=True)
         subprocess.run([BASH, BIN / "memory-write-preflight.sh", repo, "--read-sync"],
                        stdout=subprocess.DEVNULL, check=True)
-    snapshot = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
+    snapshot = revision(repo)
     if args.command == "audit":
-        if args.patch:
+        if args.patch and not personal.active():
             with tempfile.TemporaryDirectory(prefix="memory-audit-") as temporary:
                 draft = Path(temporary) / "draft.git"
                 subprocess.run(["git", "clone", "--quiet", "--bare", "--shared", "--", repo, draft], check=True)
@@ -150,7 +106,7 @@ def main():
                 tree = git(draft, "write-tree").strip()
                 bodies = read_store(draft, tree)
         else:
-            bodies = read_store(repo, snapshot)
+            bodies = read_store(repo, snapshot, args.patch)
         entries = decisions(bodies)
         sources = {entry.path for entry in entries.values()}
         if sources:
@@ -221,6 +177,6 @@ if __name__ == "__main__":
     sys.stderr.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError) as error:
         print(f"memory-decision: {error}", file=sys.stderr)
         sys.exit(2)

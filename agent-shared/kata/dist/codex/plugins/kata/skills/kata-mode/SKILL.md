@@ -39,9 +39,11 @@ Scale the written spec to the task before implementation:
 - Complex change: a spec, a design, and a plan.
 - Important architecture: **architect**, plus **arena** only when independent design proposals are worth their cost.
 
-Freeze the request and acceptance criteria before implementation. **review-gate** checks its Spec lane against that frozen text, so do not rewrite the criteria afterwards to fit what was built. When the request legitimately changes, record the change and its reason, then check against the new text.
+After choosing the playbook, [record the run](../../docs/harness/workflow.md#record-the-run). Keep delegated work under separate run IDs.
 
-After choosing the playbook, [record the run](../../docs/harness/workflow.md#record-the-run). Update the same record after review and when you finish. Record delegated work under its own run ID.
+Before implementing or applying changes, freeze the request and acceptance criteria separately from the plan. [Register each required outcome](../../docs/harness/workflow.md#verify-required-outcomes) with the root run. Keep additions when you revise the plan or resume. Give **review-gate** the frozen text, the source and reason for any change, and the evidence for each outcome.
+
+Before reporting a change as complete, compare the results with the original request and all updates. Read the recorder's verdict. Report each missing, failed or unverified outcome and its effect on the user. Claim completion only when the recorder returns `done` and the evidence demonstrates every required outcome. [Cite the user instruction or external blocker](../../docs/harness/workflow.md#pause-or-resume-a-change) before pausing unfinished work.
 
 ## Principles
 

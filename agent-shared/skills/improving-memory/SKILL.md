@@ -5,7 +5,7 @@ description: 個人記憶に知識を加えるとき、決定の適用範囲を�
 
 # 決定と事例を編集する
 
-[capturing-memory の書き込み](../capturing-memory/SKILL.md#書き込み)で選んだ一時 clone と基準版を使います。編集対象・本人の発言・観測結果・関連する記憶を読みます。保存の要否は [assessing-memory](../assessing-memory/SKILL.md)、全体の棚卸しと利用実績の測定は [memory-consolidate](../memory-consolidate/SKILL.md) に従います。
+[capturing-memory の書き込み](../capturing-memory/SKILL.md#書き込み)で選んだ一時展開先と基準版を使います。編集対象・本人の発言・観測結果・関連する記憶を読みます。保存の要否は [assessing-memory](../assessing-memory/SKILL.md)、全体の棚卸しと利用実績の測定は [memory-consolidate](../memory-consolidate/SKILL.md) に従います。
 
 ## 決定を更新する
 
@@ -29,9 +29,9 @@ description: 個人記憶に知識を加えるとき、決定の適用範囲を�
 
 ## 変更を確かめる
 
-変更を元の資料と照合し、一時 clone の `main` に検証用 commit を作ります。基準版と同じ問いとプロジェクトで、次の入口から必要な値・事例・条件を取得します。範囲を変えた決定は外した範囲、残した範囲、依頼に名前のない適用先で読み戻します。上位の決定が返る場合も、その本文の値・理由・除外条件を確認します。
+変更を元の資料と照合します。SQLite では差分を検査し、保存後に通常の取得先で次の各項目を確認します。移行前の Git では一時 clone の `main` に検証用 commit を作ります。基準版と同じ問いとプロジェクトで、次の入口から必要な値・事例・条件を取得します。範囲を変えた決定は外した範囲、残した範囲、依頼に名前のない適用先で読み戻します。上位の決定が返る場合も、その本文の値・理由・除外条件を確認します。
 
-| 確認対象 | 一時 clone を使う方法 |
+| 確認対象 | 移行前の Git で一時 clone を使う方法 |
 |---|---|
 | 決定 | `$memory_clone` に clone の絶対パスを入れ、`AGENT_MEMORY_DIR="$memory_clone" ~/.agent-shared/bin/memory-decision get KEY --scope SCOPE` を実行します。作業ディレクトリだけでは記憶の取得先は変わりません。 |
 | 事例 | `bash ~/.agent-shared/hooks/inject-memory.sh "$memory_clone" lookup <記憶の相対パス>` を実行します。索引・分割を変えたら、以前の題名や質問からも移動先をたどります。 |

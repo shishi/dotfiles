@@ -29,10 +29,10 @@ If `measurement.enabled` in `policies/models.json` is active, use `python3 <kata
 
 One coordinator owns the root run from start through completion. A skill called within that run adds its skill and step names to the existing `run_id`, then returns without closing it. A direct Arena or Swarm invocation starts and closes a root only when it is the entry point for a new task. Work executed by a separate session is a delegate run.
 
-- At start, record `task_id`, `run_id`, `harness`, `context_mode`, `playbook`, `started_at` and `status: "running"`. Include the actual model and effort when available.
+- At start, record `task_id`, `run_id`, `harness`, `context_mode`, `playbook`, `started_at` and `status: "running"`. Include the actual model and effort when available. For changes, [register the required outcomes](#verify-required-outcomes).
 - For each delegate, record its own `run_id`, the same `task_id`, and `parent_run_id`. Use the observed child `session_id` when available. For a noninteractive delegate, use `agent_run_id` with the basename returned by the existing dotfiles run recorder. Use the result to report the actual CLI and outcome.
 - Before review, add all known review targets to the root record's `review_target_ids` list. Use stable opaque IDs, one per change. Record each completed attempt with the nested JSON object shown below. Use a one-based attempt number within each target and `pass`, `fail`, or `unavailable` for each verdict. Record only the finalized verdict for the patch it covers. Link each actual review delegate to the same root. For a native delegate, record its session ID. For a separate CLI, link the returned `RUN_RECORD` with `agent_run_id` or record the session before it ends. Record unavailable usage when a lane ran and its consumption cannot be retrieved.
-- At completion, update the same run with `finished_at`, `status`, `acceptance`, `retries`, `reworks`, and the test outcome. Use `unavailable` when no acceptance result exists. A blocked or interrupted run has its own status.
+- Before the final reply, update the same run with `finished_at`, `status`, `acceptance`, `retries`, `reworks`, and the test outcome. For changes, include the [final checks](#verify-required-outcomes). Use `unavailable` when no acceptance result exists. A blocked or interrupted run has its own status.
 
 ```json
 {"task_id":"task-example","run_id":"root-example","review_gate":{"target_id":"change-example","attempt":1,"spec":"pass","correctness":"pass"}}
@@ -41,3 +41,34 @@ One coordinator owns the root run from start through completion. A skill called 
 Replace the example IDs, attempt, and verdicts with the actual values. Check the attempt count and rates in the task summary from `kata-usage.py`. Check an individual verdict in the JSONL event with the matching task, run, target, and attempt.
 
 Claude Code and Codex hooks can read native session metadata. For other CLIs, use the observed data available to the coordinator. Never start a model call just to measure usage. Keep usage and review evidence in their own events. Do not enter guessed usage, copy prompts or source into an event, or count a CLI's aggregate usage and its children as separate consumption.
+
+## Verify required outcomes
+
+The coordinator runs these checks for implementation and deployment. Use `python3 <kata>/tools/kata-record.py` with JSON on stdin. Include the harness at the start. Let the recorder read the root session ID from `CODEX_THREAD_ID`, `CLAUDE_CODE_SESSION_ID`, `OPENCODE_SESSION_ID` or `ANTIGRAVITY_CONVERSATION_ID`. If the variable is absent, supply the native session ID. With measurement off, the recorder keeps only the checklist in `~/.local/state/kata/checks.jsonl`. Keep evidence outside version control.
+
+1. Before work, assign an opaque ID to each required outcome in the frozen spec. Include the source, expected behavior and target for each ID. Separate implementation from activation and continued operation. Add `"required_checks":["c1","c2"]` to the start event. Check the returned session and IDs against the request.
+2. Register additions with the same run ID. Earlier IDs remain required. Preserve the task ID on retries. If the user withdraws an outcome, record the change and reason. Report the old scope as incomplete and register the revised scope as a new task.
+3. After registration, test the requested version with the usual tools. Use assertions that produce output and fail when the required behavior is absent. Record the actual target files in `targets`. Mark inconclusive or indirect results `unavailable`. For a run with registered review targets, record both verdicts for each target before closing. Include at least one independent check from another session. For independent acceptance, include the linked delegate's `source_run_id` and cite its session.
+4. Before reporting, reread the request and updates. Check that the registered IDs cover them all. Include every result, the acceptance verdict and the test status in the closing event.
+
+Use a separate assertion for each required outcome. A single execution reused for several checks leaves them outstanding. Cite each command's JSONL transcript path and one-based line number. Use the completed command event in Codex, the synchronous Bash result in Claude Code, or a completed step with an exit code in Antigravity. In OpenCode, supply `message_id` and `call_id` for the shell result in the local session database. The recorder reads the actual output and exit code, or the tool result when Claude Code omits the code. It checks file timestamps and records digests of the current files and command result. It cannot establish whether the command tested the intended behavior or whether the reviewer was independent. Give the reviewer the outcome mapping, exact version, commands and results.
+
+For example, these events register two outcomes and report one missing result.
+
+```json
+{"task_id":"task-example","run_id":"root-example","harness":"codex","session_id":"session-example","playbook":"feature","status":"running","required_checks":["c1","c2"]}
+```
+
+```json
+{"run_id":"root-example","status":"partial","acceptance":"unavailable","tests":{"status":"pass"},"checks":{"c1":{"status":"pass","evidence":"path/to/rollout.jsonl","line":42,"targets":["src/main.py"]},"c2":{"status":"unavailable"}}}
+```
+
+Use the returned `status`, `outstanding` and `issues` in the report. An omitted result counts as missing even after a previous pass. Continue authorized work on outstanding outcomes. If the recorder fails or returns no verdict, report the gap and the results you verified directly.
+
+### Pause or resume a change
+
+`python3 <kata>/tools/kata-record.py --pending SESSION_ID` lists unfinished root changes. Codex, Claude Code, OpenCode and Antigravity check this list before going idle. A partial result, error or unsupported claim of a blocker leaves the change pending.
+
+Respect user cancellation. Record `cancelled` for an interruption and `blocked` when all authorized paths require the user. Include outstanding checks. Cite a native interruption, approval request or authentication challenge when the CLI supplies one. For example, a Codex interrupt can supply `"pause":{"reason":"user_stop","evidence":"path/to/rollout.jsonl","line":42}`. Use `approval_required` for a Codex approval event and `authentication_required` for a Claude Code authentication error.
+
+Check the returned verdict. Ordinary messages and failed commands leave the work pending. Explain what remains and what allows work to resume. If the CLI cannot attest to a pause, the monitor asks once to recheck it. The task stays incomplete. New user input or a changed decision enables another reminder. Once the user resumes or the blocker clears, record `running` on the same run and finish the outstanding work.

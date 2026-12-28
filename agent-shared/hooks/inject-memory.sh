@@ -7,6 +7,17 @@ set -u
 
 MEMORY_DIR="${1:-${HOME}/.agent-shared/memory}"
 mode="${2:-startup}"
+primary=""
+unset input
+state="$HOME/.local/state/agent-memory"
+if [ "$mode" != lookup ] && [ "$mode" != slug ] && [ -n "${AGENT_RECOVERY_FILE:-}" ]; then
+  . "$(dirname "${BASH_SOURCE[0]}")/lib/task-monitor-common.sh"
+  input=$(cat)
+  tm_link_session "$input"
+fi
+if [[ -e "$state/personal.active" || -L "$state/personal.active" || -e "$state/personal.sqlite3" || -L "$state/personal.sqlite3" ]]; then
+  primary=1
+fi
 # UserPromptSubmit は検索失敗を握りつぶして作業開始しない。SessionStart は従来どおり。
 if [ "$mode" = lookup ]; then
   trap 'echo "記憶の検索・取得が未完了のため、この入力での作業は開始していません。" >&2; exit 2' EXIT
@@ -17,7 +28,7 @@ fi
 # 拾えない場合があるため、「親ディレクトリにエントリが在るのに -e が偽」も
 # 壊れ link とみなす。「記憶が静かに消えたまま動き続ける」事故の検知が目的。
 # lookup はこの 2 つも確かめず、main を読む git の失敗としてその原因を出す。
-if [ "$mode" != lookup ] && [ ! -e "$MEMORY_DIR" ]; then
+if [ -z "$primary" ] && [ "$mode" != lookup ] && [ ! -e "$MEMORY_DIR" ]; then
   if [ -L "$MEMORY_DIR" ] \
     || ls -A "$(dirname "$MEMORY_DIR")" 2>/dev/null | grep -qxF "$(basename "$MEMORY_DIR")"; then
     echo "<personal-memory-warning>記憶ディレクトリの link が壊れています: ${MEMORY_DIR}(リンク先が存在しない)</personal-memory-warning>"
@@ -27,7 +38,7 @@ fi
 
 # MEMORY.md が無い directory は未導入として無言で扱う。一方、MEMORY.md があるのに
 # Git worktree でない実体は editable file を注入しない。commit snapshot だけを信頼する。
-if [ "$mode" != lookup ] && [ ! -e "${MEMORY_DIR}/.git" ]; then
+if [ -z "$primary" ] && [ "$mode" != lookup ] && [ ! -e "${MEMORY_DIR}/.git" ]; then
   if [ -f "${MEMORY_DIR}/MEMORY.md" ]; then
     echo "<personal-memory-warning>記憶ディレクトリが Git repo ではないため注入をスキップ: ${MEMORY_DIR}。MEMORY.md の内容は読み取っていません</personal-memory-warning>"
   fi
@@ -42,10 +53,10 @@ is_num() { # $1 が空でない十進数か(外部コマンドの出力を算術
 # Claude の project は同期を待たずに読み、その古さを未同期と同じく出力で伝える。
 sync_note=""
 pre_sync=""
-if [ "$mode" = core ]; then
+if [ -z "$primary" ] && [ "$mode" = core ]; then
   pre_sync=$(git -C "$MEMORY_DIR" rev-parse --verify -q 'main^{commit}' 2>/dev/null | tr -d '\r')
 fi
-if [ "$mode" != lookup ] && [ "$mode" != project ]; then
+if [ -z "$primary" ] && [ "$mode" != lookup ] && [ "$mode" != project ] && [ "$mode" != slug ]; then
   sync_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")/../bin" && pwd)/memory-write-preflight.sh"
   if bash "$sync_helper" "$MEMORY_DIR" --read-sync >/dev/null 2>&1; then
     sync_note="記憶の同期: origin/main と同期済み"
@@ -64,7 +75,7 @@ snapshot=""
 ahead_warn=""
 degraded=""
 repo_state=""
-if [ "$mode" != lookup ]; then
+if [ -z "$primary" ] && [ "$mode" != lookup ]; then
   branch=$(git -C "$MEMORY_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null | tr -d '\r')
   gitdir=$(git -C "$MEMORY_DIR" rev-parse --absolute-git-dir 2>/dev/null | tr -d '\r')
   # 中止(fatal)と劣化注入(degraded)を分ける。
@@ -162,7 +173,7 @@ if [ "$mode" != lookup ]; then
 fi
 
 emit_file() { # $1=repo 相対パス
-  if [ -n "$py_bin" ] && [ -d "$HOME/.local/state/agent-memory/active" ]; then
+  if [ -n "$py_bin" ] && [ -d "$state/active" ]; then
     "$py_bin" -B "$(dirname "$lookup_script")/memory_snapshot.py" "$MEMORY_DIR" "$snapshot" "$1"
   else
     git -C "$MEMORY_DIR" show "${snapshot}:$1" 2>/dev/null
@@ -181,7 +192,7 @@ if [ "$#" -ge 3 ] && [ "$mode" = lookup ]; then
   shift 2
   input=$(jq -n --arg prompt "$*" '{prompt:$prompt,memory_lookup_manual:true}')
 else
-  input=$(cat 2>/dev/null || true)
+  input=${input-$(cat 2>/dev/null || true)}
 fi
 cwd=""
 if command -v jq >/dev/null 2>&1; then
@@ -357,6 +368,34 @@ for candidate in python3 python; do
     break
   fi
 done
+if [ -n "$primary" ]; then
+  if [ "$mode" = lookup ] || [ "$mode" = slug ]; then
+    if printf '%s' "$input" | "$py_bin" -B "$lookup_script" "$MEMORY_DIR" @ "$mode" "$project_path" "$secret_pattern" "$project_identity"; then
+      trap - EXIT
+      exit 0
+    fi
+    exit 2
+  fi
+  history_db="${AGENT_HISTORY_DB:-$state/history.sqlite3}"
+  if [ "$mode" != project ] && [ -f "$history_db" ]; then
+    shared_bin="$(dirname "${BASH_SOURCE[0]}")/../bin"
+    "$py_bin" -B "$shared_bin/memory-collector" --db "$history_db" workspace "$cwd" ||
+      echo "既存資料の確認に失敗しました。作業履歴の収集状態を確認してください。" >&2
+  fi
+  read_startup() {
+    local field
+    for field in snapshot project_path memory_content core_present core_content project_present project_content index_output; do
+      IFS= read -r -d '' "$field" || return 1
+    done
+  }
+  if ! read_startup < <("$py_bin" -B "$lookup_script" "$MEMORY_DIR" @ startup "$project_path" "$secret_pattern" "$project_identity"); then
+    echo "<personal-memory-warning>個人記憶 DB を読めません。memory-sqlite status で確認してください。</personal-memory-warning>"
+    exit 0
+  fi
+  slug=${project_path#projects/}
+  slug=${slug%.md}
+  source_note="取得元はこの端末の SQLite の確定版 ${snapshot} です。追加の本文は索引で選び、lookup で取得してください。"
+else
 if [ "$mode" = lookup ]; then
   [ -n "$py_bin" ] || { echo "python3 / python が見つからないため記憶を検索できません" >&2; exit 2; }
   snapshot=$(git -C "$MEMORY_DIR" rev-parse --verify 'main^{commit}') || {
@@ -364,6 +403,13 @@ if [ "$mode" = lookup ]; then
     exit 2
   }
   snapshot=${snapshot%$'\r'}
+fi
+if [ "$mode" = slug ]; then
+  select_project_path || exit 2
+  printf '%s\n' "$slug"
+  exit 0
+fi
+if [ "$mode" = lookup ]; then
   select_project_path || exit 2
   # 裏の保存 (memory-write-queue.sh) の失敗と、10 分を過ぎても残る job・保存予定の印を、
   # 検索結果の先頭に入れて次の入力で伝える。
@@ -505,7 +551,8 @@ index_output=
 if [ -n "$py_bin" ] && [ "$mode" != core ]; then
   index_output=$(printf '%s' "$memory_content" | "$py_bin" "$lookup_script" "$MEMORY_DIR" "$snapshot" format-index "$project_path" "$secret_pattern") || index_output=
 fi
-source_note="取得元は確定 commit ${snapshot} です。追加の本文は会話に渡される索引で選び、lookup で取得してください。"
+  source_note="取得元は確定 commit ${snapshot} です。追加の本文は会話に渡される索引で選び、lookup で取得してください。"
+fi
 
 # Claude は hook 出力 1 つあたり 10,000 文字を超えると、先頭だけのプレビューに置き換えて
 # 本文を渡さない。超える場合は本文の代わりに、確定 commit から全文を読む手順を渡す。
@@ -535,6 +582,7 @@ if [ "$mode" = core ] || [ "$mode" = project ]; then
       slug_note="現在のプロジェクト slug: ${slug}(プロジェクト記憶: なし)"
     fi
     notes=("⚠ 起動時の同期を待たずに読んだローカルの確定済み記憶(同期は並列に走る CORE 側の起動時 hook が行う)。未同期の記憶と同じく、別端末の最新変更が必要なら lookup で取得し直すこと" "$slug_note" "$degraded")
+    [ -z "$primary" ] || notes=("$source_note" "$slug_note")
     doc_path="$project_path" doc_present="$project_present" doc_content="$project_content"
     doc_title="## プロジェクト記憶 (${slug})"
   fi

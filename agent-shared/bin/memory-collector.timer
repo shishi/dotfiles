@@ -1,0 +1,11 @@
+[Unit]
+Description=Restart the local agent collector after an interruption
+ConditionPathExists=%h/.local/state/agent-memory/personal.active
+
+[Timer]
+OnStartupSec=60s
+OnUnitInactiveSec=60s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

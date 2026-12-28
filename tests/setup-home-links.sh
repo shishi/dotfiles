@@ -749,5 +749,11 @@ ln -s "$TMP/outside/app" "$app_home"
 assert "setup migrates a linked home without OS defaults" run_setup
 assert "Herdr keeps existing settings without OS defaults" grep -qx local "$app_home/settings.json"
 
+mkdir -p "$HOME_DIR/.local/state/agent-memory"
+touch "$HOME_DIR/.local/state/agent-memory/personal.active"
+mv "$HOME_DIR/.codex/memory" "$TMP/pre-switch-link"
+assert "setup can repeat after SQLite adoption" run_setup
+assert "setup does not reconnect SQLite users to Git" test ! -L "$HOME_DIR/.codex/memory"
+
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

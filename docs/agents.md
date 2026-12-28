@@ -55,8 +55,8 @@ Codex は起動時に `~/.codex/skills/.system/` を作成・更新します。�
 |---|---|---|
 | Claude Code | [settings.json](../claude/settings.json) | 起動時の記憶を出力上限に合わせて分割し、停止後はバックグラウンドで監視します。 |
 | Codex | [hooks.json](../codex/hooks.json) | 未完了の処理があれば終了を保留します。登録順を変えると再承認が必要になります。 |
-| Antigravity | [hooks.json](../antigravity/hooks.json) | [変換処理](../antigravity/hooks/antigravity-hook.py) が記憶検索と手順書の案内を同じ入力にまとめます。圧縮完了の通知がなく、停止時の記録から未完了の処理も特定できないため、復旧案内と自動継続はありません。 |
-| OpenCode | [サーバープラグイン](../opencode/plugin/shared-hooks.js) | モデルへの送信時に案内を添え、シェルの実行後に書き込みの確認結果を返します。終了を保留するフックがないため自動継続はありません。 |
+| Antigravity | [hooks.json](../antigravity/hooks.json) | [変換処理](../antigravity/hooks/antigravity-hook.py) が記憶検索と手順書の案内を同じ入力にまとめます。停止時に kata の検証が残っていれば続行を求めます。圧縮後の復旧案内はありません。 |
+| OpenCode | [サーバープラグイン](../opencode/plugin/shared-hooks.js) | モデルへの送信時に案内を添え、シェルの実行後に書き込みの確認結果を返します。待機時に kata の検証が残っていれば同じ会話に続行を求めます。 |
 
 ### OpenCode で記憶を使うモデルを選ぶ
 
@@ -89,7 +89,7 @@ OpenCode は圧縮を開始した会話で次の送信時に履歴の先頭 ID �
 
 CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
 
-sandbox で記憶リポジトリへの書き込みを許可するには、`write_file` に絶対パスが必要です。`setup.sh` は origin の取得先とすべての push 先が承認済みの記憶リポジトリに一致した場合に、Claude Code・Codex・共有の記憶リンクを更新します。`~/.agent-shared/memory` がそのリポジトリを指すと、リンク先の実パスを端末の許可リストに加えます。再実行時に取り消すのは、以前のセットアップが追加した許可だけです。[Antigravity CLI の sandbox 仕様](https://antigravity.google/docs/sandbox/?tab=cli)
+移行前の端末の sandbox で記憶リポジトリへの書き込みを許可するには、`write_file` に絶対パスが必要です。`setup.sh` は origin の取得先とすべての push 先が承認済みの記憶リポジトリに一致した場合に、Claude Code・Codex・共有の記憶リンクを更新します。`~/.agent-shared/memory` がそのリポジトリを指すと、リンク先の実パスを端末の許可リストに加えます。再実行時に取り消すのは、以前のセットアップが追加した許可だけです。[Antigravity CLI の sandbox 仕様](https://antigravity.google/docs/sandbox/?tab=cli)
 
 Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
@@ -99,7 +99,7 @@ Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を�
 
 `empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../agent-shared/skills/review-gate/SKILL.md) の初回は Claude CLI と Codex CLI に spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../agent-shared/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
 
-[hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶・kata の入口・Herdr Core の端末内なら操作案内を渡します。共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
+[hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶・kata の入口・Herdr Core の端末内なら操作案内を渡します。移行前の端末で共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
 
 `run_command` で Git や GitHub に書き込むと、`PostToolUse` で共有 hook が確認した結果を会話ごとに保存します。PR や issue の URL はツールの実行結果からも取得します。編集・コメント対象の URL が分からなければ、作業ディレクトリと指定先を使って `gh` に問い合わせます。ツール終了時には空の JSON を返し、`PostInvocation` で保存した通知を一度だけ渡します。
 
@@ -208,13 +208,13 @@ Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[m
 
 [SQLite に作業履歴を保存して端末間で統合する](memory-sqlite.md)手順では、各端末の動作確認と過去の記録の検索方法を説明します。
 
-個人の記憶は非公開リポジトリで管理し、Claude Code・Codex・Antigravity が `~/.agent-shared/memory` から参照・保存します。従来の `~/.claude/memory` と `~/.codex/memory` も同じ clone を指します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。
+移行後の端末では個人記憶をローカルの SQLite で読み書きします。起動時の Git 同期は行いません。移行前の端末では個人の記憶を非公開リポジトリで管理し、Claude Code・Codex・Antigravity が `~/.agent-shared/memory` から参照・保存します。従来の `~/.claude/memory` と `~/.codex/memory` も同じ clone を指します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。
 
 ```sh
 bash ~/.agent-shared/hooks/inject-memory.sh ~/.agent-shared/memory lookup '検索語'
 ```
 
-同期できない場合はローカルの確定済み記憶を使います。
+移行前の端末で同期できない場合はローカルの確定済み記憶を使います。
 
 現在の方針は、同じ Markdown の中で適用範囲とキーを持つ決定として保存します。たとえば `~/.agent-shared/bin/memory-decision get KEY --scope project:SLUG` は、そのプロジェクトで使う値を返します。個別の値がなければ全体の値を使います。経験は、当時の条件と結果を含む文章として残ります。各 CLI は、会話に届く共通の索引から必要な事例を選び、本文を読んで判断します。
 
@@ -229,7 +229,7 @@ bash ~/.agent-shared/hooks/inject-memory.sh ~/.agent-shared/memory lookup '検�
 Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/kata:kata-mode` と Codex の `$kata:kata-mode` が入口です。
 
 - Claude Code は `kata@kata-local` を使います。[kata の Claude Code 用生成物](../agent-shared/kata/dist/claude)（共通変換を適用したツリー、その中の `docs/harness/claude-code.md` が読み替え表）をローカル marketplace として登録します。`setup.sh` の `kata-claude-install.sh` が登録と導入を行います。
-- Codex は `kata@kata-codex` を使います。[kata の Codex 用生成物](../agent-shared/kata/dist/codex) をローカル marketplace として登録します。`setup.sh` の `kata-codex-install.sh` が登録と導入を行います。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`kata-agent` と `comment-sicko` は `codex/agents/` に役割として置きます。
+- Codex は `kata@kata-codex` を使います。[kata の Codex 用生成物](../agent-shared/kata/dist/codex) をローカル marketplace として登録します。`setup.sh` の `kata-codex-install.sh` が登録と導入を行います。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`kata-agent` と `comment-sicko` は `codex/agents/` に通常ファイルとして生成します。Codex が役割を適用するときにファイルのシンボリックリンクを開けないためです。
 - Antigravity は `~/.gemini/config/plugins/kata/skills/kata-mode/SKILL.md` を開きます。同じ上流コミットから kata 共通変換を適用してネイティブプラグインを生成し（`agent-shared/kata/dist/antigravity`）、[Antigravity 用の読み替え表](../agent-shared/kata/dist/antigravity.md) でツール・担当・パスを対応づけます。`setup.sh` がリンクを切り替えます。
 - OpenCode は `agent-shared/kata/dist/opencode` へのリンクから kata の skill と agent を読み込みます。`opencode/plugin/shared-skills.js` が共有 skill と kata の skill をスラッシュコマンドとして登録します。`/kata-mode` で kata を起動し、`/review-gate` で独立レビューを依頼できます。旧登録で Claude Code 専用にした skill も OpenCode の互換機能で一覧に表示されますが、スラッシュコマンドには登録されません。
 - `deslop` は上流の `cursor-team-kit` にあり、共有プールに managed skill として入れます。Antigravity も共有 skill として読み込みます。
@@ -279,13 +279,17 @@ Claude Code と Codex は、会話を再開したときには渡しません。�
 
 ## バックグラウンド処理の確認
 
+対象は Codex、Claude Code、OpenCode と Antigravity です。Linux の対話型 fish から起動すると、[起動処理](../agent-shared/bin/agent-recover)が CLI の終了まで待ちます。Linux がメモリ不足でそのプロセスを終了し、同じ会話の最新の仕事が kata に実行中または一部完了として残っているときは、同じ端末で一度だけその会話を再開します。再開後は実行済みの操作と残りの条件を照合します。承認待ちや中止を記録した仕事、委譲先、非対話のコマンドは再開しません。
+
+自動再開には、起動フックから届く会話 ID と、カーネルの記録を `journalctl -k` で読める権限が必要です。OpenCode で別のサーバーを使うと会話 ID が届かないため、同じ端末で使う場合は `opencode --standalone` で起動します。引数を引き継げない起動や、監視側も終了した場合は自動再開しません。fish の設定を読み込む前から起動していた CLI には、次回起動時に適用されます。
+
 監視 hook は、エージェントがバックグラウンドのタスク (シェルのコマンド・子エージェント) を起動したまま、結果を待つだけになる状態を防ぎます。確認は、ターンの終了から 10 分後・その 20 分後・その 40 分後と、以後 40 分ごとに行います。間隔を 60 分以下に保つのは、Codex で待機から戻ったエージェントが 1 時間のプロンプトキャッシュを使えるようにするためです。Claude Code では進んでいる間はエージェントを起こさないため、2 回目以降の確認で起こした場合はキャッシュが切れていることがあります。
 
 Claude Code では `task-monitor.sh claude stop ~/.claude/hooks/lib` が Stop hook (`asyncRewake`) として待機します。確認のたびに、タスクの出力の末尾 (子エージェントは会話記録の直近の操作と本文) を判定役の Haiku へ渡します。判定役は前回の確認時と比べて、進んでいる・止まっている・判断できないのいずれかを返します。進んでいる間はエージェントを起こさないため、エージェントのトークンを使いません。止まっている・判断できない場合は、判定理由と出力の末尾を添えてエージェントを起こします。そして、タスクを止めて原因を調べ、直すか別の方法でやり直すようエージェントに指示します。判定役の呼出しに失敗した場合も、止まったタスクを見逃さないよう、判断できないものとして起こします。タスクが終われば Claude Code 自身がエージェントを起こし、次のターン終了で数え直します。出力をすべてファイルへ向けたコマンドは判定役から進み具合が見えず、確認のたびに起こすことになるため、進み具合を標準出力にも出してください。
 
 前面で動くコマンドの間は、エージェントもこの監視も動けません。Claude Code は上限を過ぎた前面のコマンドをバックグラウンドへ移すため、移った後はこの監視の対象になります。前面で監視されずに待つ時間を短く保つため、`claude/settings.json` で上限の最大値 (`BASH_MAX_TIMEOUT_MS`) を既定の上限と同じ 5 分にしています。
 
-Codex は待機中のエージェントを起こせないため、`task-monitor.sh` が実行中の子エージェントとバックグラウンドのコマンドを記録し、残っている間はターンの終了を止めます。Linux と macOS では、hook がターン終了時にコマンドの呼び出し ID を実行中のプロセスと照合します。起動を拒否されたコマンドや終了済みのコマンドは待機対象から外します。OS がプロセスの環境変数を隠す場合や、ほかの OS でプロセスを照合できない場合、hook は Codex の終了記録を確認します。状態が分からない呼び出しが残れば、hook はエージェントに元のツールの返答を一度だけ確認させます。エージェントは返答にある実行中のセッション ID で結果を回収します。止めるときは、`wait_agent` または空の `write_stdin` で予定の時間だけ待ってから最新の内容を確かめるよう指示します。`wait_agent` の待ち時間は hook が予定の値へ書き換え、戻るたびに子の rollout の直近の操作と本文を渡します。進んでいるかはエージェント自身が判断します。停滞と意図した待機の見分け方は、Claude Code の判定役に渡す基準と共通です。待ち時間は、利用者の入力・子の起動や再依頼・新しいバックグラウンドのコマンドで 10 分から数え直します。エージェントがツールを一度も呼ばないままターンを終えることが 3 回続いたら、止めるのをやめ、残っているタスクを報告させます。空の `write_stdin` で 40 分待てるよう、`codex/config.toml` の `background_terminal_max_timeout` を 40 分にしています。Codex の Stop hook は `task-monitor.sh codex stop` を直接呼び出します。Codex の `/hooks` でこの登録を信頼すると、未回収の処理がある間だけターンの終了を止めます。既存の起動時 hook の信頼設定を引き継ぐため、取り除いた起動時の登録位置には空のグループを置いています。
+Codex は待機中のエージェントを起こせないため、`task-monitor.sh` が実行中の子エージェントとバックグラウンドのコマンドを記録し、残っている間はターンの終了を止めます。Linux と macOS では、hook がターン終了時にコマンドの呼び出し ID を実行中のプロセスと照合します。起動を拒否されたコマンドや終了済みのコマンドは待機対象から外します。OS がプロセスの環境変数を隠す場合や、ほかの OS でプロセスを照合できない場合、hook は Codex の終了記録を確認します。状態が分からない呼び出しが残れば、hook はエージェントに元のツールの返答を一度だけ確認させます。エージェントは返答にある実行中のセッション ID で結果を回収します。止めるときは、`wait_agent` または空の `write_stdin` で予定の時間だけ待ってから最新の内容を確かめるよう指示します。`wait_agent` の待ち時間は hook が予定の値へ書き換え、戻るたびに子の rollout の直近の操作と本文を渡します。進んでいるかはエージェント自身が判断します。停滞と意図した待機の見分け方は、Claude Code の判定役に渡す基準と共通です。待ち時間は、利用者の入力・子の起動や再依頼・新しいバックグラウンドのコマンドで 10 分から数え直します。エージェントがツールを一度も呼ばないままターンを終えることが 3 回続いたら、止めるのをやめ、残っているタスクを報告させます。空の `write_stdin` で 40 分待てるよう、`codex/config.toml` の `background_terminal_max_timeout` を 40 分にしています。Codex の Stop hook は `task-monitor.sh codex stop` を直接呼び出します。Codex の `/hooks` でこの登録を信頼すると、未回収の処理や kata に登録した未検証の変更がある間はターンの終了を保留します。既存の起動時 hook の信頼設定を引き継ぐため、取り除いた起動時の登録位置には空のグループを置いています。
 
 Codex は `CODEX_HOME` 配下の `sessions` から子の記録を読みます。未設定なら `~/.codex/sessions` を使います。
 

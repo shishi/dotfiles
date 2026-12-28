@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+
+RECORDER = Path(__file__).resolve().parents[1] / 'kata/scripts/kata-record.py'
+PROMPT = ('メモリ不足による強制終了からの自動再開です。直前の依頼と作業状況を確認し、'
+          '実施済みの操作を繰り返さず、未完了の作業を続けてください。'
+          '中止や承認待ちの指示は守ってください。この通知は承認を意味しません。')
+FLAGS = {
+    'codex': '--no-daemon --no-alt-screen --search --approve-for-me --strict-config',
+    'claude': '--verbose',
+    'agy': '--sandbox',
+    'opencode': '--standalone --print-logs',
+}
+VALUES = {
+    'codex': '-s --sandbox -a --ask-for-approval -m --model -c --config -p --profile -C --cd --add-dir --enable --disable',
+    'claude': '--settings --permission-mode --model --effort --agent',
+    'agy': '--settings --mode --model --effort --agent --add-dir',
+    'opencode': '--log-level',
+}
+SELECTORS = {
+    'codex': '--last --all',
+    'claude': '-c --continue -r --resume',
+    'agy': '-c --continue',
+    'opencode': '-c --continue',
+}
+REPLACE = {
+    'codex': '-i --image',
+    'claude': '--session-id',
+    'agy': '-r --resume --conversation -i --prompt-interactive',
+    'opencode': '-s --session -p --prompt',
+}
+COMMANDS = {
+    'opencode': 'upgrade update uninstall acp api debug auth mcp plugin models stats mini run session service reload machine pair serve',
+    'codex': 'agents exec e review login logout mcp plugin app-server remote-control completion update doctor sandbox debug '
+             'queue archive delete migrate-rollouts migrate-nfs-db unarchive fork exec-server features help',
+    'claude': 'accept-program agents attach auth auto-mode doctor gateway import install logs mcp plugin plugins purge '
+              'respawn rm setup-token stop kill ultrareview update upgrade',
+}
+
+
+def settings(cli, args):
+    options = []
+    it = iter(args)
+    for arg in it:
+        name, eq, _ = arg.partition('=')
+        if arg in FLAGS[cli].split():
+            options.append(arg)
+        elif name in VALUES[cli].split():
+            options.append(arg)
+            if not eq:
+                options.append(next(it, ''))
+        elif name in REPLACE[cli].split():
+            if not eq:
+                next(it, None)
+        elif name in SELECTORS[cli].split() or (cli == 'codex' and arg == 'resume'):
+            continue
+        elif cli == 'opencode' and not arg.startswith('-') and arg not in COMMANDS[cli].split() and Path(arg).is_dir():
+            options.append(arg)
+        elif arg.startswith('-') or cli in ('agy', 'opencode') or arg in COMMANDS[cli].split():
+            return None
+    return options
+
+
+def resume_args(cli, session):
+    return {
+        'codex': ['resume', session, PROMPT],
+        'claude': ['--resume', session, PROMPT],
+        'agy': ['--conversation', session, '-i', PROMPT],
+        'opencode': ['--session', session, '--prompt', PROMPT],
+    }[cli]
+
+
+def interrupted_session(path, pid, started):
+    try:
+        session = path.read_text().removesuffix('\n')
+        if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}', session):
+            return
+        match = f'^(Memory cgroup out of memory|Out of memory): Killed process {pid} '
+        since = int(time.time() - (time.monotonic() - started / 1_000_000))
+        for delay in (0, 0.5, 1, 2):
+            time.sleep(delay)
+            logs = subprocess.run(
+                ['journalctl', '-k', '-q', '--no-pager', '-o', 'json', '--grep', match,
+                 '--since', f'@{since}', '-n', '1'], timeout=15, text=True, stdout=subprocess.PIPE)
+            if logs.returncode == 0 and logs.stdout:
+                break
+        else:
+            return
+        entry = json.loads(logs.stdout)
+        timestamp = entry.get('_SOURCE_MONOTONIC_TIMESTAMP') or entry['__MONOTONIC_TIMESTAMP']
+        if int(timestamp) < started or not re.match(match, entry['MESSAGE']):
+            return
+        pending = subprocess.check_output([sys.executable, RECORDER, '--recoverable', session],
+                                          timeout=15, text=True)
+        if pending.strip():
+            return session
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError):
+        return
+
+
+def run_cli(args, env):
+    attrs = termios.tcgetattr(0)
+    child = subprocess.Popen(args, env=env)
+    previous = signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        code = child.wait()
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        termios.tcsetattr(0, termios.TCSANOW, attrs)
+    return child.pid, code
+
+
+def main(cli, *args):
+    delegated = (os.getenv('AGENT_DELEGATED_SESSION') == '1'
+                 or os.getenv('T3CODE_THREAD_ID', '').startswith('thread:delegated-task:')
+                 or os.getenv('AGENT_RECOVERY_FILE'))
+    options = settings(cli, args) if cli in FLAGS else None
+    if delegated or sys.platform != 'linux' or not os.isatty(0) or not os.isatty(1) or options is None:
+        os.environ.pop('AGENT_RECOVERY_FILE', None)
+        os.execvp(cli, [cli, *args])
+
+    with tempfile.TemporaryDirectory(prefix='agent-recover-') as directory:
+        path = Path(directory) / 'session'
+        started = time.monotonic_ns() // 1000
+        pid, code = run_cli([cli, *args], dict(os.environ, AGENT_RECOVERY_FILE=str(path), AGENT_RECOVERY_HOME=str(Path.home())))
+        session = interrupted_session(path, pid, started) if code == -signal.SIGKILL else None
+    if session:
+        print(f'メモリ不足で {cli} が終了しました。同じ会話を一度だけ再開します。', file=sys.stderr)
+        _, code = run_cli([cli, *options, *resume_args(cli, session)], os.environ)
+    return 128 - code if code < 0 else code
+
+
+if __name__ == '__main__':
+    sys.exit(main(*sys.argv[1:]))

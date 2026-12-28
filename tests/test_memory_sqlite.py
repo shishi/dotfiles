@@ -115,7 +115,7 @@ class MemoryCLI(unittest.TestCase):
         def context(project, db):
             result = subprocess.run(
                 [sys.executable, "-B", script, folder, "main", "lookup", "projects/" + project + ".md", "never-match"],
-                env={**os.environ, "AGENT_HISTORY_DB": db}, input='{"prompt":"作業資料"}',
+                env={**os.environ, "HOME": str(self.root), "USERPROFILE": str(self.root), "AGENT_HISTORY_DB": db}, input='{"prompt":"作業資料"}',
                 capture_output=True, encoding="utf-8", check=True)
             return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 

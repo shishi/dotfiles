@@ -7,6 +7,15 @@ BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 warn() { echo "memory-write-finish: $1" >&2; }
 
+state="$HOME/.local/state/agent-memory"
+if [[ -e "$state/personal.active" || -L "$state/personal.active" || -e "$state/personal.sqlite3" || -L "$state/personal.sqlite3" ]]; then
+  if [ "${1:-}" != --patch ] || [ "$#" -lt 6 ]; then
+    warn "SQLite への保存には --patch と変更したパスを指定してください。"
+    exit 2
+  fi
+  exec python3 -B "$BIN_DIR/memory-sqlite" patch "${@:3}"
+fi
+
 patch_mode=false
 patch_snapshot=""
 handle=""

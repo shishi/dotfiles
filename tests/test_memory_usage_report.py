@@ -60,6 +60,18 @@ class MemoryUsageReportTest(unittest.TestCase):
     def write_jsonl(self, path, records):
         path.write_text("\n".join(json.dumps(record, ensure_ascii=False) for record in records) + "\n", encoding="utf-8")
 
+    @unittest.skipIf(usage.zstd is None, "Python does not support zstd")
+    def test_report_after_removing_the_migration_source(self):
+        home = Path(self.directory.name)
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
+        subprocess.run([sys.executable, source.with_name("memory-sqlite"), "adopt", self.repo],
+                       env=env, check=True, capture_output=True)
+        self.repo.rename(home / "retired")
+        result = subprocess.run([sys.executable, source, "--json", "sqlite", self.commit],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["index_chars"], len("# Memory Index\n"))
+
     def test_review_window_resumes_after_verified_prefix_and_retains_partial_line(self):
         path = self.claude / "session.jsonl"
         first = '{"type":"user","message":"old"}\n'

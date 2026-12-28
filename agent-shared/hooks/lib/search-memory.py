@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import re
 import shlex
+import sqlite3
 import subprocess
 import sys
 
+import personal_memory as personal
 from memory_snapshot import file_scope, git, pinned_command, read_bodies, visible_body
 
 
@@ -51,6 +53,10 @@ def index_block(body, digest):
 
 def history_candidates(project, prompt):
     database = os.environ.get("AGENT_HISTORY_DB")
+    if database is None and personal.active():
+        default = personal.STATE / "history.sqlite3"
+        if default.is_file():
+            database = str(default)
     if not database or not project or not prompt:
         return []
     script = Path(__file__).resolve().parents[2] / "bin/memory-sqlite"
@@ -70,6 +76,63 @@ def history_candidates(project, prompt):
             *(json.dumps(row, ensure_ascii=False) for row in rows)]
 
 
+def project_path(db, paths, identity, slug_path):
+    def repository(path):
+        lines = personal.body(db, paths[path]).splitlines()
+        if not lines or lines[0] != "---":
+            return ""
+        values = []
+        for line in lines[1:]:
+            if line == "---":
+                break
+            if line.startswith("repository: "):
+                values.append(line.removeprefix("repository: "))
+        return "\n".join(values)
+
+    def hashed(name):
+        data = name.encode()
+        oid = hashlib.new(algorithm, f"blob {len(data)}\0".encode() + data).hexdigest()
+        return f"projects/repo-{oid}.md"
+
+    first = db.execute("SELECT revision FROM revisions ORDER BY sequence LIMIT 1").fetchone()[0]
+    algorithm = "sha1" if len(first) == 40 else "sha256"
+    known = "" if identity.startswith("directory:") else hashed(identity)
+    if known in paths:
+        return known
+    if slug_path in paths:
+        owner = repository(slug_path)
+        if owner == identity or (not owner and "projects/.repository-routing-v1" not in paths):
+            return slug_path
+    if not identity.startswith("github.com/"):
+        return known
+    fallback = hashed(identity.lower())
+    if fallback in paths:
+        return fallback
+    matches = [path for path in paths
+               if (path.lower() == slug_path.lower() or re.fullmatch("projects/repo-.*[.]md", path, re.I))
+               and repository(path).lower() == identity.lower()]
+    if len(matches) > 1:
+        raise ValueError("同じ接続先のプロジェクト記憶が複数あります。登録先を確認してください。")
+    return matches[0] if matches else fallback
+
+
+def startup(db, snapshot, paths, project):
+    from memory_snapshot import scan
+
+    index = personal.body(db, paths["MEMORY.md"])
+    fields = [snapshot, project, index]
+    scan(index)
+    for path in ("CORE.md", project):
+        if path in paths:
+            text = personal.body(db, paths[path])
+            scan(text)
+            fields.extend(["1", visible_body(text, path).rstrip("\n")])
+        else:
+            fields.extend(["", ""])
+    fields.append("\n".join(index_block(index, personal.digest(index))))
+    sys.stdout.buffer.write(("\0".join(fields) + "\0").encode())
+
+
 def main():
     repo, snapshot, mode, project, secret_pattern, *record = sys.argv[1:]
     if mode == "visible-body":
@@ -80,6 +143,22 @@ def main():
         block = index_block(raw.decode("utf-8"), hashlib.sha256(raw).hexdigest())
         sys.stdout.buffer.write("\n".join(block).encode("utf-8"))
         return
+    primary = snapshot == "@" or personal.active()
+    if primary:
+        repo = str(personal.DATABASE)
+        with personal.connect() as db:
+            if snapshot == "@":
+                snapshot = personal.current(db)
+                paths = personal.tree(db, snapshot)
+                project = project_path(db, paths, record[0], project)
+                if mode == "slug":
+                    print(Path(project).stem if project else "")
+                    return
+                if mode == "startup":
+                    startup(db, snapshot, paths, project)
+                    return
+            else:
+                paths = personal.tree(db, snapshot)
     event = json.load(sys.stdin)
     session = event.get("session_id", "")
     cache = core_cache = None
@@ -142,8 +221,8 @@ def main():
         # argument, possibly empty), so either may finish first.
         seen = {}
         for path in ["CORE.md", project] if mode == "reset" else [project]:
-            if path and subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{snapshot}:{path}"],
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            if path and (path in paths if primary else subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{snapshot}:{path}"],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0):
                 remember_document(path, read_bodies(repo, snapshot, [path])[path])
         if record == ["index"]:
             remember("MEMORY.md", read_bodies(repo, snapshot, ["MEMORY.md"])["MEMORY.md"])
@@ -166,7 +245,8 @@ def main():
                                  else re.escape(term)) for term in terms}
 
     manual = event.get("memory_lookup_manual", False)
-    paths = git(repo, "ls-tree", "-r", "--name-only", snapshot).splitlines()
+    if not primary:
+        paths = git(repo, "ls-tree", "-r", "--name-only", snapshot).splitlines()
     # A manual lookup of index paths (one or more, space-separated) retrieves exactly those documents.
     tokens = [prompt] if prompt in paths else prompt.split()
     exact_paths = list(dict.fromkeys(tokens)) if manual and tokens and all(t in paths and t.endswith(".md") for t in tokens) else []
@@ -272,6 +352,8 @@ def main():
     if os.environ.get("MEMORY_QUEUE_WARNING"):
         lines[:0] = os.environ["MEMORY_QUEUE_WARNING"].splitlines()
     hook = Path(__file__).resolve().parent.parent / "inject-memory.sh"
+    if primary:
+        repo = str(Path.home() / ".agent-shared/memory")
     lookup_command = f"bash {shlex.quote(str(hook))} {shlex.quote(repo)} lookup"
     # 索引は入力のたびに同じ本文を足すと、長い会話ではその繰り返しがコンテキストを埋める。同じ会話に
     # 渡した版はもう一度渡さない。起動・再開・圧縮では記録が消えるので、新しいコンテキストには渡し直す。
@@ -279,7 +361,7 @@ def main():
     index_version = index_digest[:8]
     index_delivered = False
     if exact_paths:
-        lines.append(f"取得元の確定 commit: {snapshot}")
+        lines.append(f"取得元の確定版: {snapshot}" if primary else f"取得元の確定 commit: {snapshot}")
     elif not manual and seen.get("MEMORY.md") == index_digest:
         # この hook からは、渡した索引が会話に残っているかを確かめられない (巻き戻しや、記録を作り直さない圧縮がある)。
         # 版を示して、読む側が会話にある索引と照合できるようにする。
@@ -295,7 +377,7 @@ def main():
             if len(oversized) < len(deferred):
                 lines.append(f"未取得の文書は {lookup_command} '<対象の相対パス>' で個別に取得してください。")
             if oversized:
-                lines.append("1 件で本文上限を超える文書は、検査済みの確定 commit から次のコマンドで取得してください。")
+                lines.append("1 件で本文上限を超える文書は、検査済みの確定版から次のコマンドで取得してください。")
                 for path, _ in oversized:
                     if path == "MEMORY.md":
                         lines.append(f"索引の版: {index_version}")
@@ -331,7 +413,7 @@ if __name__ == "__main__":
     sys.stderr.reconfigure(encoding="utf-8")
     try:
         main()
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
         print(f"記憶の検索・取得を完了できません: {error}", file=sys.stderr)
         detail = getattr(error, "stderr", None)
         if detail:

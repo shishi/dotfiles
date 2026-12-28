@@ -39,8 +39,8 @@ export default Plugin.define({
     const cwd = ctx.location.directory
     const sessions = new Map()
     const memory = join(shared, "memory")
-    const skill = await run("skill-check-note.sh", ["opencode"], {cwd})
-    const kata = await run("kata-entry.sh", ["opencode"], {cwd})
+    const reminders = new Map()
+    let kata, activeRoot
     const herdr = process.env.HC_TERMINAL_ID ? await run("herdr-skill-nudge.sh", [], {cwd}) : ""
 
     // 子の会話は同じサーバー内で動き、環境変数では見分けられない。親 ID は途中で変わらないので一度だけ調べる。
@@ -56,6 +56,12 @@ export default Plugin.define({
       compacting.set(event.sessionID, event.messages[0]?.id)
     })
 
+    await ctx.session.hook("experimental.idle", async ({sessionID}) => {
+      if (await isChild(sessionID)) return
+      const text = await run("task-monitor.sh", ["opencode", "pending"], {cwd, session_id:sessionID})
+      if (text) await ctx.session.synthetic({sessionID, text})
+    })
+
     await ctx.session.hook("context", async event => {
       const user = event.messages.findLast(message => message.role === "user")
       if (!user) return
@@ -68,8 +74,18 @@ export default Plugin.define({
         sessions.delete(event.sessionID)
       }
       add(herdr)
-      if (!await isChild(event.sessionID)) add(kata)
-      add(skill)
+      if (!await isChild(event.sessionID)) {
+        if (activeRoot !== event.sessionID) {
+          kata = await run("kata-entry.sh", ["opencode"], {cwd, session_id:event.sessionID})
+          activeRoot = event.sessionID
+        }
+        add(kata)
+      }
+      if (reminders.get(event.sessionID)?.id !== user.id) {
+        const text = await run("skill-check-note.sh", ["opencode"], {cwd, session_id:event.sessionID})
+        reminders.set(event.sessionID, {id:user.id, text})
+      }
+      add(reminders.get(event.sessionID).text)
       add(`ブラウザーの操作や画面確認が必要になったら、操作前に opencode-browse skill を開いて従ってください。
 一覧に出ない場合は、読み取りが許可されている OpenCode 設定ディレクトリの skills/opencode-browse/SKILL.md を read ツールで開いてください。設定ディレクトリは通常 ~/.config/opencode です。XDG_CONFIG_HOME があればその配下の opencode です。
 PowerShell で読む場合は [Console]::OutputEncoding = [Text.Encoding]::UTF8 を設定してから Get-Content -Encoding utf8 -LiteralPath を使ってください。本文を読めない場合はブラウザー操作を止めてください。`)

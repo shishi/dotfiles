@@ -4,7 +4,7 @@
 # kata-mode は手動起動専用で skill の一覧に出ないため、開くよう促すだけでは読まれない会話が残る。
 # 引数のない旧登録を持つセッションには何も出さない。
 set -u
-cat >/dev/null 2>&1 || true
+event=$(cat) || exit 0
 [ $# -gt 0 ] || exit 0
 
 # 委譲された子は受け取った範囲だけを進める。司令塔向けの入口を渡すと、計画や再委譲を始めてしまう。
@@ -12,6 +12,10 @@ cat >/dev/null 2>&1 || true
 case ${T3CODE_THREAD_ID:-} in thread:delegated-task:*) exit 0 ;; esac
 
 agent=$1 part=${2:-}
+if [ -n "${AGENT_RECOVERY_FILE:-}" ]; then
+  . "$(dirname "${BASH_SOURCE[0]}")/lib/task-monitor-common.sh"
+  tm_link_session "$event"
+fi
 case $agent in
   claude | opencode | antigravity) tree=$agent ;;
   codex) tree=codex/plugins/kata ;;

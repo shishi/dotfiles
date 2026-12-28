@@ -2,11 +2,16 @@ from collections.abc import Iterator
 from compression import zstd
 from hashlib import sha256
 from pathlib import Path
+import re
 import sqlite3
 
 
 _APPLICATION_ID = 0x4D454D31
-_VERSION = 1
+_VERSION = 2
+_pattern = (Path(__file__).resolve().parents[1] / "hooks/lib/memory-secret-pattern.ere").read_text(encoding="utf-8").strip()
+if not _pattern:
+    raise SystemExit("秘密情報の検査設定が空です。")
+SECRET = re.compile(_pattern.replace("[:alnum:]", "a-zA-Z0-9").replace("[:space:]", r"\s").encode(), re.I)
 _SCHEMA = f"""
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS bodies (
@@ -50,6 +55,20 @@ COMMIT;
 """
 
 
+class SensitiveRecord(ValueError):
+    pass
+
+
+def check_content(record):
+    for value in record.values():
+        for field in value if isinstance(value, list) else (value,):
+            if not isinstance(field, str):
+                raise ValueError("記録の形式が違います。")
+            data = field.encode()
+            if SECRET.search(data) or (b'\\"' in data and SECRET.search(re.sub(rb'\\+"', b'"', data))):
+                raise SensitiveRecord("秘密情報の疑いがあります。入力を確認してください。")
+
+
 def connect(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(path)
     try:
@@ -60,7 +79,7 @@ def connect(path: Path) -> sqlite3.Connection:
         """).fetchone()
         if (app, version, pages) == (0, 0, 0):
             db.executescript(_SCHEMA)
-        elif (app, version) != (_APPLICATION_ID, _VERSION):
+        elif app != _APPLICATION_ID or version not in (1, _VERSION):
             raise ValueError("記憶 DB の形式が異なります。パスとバージョンを確認してください。")
         if db.execute("PRAGMA journal_mode = WAL").fetchone() != ("wal",):
             raise ValueError("WAL モードを使用できません。ローカルの DB ファイルを指定してください。")
@@ -139,7 +158,10 @@ def put(db: sqlite3.Connection, record: dict) -> bool:
     if record["kind"] not in _EXCLUDED and not db.execute(
         "SELECT 1 FROM terms WHERE rowid = ?", (number,)
     ).fetchone():
-        db.execute("INSERT INTO terms(rowid, text) VALUES (?, ?)", (number, record["body"].casefold()))
+        text = record["body"].casefold().replace("\0", "\n")
+        if db.execute("PRAGMA user_version").fetchone()[0] >= 2:
+            text += "\n" + "\x01".join(text)
+        db.execute("INSERT INTO terms(rowid, text) VALUES (?, ?)", (number, text))
 
     db.execute("INSERT INTO events(id, project, kind, source, body) VALUES (?, ?, ?, ?, ?)",
                (event, record["project"], record["kind"], record["source"], number))
@@ -169,14 +191,22 @@ def search(db: sqlite3.Connection, project: str, query: str, limit: int, *, pref
     needle = query.casefold()
     where = "e.project = ? AND e.kind NOT IN (?, ?)"
     params = [project, *_EXCLUDED]
-    if len(needle) >= 3 and "\0" not in needle:
+    token = needle[:3]
+    if len(needle) == 2 and db.execute("PRAGMA user_version").fetchone()[0] >= 2:
+        token = "\x01".join(needle)
+    index = ""
+    if len(token) == 3 and "\0" not in token:
+        index = "INDEXED BY by_body"
         where += " AND e.body IN (SELECT rowid FROM terms WHERE terms MATCH ?)"
-        params.append('"' + needle[:3].replace('"', '""') + '"')
+        params.append('"' + token.replace('"', '""') + '"')
     matches = []
     order = " ORDER BY " + ("(e.kind = 'note') DESC, " if prefer_notes else "")
     order += "t.time DESC, e.sequence DESC"
     extra_notes = {}
-    for record in _rows(db, where + order, params):
+    candidates = f"""SELECT e.sequence FROM events e {index}
+                     LEFT JOIN event_times t ON t.id=e.id WHERE {where}{order}"""
+    for row in db.execute(candidates, params):
+        record = next(_rows(db, "e.sequence = ?", row))
         if needle not in record["body"].casefold():
             continue
         if prefer_notes and record["kind"] == "note" and matches:

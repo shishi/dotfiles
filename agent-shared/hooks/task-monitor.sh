@@ -5,10 +5,42 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
 agent=${1:-}
 mode=${2:-stop}
 helper_dir=${3:-}
-case $agent in claude|codex) ;; *) exit 1 ;; esac
+case $agent:$mode in claude:*|codex:*|agy:pending|opencode:pending) ;; *) exit 1 ;; esac
 in=$(cat)
 sid=$(jq -r '.session_id // empty' <<<"$in")
 state=$(tm_state_dir "$agent" "$sid") || exit 0
+
+pending_change() {
+  local recorder="$HOOK_DIR/../kata/scripts/kata-record.py" pending py_bin
+  [ -r "$recorder" ] || return 0
+  [ -z "$(jq -r '.agent_id // empty' <<<"$in")" ] || return 0
+  if ! py_bin=$(command -v python3 || command -v python) ||
+      ! pending=$("$py_bin" -B "$recorder" --pending "$sid"); then
+    pending='検証記録を読み取れません。記録処理と保存先を確認してください。'
+  fi
+  [ -n "$pending" ] || return 0
+  if jq -es 'all(.status == "blocked" or .status == "cancelled")' <<<"$pending" >/dev/null 2>&1; then
+    if [ -f "$state/recheck" ] && [ "$(cat "$state/recheck")" = "$pending" ]; then
+      return 0
+    fi
+    printf '%s\n' "$pending" > "$state/recheck"
+    printf '中止または保留の根拠が確認できません。本人の指示や承認待ちを確認し、進められる場合は running に戻して続けてください。返答が必要なら未達を明示して本人に尋ねてください。\n'
+  fi
+  printf '実装の検証が残っています。元の依頼と次の項目を照合し、実際の操作と結果を確認してください。確認後に kata-record.py で同じ run_id の判定を更新してください。本人の中止指示と実際の進行不能は未達のまま理由と根拠を記録してください。\n%s\n' "$pending"
+}
+
+if [ "$mode" = pending ]; then
+  pending_change
+  exit $?
+fi
+
+finish_claude() {
+  local pending
+  pending=$(pending_change) || exit 1
+  [ -n "$pending" ] || exit 0
+  printf '%s\n' "$pending" >&2
+  exit 2
+}
 
 # Claude の Stop は実行中の一覧を渡し、asyncRewake が終了コード 2 で会話を再開します。
 monitor_claude() {
@@ -128,7 +160,7 @@ monitor_claude() {
     exit 2
   }
 
-  [ "$(jq length <<<"$tasks")" -gt 0 ] || [ -n "$(teammates)" ] || exit 0
+  [ "$(jq length <<<"$tasks")" -gt 0 ] || [ -n "$(teammates)" ] || finish_claude
   # 判定役を待つ上限。後から来た Stop で古い監視が 1 分以内に終わるよう、1 分より短くする (実測は 1〜2 秒)。
   JUDGE_TIMEOUT=50
 
@@ -166,7 +198,7 @@ monitor_claude() {
     interval=$(tm_interval $n)
     if [ $(( $(date +%s) + (interval * 60 + JUDGE_TIMEOUT * ntasks) * TASK_MONITOR_MINUTE / 60 )) -gt "$deadline" ]; then
       # 担当だけを見ていた場合は、報告するタスクが無いので黙って終える
-      [ "$ntasks" -gt 0 ] || exit 0
+      [ "$ntasks" -gt 0 ] || finish_claude
       printf '監視: hook の制限時間が近いため、監視をここで終えます。実行中のタスクと直近の判定は次のとおりです。各タスクの出力を確かめ、止まっていれば TaskStop で止めて、原因を調べ、直すか別の方法で元の目的をやり直してください。進んでいれば、ターンを終えると監視が始め直されます。\n%s' "$summary" >&2
       exit 2
     fi
@@ -360,6 +392,8 @@ monitor_codex() {
       items=$(ls "$run")
       if [ -z "$items" ]; then
         tm_reset "$state"
+        pending=$(pending_change) || exit 1
+        if [ -n "$pending" ]; then notice="${notice:+$notice$'\n'}$pending"; fi
         [ -z "$notice" ] || jq -cn --arg reason "$notice" '{decision: "block", reason: $reason}'
         exit 0
       fi

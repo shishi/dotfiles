@@ -96,6 +96,13 @@ class StoreTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError), self.db:
                 put(self.db, NOTE | change)
 
+    def test_short_search_skips_unrelated_compressed_bodies(self):
+        with self.db:
+            put(self.db, NOTE)
+            put(self.db, NOTE | dict(id="b", body="different"))
+            self.db.execute("UPDATE bodies SET compressed = x'00' WHERE number=(SELECT body FROM events WHERE id='b')")
+        self.assertEqual(search(self.db, "demo", "記録", 3), [NOTE])
+
     def test_search_checks_original_text_before_applying_limit(self):
         body = '月曜の "ABC" と日本語'
         with self.db:

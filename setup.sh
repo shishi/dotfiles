@@ -872,7 +872,10 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" 
 fi
 
 agy_memory=
-memory_dir="$(bash "$DOTDIR/agent-shared/bin/resolve-memory-dir.sh")" || memory_dir=
+memory_dir=
+if [[ ! -e "$HOME/.local/state/agent-memory/personal.active" && ! -L "$HOME/.local/state/agent-memory/personal.active" && ! -e "$HOME/.local/state/agent-memory/personal.sqlite3" && ! -L "$HOME/.local/state/agent-memory/personal.sqlite3" ]]; then
+  memory_dir="$(bash "$DOTDIR/agent-shared/bin/resolve-memory-dir.sh")" || memory_dir=
+fi
 if [ -n "$memory_dir" ]; then
   if [ ! -d "$memory_dir" ]; then
     mkdir -p "$(dirname "$memory_dir")"

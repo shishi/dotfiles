@@ -49,7 +49,7 @@ class CaseAuditTest(unittest.TestCase):
                         "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], check=True)
 
     def call(self, *args, ok=True):
-        env = dict(os.environ, XDG_CACHE_HOME=str(self.work / "cache"), TMPDIR=str(self.work))
+        env = dict(os.environ, HOME=str(self.work), USERPROFILE=str(self.work), XDG_CACHE_HOME=str(self.work / "cache"), TMPDIR=str(self.work))
         env["XDG_DATA_HOME"] = str(self.work / "empty-data")
         result = subprocess.run([CLI, "--repo", self.repo, "--guidance-repo", self.guide, *args],
                                 env=env, capture_output=True, text=True)

@@ -14,6 +14,8 @@ ng() { FAIL=$((FAIL + 1)); echo "NG: $1"; }
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/inject-memory.XXXXXX")" || exit 1
 TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+export HOME="$TMP/isolated-home" USERPROFILE="$TMP/isolated-home"
+mkdir -p "$HOME" || exit 1
 MEMORY_DIR="$TMP/agent-memory"
 PROJECT_DIR="$TMP/dotfiles"
 mkdir -p "$MEMORY_DIR/projects" "$PROJECT_DIR"

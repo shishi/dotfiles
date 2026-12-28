@@ -9,6 +9,7 @@ case "$(uname -s)" in
   MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict USERPROFILE="$(cygpath -w "$HOME")" ;;
 esac
 export AGENT_MEMORY_DIR="$HOME/.agent-shared/memory"
+export KATA_EVENTS="$HOME/events.jsonl"
 unset HC_TERMINAL_ID GH_REPO CDPATH SKILL_CHECK_NOTE AGENT_DELEGATED_SESSION T3CODE_THREAD_ID
 mkdir -p "$HOME/.agent-shared" "$HOME/.gemini/config" "$tmp/workspace"
 ln -s "$repo/antigravity/hooks" "$HOME/.gemini/config/hooks"
@@ -23,11 +24,12 @@ invoke() {
   local command
   command=$(jq -er --arg group "$1" --arg event "$2" \
     '.[$group][$event][] | if has("hooks") then select(.matcher == "run_command") | .hooks[] else . end | select(.type == "command") | .command' "$repo/antigravity/hooks.json") || return
-  jq -n --arg session "$conversation" --arg transcript "$transcript" --arg cwd "$PWD" \
+  jq -n --arg session "$conversation" --arg transcript "$transcript" --arg cwd "$PWD" --arg why "${why:-NO_TOOL_CALL}" \
     --arg event "$2" --arg prompt "${3:-}" --argjson steps "$steps" --arg tool_dir "${tool_dir:-$PWD}" \
     --arg call "${call_id:-test-call}" --argjson index "${step_index:-5}" --arg error "${tool_error:-}" --arg root "${root_conversation:-$conversation}" \
     '{conversationId:$session, rootConversationId:$root, transcriptPath:$transcript, cwd:$cwd, hookEventName:$event,
       lastUserInput:$prompt} + (if $steps == null then {} else {initialNumSteps:$steps} end)
+      + (if $event == "Stop" then {fullyIdle:true,terminationReason:$why} else {} end)
       + (if $event == "PostToolUse" then {stepIdx:$index,toolCall:{id:$call,name:"run_command",args:{CommandLine:$prompt,Cwd:$tool_dir}}} else {} end)
       + (if $error == "" then {} else {error:$error} end)' | bash -c "$command"
 }
@@ -43,6 +45,19 @@ check() {
 lookup() { invoke personal-memory PreInvocation "$1"; }
 empty='. == {}'
 context='.injectSteps[0].systemMessage.systemMessage'
+record="$repo/agent-shared/kata/scripts/kata-record.py"
+ANTIGRAVITY_CONVERSATION_ID=one python3 "$record" --json '{"harness":"agy","run_id":"switch","status":"running","required_checks":["verify"]}' >/dev/null
+invoke kata-entry Stop | check "unfinished change continues" '.decision == "continue" and (.reason | contains("verify"))'
+why=USER_CANCELED invoke kata-entry Stop | check "user cancellation wins" "$empty"
+why=ERROR invoke kata-entry Stop | check "CLI failure can stop" "$empty"
+root_conversation=parent invoke kata-entry Stop | check "child can stop" "$empty"
+conversation=other invoke kata-entry Stop | check "unrelated conversation can stop" "$empty"
+echo verified > proof
+log="$HOME/.gemini/antigravity-cli/brain/one/.system_generated/logs/transcript.jsonl"
+mkdir -p "$(dirname "$log")"
+jq -cn '{type:"GENERIC",status:"DONE",created_at:now,step_index:1,exit_code:0,content:"verified"}' > "$log"
+jq -cn --arg log "$log" '{run_id:"switch",status:"done",acceptance:"pass",tests:{status:"pass"},checks:{verify:{status:"pass",line:1,evidence:$log,targets:["proof"]}}}' | python3 "$record" >/dev/null
+invoke kata-entry Stop | check "verified change can stop" "$empty"
 invoke personal-memory SessionStart | check "startup without memory" "$empty"
 lookup '' | check "empty prompt" "$empty"
 lookup $' \n\t　' | check "whitespace-only prompt" "$empty"

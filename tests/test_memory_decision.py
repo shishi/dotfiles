@@ -23,7 +23,7 @@ class MemoryDecisionTest(unittest.TestCase):
         root = Path(self.tmp.name)
         self.repo = root / "checkout"
         self.remote = root / "remote.git"
-        self.env = {**os.environ, "HOME": str(root), "XDG_STATE_HOME": str(root / "state"),
+        self.env = {**os.environ, "HOME": str(root), "USERPROFILE": str(root), "XDG_STATE_HOME": str(root / "state"),
                     "AGENT_MEMORY_DIR": str(self.repo), "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_CONFIG_GLOBAL": os.devnull}
         self.git("init", "--bare", "-b", "main", self.remote)

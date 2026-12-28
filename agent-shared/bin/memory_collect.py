@@ -1,0 +1,976 @@
+from collections import Counter
+from compression import zstd
+from contextlib import closing
+from datetime import datetime
+from functools import cache, lru_cache, partial
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+
+import memory_extra
+import memory_sources as sources
+import memory_store as store
+
+
+HOME = Path.home()
+STATE = Path(os.getenv("XDG_STATE_HOME") or HOME / ".local/state")
+CODEX = Path(os.getenv("CODEX_HOME") or HOME / ".codex")
+CLAUDE = Path(os.getenv("CLAUDE_CONFIG_DIR") or HOME / ".claude")
+HOOK = Path(__file__).resolve().parents[1] / "hooks/inject-memory.sh"
+MEMORY = Path(os.getenv("AGENT_MEMORY_DIR") or HOME / ".agent-shared/memory")
+NOTE_ROOTS = (("agent-notes", STATE / "agent-notes"), ("claude/plans", CLAUDE / "plans"),
+              ("codex/plans", CODEX / "plans"), ("kata-research", STATE / "kata-research"))
+ERRORS = (ValueError, OSError, EOFError, sqlite3.Error, zstd.ZstdError, subprocess.SubprocessError,
+          KeyError, TypeError, OverflowError, RuntimeError)
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS collection_start (
+    slot INTEGER PRIMARY KEY NOT NULL CHECK(slot=1),
+    since REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS paused_materials (
+    slot INTEGER PRIMARY KEY NOT NULL REFERENCES collection_start(slot)
+);
+CREATE TABLE IF NOT EXISTS earlier_sessions (
+    digest BLOB PRIMARY KEY NOT NULL
+);
+CREATE TABLE IF NOT EXISTS earlier_transcripts (
+    digest BLOB PRIMARY KEY NOT NULL,
+    size INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS checked_tools (
+    digest BLOB PRIMARY KEY NOT NULL,
+    stamp TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS resumed_workspaces (
+    digest BLOB PRIMARY KEY NOT NULL,
+    last_activity REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS material_baseline (
+    slot INTEGER PRIMARY KEY NOT NULL REFERENCES collection_start(slot)
+);
+CREATE TABLE IF NOT EXISTS earlier_materials (
+    digest BLOB PRIMARY KEY NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workspace_baselines (
+    digest BLOB PRIMARY KEY NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collected_files (
+    source TEXT PRIMARY KEY NOT NULL,
+    stamp TEXT NOT NULL,
+    accepted INTEGER NOT NULL,
+    skipped INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collection_errors (
+    source TEXT PRIMARY KEY NOT NULL,
+    error TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    started_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_parents (
+    child_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id),
+    parent_id TEXT NOT NULL,
+    CHECK(child_id <> parent_id)
+);
+CREATE TABLE IF NOT EXISTS session_workspaces (
+    id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id),
+    cwd TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_sources (
+    source TEXT PRIMARY KEY NOT NULL,
+    session_id TEXT NOT NULL REFERENCES sessions(id)
+);
+CREATE TABLE IF NOT EXISTS transcript_offsets (
+    source TEXT PRIMARY KEY NOT NULL REFERENCES collected_files(source),
+    project TEXT NOT NULL,
+    byte_count INTEGER NOT NULL,
+    line_count INTEGER NOT NULL,
+    user_role TEXT NOT NULL,
+    digest BLOB NOT NULL
+);
+"""
+
+
+def private_project(label):
+    return "private-" + sha256(os.fsencode(label)).hexdigest()
+
+
+def checkout(path):
+    metadata = path / ".git"
+    return metadata.is_file() or (metadata / "HEAD").is_file()
+
+
+@cache
+def project_for(cwd: Path) -> str:
+    if cwd.is_absolute() and cwd.is_dir() and any(checkout(root) for root in (cwd, *cwd.parents)):
+        result = subprocess.run([shutil.which("bash") or "bash", HOOK, MEMORY, "slug"], input=json.dumps({"cwd": str(cwd)}),
+                                cwd=cwd,
+                                capture_output=True, encoding="utf-8", check=True)
+        slug = result.stdout.strip()
+        if re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
+            return slug
+    return private_project(cwd)
+
+
+def directory(path, fmt, *, header_only=False):
+    with sources.open_transcript(path) as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            record = sources.object_of(json.loads(line))
+            if fmt == "codex":
+                record = sources.object_of(record.get("payload"))
+            cwd = record.get("cwd")
+            if isinstance(cwd, str) and cwd and "\0" not in cwd and Path(cwd).is_absolute():
+                return Path(cwd)
+            if header_only and (fmt == "codex" or record.get("type") in ("assistant", "user")):
+                break
+    return None
+
+
+def last_records(path):
+    with path.open("rb") as stream:
+        offset = stream.seek(0, os.SEEK_END)
+        tail = []
+        while offset:
+            count = min(offset, 8192)
+            offset -= count
+            stream.seek(offset)
+            lines = stream.read(count).split(b"\n")
+            if len(lines) == 1:
+                tail.append(lines[0])
+                continue
+            lines[-1] += b"".join(reversed(tail))
+            tail = [lines.pop(0)]
+            for line in reversed(lines):
+                if line.strip():
+                    yield sources.object_of(json.loads(line))
+        first = b"".join(reversed(tail))
+        if first.strip():
+            yield sources.object_of(json.loads(first))
+
+
+def claude_sessions():
+    registry = CLAUDE / "sessions"
+    if os.name != "posix" or not registry.is_dir():
+        return None
+    active = set()
+    for path in registry.glob("*.json"):
+        try:
+            record = json.loads(path.read_bytes())
+            pid = int(record["pid"])
+            if pid > 0:
+                os.kill(pid, 0)
+                active.add(record["sessionId"])
+        except ProcessLookupError:
+            continue
+        except (OSError, KeyError, TypeError, ValueError):
+            return None
+    return active
+
+
+def unfinished_tool(path, fmt):
+    completed = set()
+    for record in last_records(path):
+        if fmt == "codex":
+            payload = sources.object_of(record.get("payload"))
+            kind = payload.get("type")
+            if kind in ("task_started", "task_complete", "turn_aborted") or payload.get("phase") == "final_answer":
+                break
+            if kind in ("custom_tool_call_output", "function_call_output"):
+                completed.add(payload.get("call_id"))
+            if kind in ("custom_tool_call", "function_call") and payload.get("call_id") not in completed:
+                return True
+        else:
+            message = sources.object_of(record.get("message"))
+            if message.get("stop_reason") in ("end_turn", "stop_sequence"):
+                break
+            content = message.get("content")
+            if isinstance(content, list):
+                for part in content:
+                    block = sources.object_of(part)
+                    if block.get("type") == "tool_result":
+                        completed.add(block.get("tool_use_id"))
+                    if block.get("type") == "tool_use" and block.get("id") not in completed:
+                        return True
+            if record.get("type") == "user" and isinstance(content, str):
+                break
+    return False
+
+
+def files(root, *, omit=()):
+    if root.is_symlink():
+        return
+    if root.is_file():
+        yield root
+    elif root.is_dir():
+        def fail(error):
+            raise error
+        for base, children, names in root.walk(on_error=fail):
+            if omit:
+                children[:] = [child for child in children if child not in omit]
+            for name in names:
+                path = base / name
+                if not path.is_symlink() and path.is_file():
+                    yield path
+
+
+def conversations():
+    for root in (CODEX / "sessions", CODEX / "archived_sessions"):
+        for path in files(root):
+            if path.name.endswith((".jsonl", ".jsonl.zst")):
+                yield "codex/" + path.name.removesuffix(".zst"), path, "codex"
+    for path in files(CLAUDE / "projects"):
+        if path.name.endswith((".jsonl", ".jsonl.zst")):
+            name = path.name.removesuffix(".zst")
+            if path.parent.name == "subagents":
+                name = path.parents[1].name + "/subagents/" + name
+            yield "claude/" + name, path, "claude"
+    for name in ("events.jsonl", "checks.jsonl"):
+        path = HOME / ".local/state/kata" / name
+        if path.is_file() and not path.is_symlink() and not path.parent.is_symlink():
+            yield "kata/" + name, path, "kata"
+
+
+def identifier(value):
+    return sha256(value.encode()).digest()
+
+
+SESSION_UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+
+
+def session_name(source):
+    name = source.split("/")[1].removesuffix(".jsonl")
+    match = SESSION_UUID.search(name)
+    return match[0] if match else name
+
+
+def session_header(path, fmt):
+    with sources.open_transcript(path) as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            record = sources.object_of(json.loads(line))
+            meta = sources.object_of(record.get("payload")) if fmt == "codex" else record
+            timestamp = sources.utc_timestamp(meta.get("timestamp") or record.get("timestamp"))
+            if fmt == "codex" or timestamp or record.get("type") in ("user", "assistant"):
+                spawn = sources.object_of(sources.object_of(meta.get("source")).get("subagent"))
+                parent = (meta.get("parent_thread_id") or meta.get("parentSessionId")
+                          or sources.object_of(spawn.get("thread_spawn")).get("parent_thread_id"))
+                session = meta.get("sessionId") or meta.get("session_id") or meta.get("id")
+                if fmt == "claude" and path.parent.name == "subagents":
+                    parent = path.parents[1].name
+                    session = meta.get("agentId") or path.name.removesuffix(".zst").removesuffix(".jsonl")
+                return (sources.string_of(session), sources.string_of(parent),
+                        datetime.fromisoformat(timestamp).timestamp() if timestamp else None)
+    return "", "", None
+
+
+def enabled_since(db):
+    row = db.execute("SELECT since FROM collection_start").fetchone()
+    return row[0] if row else None
+
+
+def material_state(db):
+    return "paused" if db.execute("SELECT 1 FROM paused_materials").fetchone() else "active"
+
+
+def set_material_state(db, *, paused):
+    with db:
+        if paused:
+            db.execute("INSERT OR IGNORE INTO paused_materials VALUES (1)")
+        else:
+            db.execute("DELETE FROM paused_materials")
+    return material_state(db)
+
+
+def record_error(db, source, error):
+    with db:
+        db.execute("INSERT OR REPLACE INTO collection_errors VALUES (?,?)", (source, type(error).__name__))
+    print(json.dumps(dict(source=source, error=type(error).__name__)), file=sys.stderr, flush=True)
+
+
+def enable(db):
+    since = enable_conversations(db)
+    try:
+        initialize_materials(db)
+    except ERRORS as error:
+        record_error(db, "material-baseline", error)
+    return since
+
+
+def enable_conversations(db):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        since = enabled_since(db)
+        if since is not None:
+            if not db.execute("SELECT 1 FROM earlier_transcripts LIMIT 1").fetchone():
+                previous = {row[0] for row in db.execute("SELECT digest FROM earlier_sessions")}
+                for source, path, fmt in conversations():
+                    if fmt != "kata" and path.suffix != ".zst" and identifier(session_name(source)) in previous:
+                        stat = path.stat()
+                        if stat.st_mtime <= since:
+                            db.execute("INSERT OR IGNORE INTO earlier_transcripts VALUES (?,?)",
+                                       (identifier(source), stat.st_size))
+            return since
+        excluded = {os.getenv(key) for key in ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
+        for source, path, fmt in conversations():
+            if fmt == "kata":
+                with path.open("rb") as stream:
+                    for line in stream:
+                        if line.strip():
+                            run = sources.object_of(json.loads(line)).get("run_id")
+                            if run:
+                                excluded.add("run/" + run)
+                continue
+            name = session_name(source)
+            excluded.add(name)
+            if path.suffix != ".zst":
+                db.execute("INSERT OR IGNORE INTO earlier_transcripts VALUES (?,?)",
+                           (identifier(source), path.stat().st_size))
+            if not SESSION_UUID.fullmatch(name):
+                try:
+                    excluded.add(session_header(path, fmt)[0])
+                except (ValueError, EOFError, zstd.ZstdError):
+                    pass
+        db.executemany("INSERT OR IGNORE INTO earlier_sessions VALUES (?)",
+                       ((identifier(key),) for key in excluded if key))
+        since = time.time()
+        db.execute("INSERT INTO collection_start VALUES (1,?)", (since,))
+        return since
+
+
+def current_sessions(since, excluded, previous, counts, work):
+    candidates = []
+    parents = {}
+    for source, path, fmt in conversations():
+        if fmt == "kata":
+            candidates.append((source, path, fmt, ""))
+            continue
+        name = session_name(source)
+        if identifier(name) in excluded:
+            counts["before_enable"] += 1
+            work.observe_old(source, path, fmt)
+            continue
+        if source not in work.sources or previous.get(source) != stamp(path):
+            try:
+                session, parent, timestamp = session_header(path, fmt)
+            except (ValueError, OSError, EOFError, zstd.ZstdError):
+                yield source, path, fmt
+                continue
+            if timestamp is None:
+                timestamp = path.stat().st_mtime
+            if timestamp <= since or (session and identifier(session) in excluded):
+                excluded.add(identifier(name))
+                if session:
+                    excluded.add(identifier(session))
+            if session and session != name and "/subagents/" not in source:
+                parents[name] = session
+            if parent:
+                parents[session or name] = parent
+            work.headers[source] = session or name, timestamp, parent
+        candidates.append((source, path, fmt, name))
+    while True:
+        old = len(excluded)
+        excluded.update(identifier(child) for child, parent in parents.items() if identifier(parent) in excluded)
+        if len(excluded) == old:
+            break
+    for source, path, fmt, name in candidates:
+        if name and (identifier(name) in excluded or
+                     (source in work.headers and identifier(work.headers[source][0]) in excluded)):
+            counts["before_enable"] += 1
+            work.observe_old(source, path, fmt)
+            continue
+        yield source, path, fmt
+
+
+def workspace(cwd):
+    return next((p for p in (cwd, *cwd.parents) if checkout(p)), cwd)
+
+
+@lru_cache(maxsize=4096)
+def created(path, file_stamp):
+    stat = path.stat()
+    if hasattr(stat, "st_birthtime"):
+        return stat.st_birthtime
+    if not sys.platform.startswith("linux") or not shutil.which("stat"):
+        return None
+    value = subprocess.check_output(["stat", "--format=%w", "--", path], encoding="utf-8",
+                                    stderr=subprocess.PIPE).strip()
+    if value == "-":
+        return None
+    seconds, fraction = value.split(".")
+    digits, zone = fraction.split()
+    return datetime.fromisoformat(seconds + zone).timestamp() + int(digits) / 10 ** len(digits)
+
+
+def new_material(path, start):
+    if path.stat().st_mtime < start:
+        return False
+    birth = created(path, stamp(path))
+    return birth is not None and birth >= start
+
+
+def material_id(path):
+    return sha256(os.fsencode(os.path.normcase(os.path.abspath(path)))).digest()
+
+
+def legacy_memory(path):
+    return path.is_relative_to(MEMORY) or "agent-memory" in path.parts
+
+
+def initial_workspaces(db):
+    root = os.getenv("GHQ_ROOT")
+    if not root:
+        result = subprocess.run(["git", "config", "--global", "--path", "--get", "ghq.root"],
+                                capture_output=True, encoding="utf-8")
+        root = result.stdout.strip() or HOME / "dev/src"
+    repos = set()
+    for cwd in (Path.cwd(), *(Path(c) for c, in db.execute("SELECT cwd FROM session_workspaces"))):
+        if not legacy_memory(cwd):
+            repos.add(workspace(cwd))
+    for repo in Path(root).expanduser().glob("*/*/*"):
+        if (not legacy_memory(repo) and repo.is_dir()
+                and not any(p.is_symlink() for p in (repo, *repo.parents[:2]))):
+            repos.add(repo)
+    return repos
+
+
+def record_paths(db, paths):
+    db.executemany("INSERT OR IGNORE INTO earlier_materials VALUES (?)",
+                   ((material_id(path),) for path in paths))
+
+
+def register_workspace(db, root, *, include_custom=True):
+    key = material_id(root)
+    if not db.execute("INSERT OR IGNORE INTO workspace_baselines VALUES (?)", (key,)).rowcount:
+        return
+    record_paths(db, project_materials(root))
+    if include_custom:
+        for cwd, folder in configured_roots():
+            if workspace(cwd) == root:
+                record_paths(db, files(folder, omit={".git", "agent-memory"}))
+
+
+def snapshot_materials(db):
+    if db.execute("SELECT 1 FROM workspace_baselines LIMIT 1").fetchone():
+        return
+    for root in initial_workspaces(db):
+        register_workspace(db, root, include_custom=False)
+    for _, folder in NOTE_ROOTS:
+        record_paths(db, files(folder))
+    for _, folder in configured_roots():
+        record_paths(db, files(folder, omit={".git", "agent-memory"}))
+    db.execute("INSERT OR IGNORE INTO material_baseline VALUES (1)")
+
+
+def initialize_materials(db):
+    if not db.execute("SELECT 1 FROM workspace_baselines LIMIT 1").fetchone():
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            snapshot_materials(db)
+            db.execute("DELETE FROM collection_errors WHERE source='material-baseline'")
+
+
+def snapshot_workspace(cwd: Path, database: Path | None = None):
+    database = database or Path(os.getenv("AGENT_HISTORY_DB") or HOME / ".local/state/agent-memory/history.sqlite3")
+    if not database.is_file() or not cwd.is_absolute() or not cwd.is_dir() or legacy_memory(cwd):
+        return
+    with closing(store.connect(database)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='collection_start'").fetchone():
+            return
+        if enabled_since(db) is None:
+            return
+        root = workspace(cwd)
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_baselines'").fetchone():
+            if db.execute("SELECT 1 FROM workspace_baselines WHERE digest=?", (material_id(root),)).fetchone():
+                return
+        else:
+            db.executescript(SCHEMA)
+        try:
+            initialize_materials(db)
+            with db:
+                register_workspace(db, root)
+        except ERRORS as error:
+            record_error(db, "work", error)
+
+
+@lru_cache(maxsize=256)
+def archive_grew(path, file_stamp, before):
+    remaining = before + 1
+    with sources.open_transcript(path) as stream:
+        while remaining:
+            block = stream.read(min(remaining, 1024 * 1024))
+            if not block:
+                return False
+            remaining -= len(block)
+    return True
+
+
+class Workspaces:
+    def __init__(self, db, since, status):
+        self.db = db
+        self.since = since
+        self.status = status
+        self.headers = {}
+        self.earlier = {key for key, in db.execute("SELECT digest FROM earlier_materials")}
+        self.registered = {key for key, in db.execute("SELECT digest FROM workspace_baselines")}
+        self.discovered = set()
+        self.sources = dict(db.execute("SELECT source,session_id FROM session_sources"))
+        self.starts = dict(db.execute("SELECT id,started_at FROM sessions WHERE started_at>?", (since,)))
+        self.paths = {key: Path(path) for key, path in db.execute("SELECT id,cwd FROM session_workspaces")}
+        self.projects = {}
+        self.reopened = {}
+        self.children = {child for child, in db.execute("SELECT child_id FROM session_parents")}
+        self.activity = dict(db.execute("SELECT digest,last_activity FROM resumed_workspaces"))
+        self.sizes = dict(db.execute("SELECT digest,size FROM earlier_transcripts"))
+        self.missing_sizes = []
+        self.checked = dict(db.execute("SELECT digest,stamp FROM checked_tools"))
+        self.running = set()
+        self.claude_sessions = claude_sessions()
+        self.old_files = []
+
+    def resumed(self, cwd, updated):
+        if not cwd or not cwd.is_absolute() or legacy_memory(cwd):
+            return
+        key = material_id(workspace(cwd))
+        if updated > self.activity.get(key, self.since):
+            self.activity[key] = updated
+            if not self.status:
+                with self.db:
+                    self.db.execute("""
+                        INSERT INTO resumed_workspaces VALUES (?,?)
+                        ON CONFLICT(digest) DO UPDATE SET last_activity=max(last_activity,excluded.last_activity)
+                    """, (key, updated))
+
+    def pending(self, cwd):
+        if cwd:
+            self.running.add(workspace(cwd))
+
+    def check_tools(self):
+        changes = []
+        for key, path, fmt in self.old_files:
+            try:
+                current = stamp(path)
+                if self.checked.get(key) == current:
+                    continue
+                try:
+                    pending = unfinished_tool(path, fmt)
+                except (ValueError, RecursionError, TypeError):
+                    pending = True
+                if pending:
+                    self.pending(directory(path, fmt, header_only=True))
+                    continue
+                changes.append((key, current))
+            except (OSError, ValueError, RecursionError):
+                continue
+        if changes and not self.status:
+            with self.db:
+                self.db.executemany("INSERT OR REPLACE INTO checked_tools VALUES (?,?)", changes)
+
+    def observe_old(self, source, path, fmt):
+        try:
+            stat = path.stat()
+            key = identifier(source)
+            before = self.sizes.get(key)
+            if path.suffix == ".jsonl":
+                if fmt != "claude" or self.claude_sessions is None or session_name(source) in self.claude_sessions:
+                    self.old_files.append((key, path, fmt))
+                if before is None:
+                    self.missing_sizes.append((key, stat.st_size))
+            if stat.st_mtime <= self.since:
+                return
+            if path.suffix == ".zst":
+                if before is None or not archive_grew(path, stamp(path), before):
+                    return
+            elif before is not None and stat.st_size <= before:
+                return
+            self.resumed(directory(path, fmt, header_only=True), stat.st_mtime)
+        except (ValueError, OSError, EOFError, zstd.ZstdError):
+            return
+
+    def prepare(self):
+        if not self.status:
+            initialize_materials(self.db)
+            self.earlier.update(key for key, in self.db.execute("SELECT digest FROM earlier_materials"))
+            self.registered.update(key for key, in self.db.execute("SELECT digest FROM workspace_baselines"))
+        if self.starts:
+            self.check_tools()
+        for key, cwd in self.paths.items():
+            if key in self.starts:
+                self.include(cwd, self.starts[key], key not in self.children)
+
+    def include(self, cwd, start, primary):
+        if legacy_memory(cwd):
+            return
+        root = workspace(cwd)
+        key = material_id(root)
+        if key not in self.registered:
+            if self.status:
+                return
+            with self.db:
+                register_workspace(self.db, root)
+            self.registered.add(key)
+            self.earlier.update(key for key, in self.db.execute("SELECT digest FROM earlier_materials"))
+        self.projects[root] = min(self.projects.get(root, start), start)
+        if root in self.running:
+            self.resumed(root, start)
+        elif primary and start > self.activity.get(key, self.since):
+            self.reopened[root] = min(self.reopened.get(root, start), start)
+
+    def register(self, key, cwd, start, parent, source=None):
+        if not key or start <= self.since:
+            return
+        store.check_content({"key": key, "cwd": str(cwd or ""), "parent": parent or ""})
+        start = self.starts.setdefault(key, start)
+        if parent and parent != key:
+            self.children.add(key)
+        if cwd and cwd.is_absolute():
+            self.paths[key] = cwd
+        if self.status:
+            return
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO sessions VALUES (?,?)", (key, start))
+            if parent and parent != key:
+                self.db.execute("INSERT OR IGNORE INTO session_parents VALUES (?,?)", (key, parent))
+            if cwd and cwd.is_absolute():
+                self.db.execute("INSERT OR IGNORE INTO session_workspaces VALUES (?,?)", (key, str(cwd)))
+            if source:
+                self.db.execute("INSERT OR REPLACE INTO session_sources VALUES (?,?)", (source, key))
+
+    def eligible(self, path, cwd):
+        start = self.projects.get(workspace(cwd))
+        return start is not None and self.new_file(path, start)
+
+    def new_file(self, path, start):
+        key = material_id(path)
+        if key in self.earlier or key in self.discovered:
+            return False
+        if new_material(path, start):
+            return True
+        self.discovered.add(key)
+        return False
+
+
+def note(path, source, *, work, cwd=None, session=None, kind="note"):
+    errors = "backslashreplace" if path.suffix in (".diff", ".patch", ".interdiff") else "strict"
+    text = path.read_bytes().decode("utf-8", errors)
+    metadata = {}
+    if path.suffix == ".json":
+        metadata = sources.object_of(json.loads(text))
+    elif path.suffix == ".md" and text.startswith("---"):
+        header = text.splitlines()
+        if header[0] == "---" and "---" in header[1:]:
+            for line in header[1:header.index("---", 1)]:
+                key, _, value = line.partition(":")
+                metadata[key] = value.strip().strip("'\"")
+    location = metadata.get("cwd")
+    if isinstance(location, str) and Path(location).is_absolute():
+        if cwd and workspace(Path(location)) != workspace(cwd):
+            return
+        cwd = Path(location)
+    for field in ("session_id", "sessionId", "parent_thread_id", "parentSessionId"):
+        linked = sources.string_of(metadata.get(field))
+        if linked:
+            if linked not in work.starts or not new_material(path, work.starts[linked]):
+                return
+            session = session or linked
+    if session:
+        if session not in work.starts or not new_material(path, work.starts[session]):
+            return
+        linked = work.paths.get(session)
+        if linked and cwd and workspace(linked) != workspace(cwd):
+            return
+        cwd = cwd or linked
+    if (cwd and kind != "tool" and not work.eligible(path, cwd)) or (not cwd and not session):
+        return
+    if cwd and not session:
+        root = workspace(cwd)
+        if (work.activity.get(material_id(root), 0) >= work.projects[root]
+                and not new_material(path, work.reopened.get(root, float("inf")))):
+            return
+    project = project_for(cwd) if cwd else private_project(session)
+    if path.suffix in (".json", ".jsonl"):
+        rows = text.splitlines() if path.suffix == ".jsonl" else [text]
+        text = "\n".join(sources.json_body(sources.public_fields(obj)) for line in rows if line.strip()
+                         and not sources.private_item(obj := json.loads(line)))
+    digest = sha256(text.encode()).hexdigest()
+    yield sources.entry(project, kind, source, "", text, (kind, source, digest))
+
+
+def project_materials(repo):
+    for name in ("docs/kata", "docs/superpowers", "doc/superpowers", "docs/plans", "docs/evidence",
+                 ".handoff.md", ".claude/plans", ".codex/plans", ".agents/plans"):
+        if not (repo / name).parent.is_symlink():
+            yield from files(repo / name)
+    notes = repo / "notes"
+    if notes.is_symlink() or not notes.is_dir():
+        return
+    stages = [p for p in notes.glob("stage-*") if not p.is_symlink() and
+              (p / "spec.md").is_file() and (p / "acceptance.md").is_file()]
+    if stages:
+        for folder in (notes, *stages):
+            for path in folder.iterdir():
+                if path.suffix in (".md", ".tsv") and path.is_file() and not path.is_symlink():
+                    yield path
+    for stage in stages:
+        for name in ("review", "evidence"):
+            for path in files(stage / name, omit={".git", "node_modules", "__pycache__"}):
+                if path.suffix.lower() in (".md", ".tsv", ".txt", ".log", ".patch", ".diff", ".interdiff"):
+                    yield path
+
+
+def configured_roots():
+    config = HOME / ".config/agent-memory/materials.json"
+    if not config.exists():
+        return
+    entries = json.loads(config.read_text(encoding="utf-8"))
+    if not isinstance(entries, list):
+        raise ValueError
+    for item in entries:
+        cwd = Path(item["cwd"]).expanduser()
+        root = Path(item["path"]).expanduser()
+        if legacy_memory(cwd) or legacy_memory(root):
+            continue
+        if (not root.is_absolute() or not cwd.is_absolute() or root.is_symlink() or root == root.parent or root == HOME):
+            raise ValueError
+        yield cwd, root
+
+
+def configured_materials(work):
+    for cwd, root in configured_roots():
+        if workspace(cwd) not in work.projects:
+            continue
+        if not cwd.is_dir() or not root.exists():
+            raise ValueError
+        label = sha256(os.fsencode(cwd) + b"\0" + os.fsencode(root)).hexdigest()
+        for path in files(root, omit={".git", "agent-memory"}):
+            name = path.relative_to(root).as_posix() if path != root else path.name
+            if work.eligible(path, cwd):
+                yield f"custom/{label}/{name}", path, partial(note, cwd=cwd, work=work)
+
+
+def binary_file(path):
+    if path.suffix.lower() in (".png", ".jpg", ".jpeg", ".pdf", ".webm", ".wav", ".mp4", ".webp", ".zip"):
+        return True
+    if path.suffix.lower() in (".log", ".diff", ".patch", ".interdiff"):
+        with path.open("rb") as stream:
+            return b"\0" in stream.read(8192)
+    return False
+
+
+def tool_results(work):
+    for path in (CLAUDE / "projects").glob("*/*/tool-results/*"):
+        if path.is_file() and not any(p.is_symlink() for p in (path, *path.parents[:4])):
+            session = path.parents[1].name
+            if session in work.starts and work.new_file(path, work.starts[session]):
+                read = partial(note, session=session, kind="tool", work=work)
+                yield f"claude/{session}/tool-results/{path.name}", path, read
+
+
+def materials(work, previous):
+    if not work.starts:
+        return
+    for label, root in NOTE_ROOTS:
+        for path in files(root):
+            if not work.new_file(path, min(work.starts.values())):
+                continue
+            session = path.stem if label == "kata-research" or path.stem in work.starts else None
+            read = partial(note, session=session, work=work)
+            yield f"{label}/{path.relative_to(root).as_posix()}", path, read
+    known = {(value, key.split("/", 2)[2]): key for key, value in previous.items() if key.startswith("work/")}
+    for repo, started in sorted(work.projects.items()):
+        for path in project_materials(repo):
+            if not work.new_file(path, started):
+                continue
+            relative = path.relative_to(repo).as_posix()
+            source = known.get((stamp(path), relative))
+            if source is None:
+                project = private_project(repo) if work.status or binary_file(path) else project_for(repo)
+                source = f"work/{project}/{relative}"
+            yield source, path, partial(note, cwd=repo, work=work)
+
+
+def save(db, rows):
+    added = accepted = skipped = 0
+    batch = []
+    size = 0
+    for row in rows:
+        try:
+            store.check_content(row)
+        except store.SensitiveRecord:
+            skipped += 1
+            continue
+        batch.append(row)
+        size += len(row["body"])
+        if len(batch) >= 256 or size >= 1_000_000:
+            with db:
+                added += sum(store.put(db, event) for event in batch)
+            accepted += len(batch)
+            batch.clear()
+            size = 0
+    with db:
+        added += sum(store.put(db, event) for event in batch)
+    return added, accepted + len(batch), skipped
+
+
+def stamp(path):
+    if path is None:
+        return "live"
+    stat = path.stat()
+    value = f"{stat.st_dev}/{stat.st_ino}/{stat.st_size}/{stat.st_mtime_ns}/{stat.st_ctime_ns}"
+    if path.suffix == ".db":
+        try:
+            value += "/" + stamp(path.with_name(path.name + "-wal"))
+        except FileNotFoundError:
+            pass
+    return value
+
+
+def kata_event(record, *, since, excluded):
+    run = sources.string_of(record.get("run_id"))
+    if not run:
+        return
+    related = ("run/" + run, "run/" + sources.string_of(record.get("parent_run_id")),
+               sources.string_of(record.get("session_id")), sources.string_of(record.get("parent_session_id")))
+    if record.get("recorded_at", float("inf")) <= since or any(identifier(key) in excluded for key in related):
+        excluded.add(identifier("run/" + run))
+        return
+    yield 1, "unknown", sources.json_body(sources.public_fields(record))
+
+
+def ingest(db, source, path, reader, current, counts, since, excluded):
+    cwd = cursor = None
+    if isinstance(reader, str):
+        if reader == "kata":
+            project = "private-kata"
+        else:
+            cwd = directory(path, reader)
+            if cwd:
+                store.check_content({"cwd": str(cwd)})
+            project = project_for(cwd) if cwd else private_project(source)
+        store.check_content({"project": project})
+        if path.suffix != ".zst":
+            prior = db.execute("""
+                SELECT byte_count, line_count, user_role, digest, accepted, skipped
+                FROM transcript_offsets JOIN collected_files USING(source)
+                WHERE source=? AND project=?
+            """, (source, project)).fetchone()
+            cursor = sources.TranscriptCursor(*prior[:4]) if prior else sources.TranscriptCursor()
+        if reader == "kata":
+            parse = partial(kata_event, since=since, excluded=excluded)
+            rows = sources.transcript(path, project, source, reader, parse, cursor=cursor)
+        else:
+            rows = sources.read(path, project, source, reader, automatic=True, cursor=cursor)
+    else:
+        rows = reader(path, source)
+    added, accepted, skipped = save(db, rows)
+    counts.update(added=added, accepted=accepted, skipped=skipped)
+    with db:
+        if cursor and cursor.resumed:
+            accepted += prior[4]
+            skipped += prior[5]
+        db.execute("""
+            INSERT INTO collected_files VALUES (?,?,?,?)
+            ON CONFLICT(source) DO UPDATE SET stamp=excluded.stamp,
+                accepted=excluded.accepted, skipped=excluded.skipped
+        """, (source, current, accepted, skipped))
+        if cursor and cursor.offset:
+            db.execute("INSERT OR REPLACE INTO transcript_offsets VALUES (?,?,?,?,?,?)",
+                       (source, project, cursor.offset, cursor.lines, cursor.user_role, cursor.digest))
+        elif isinstance(reader, str):
+            db.execute("DELETE FROM transcript_offsets WHERE source=?", (source,))
+        db.execute("DELETE FROM collection_errors WHERE source=?", (source,))
+
+
+def collect(db, since, *, status=False):
+    project_for.cache_clear()
+    mode = material_state(db)
+    previous = dict(db.execute("SELECT source,stamp FROM collected_files"))
+    work = Workspaces(db, since, status)
+    errors = dict(db.execute("SELECT source,error FROM collection_errors"))
+    counts = Counter(added=0, accepted=0, skipped=0, failed=0, files=0, unchanged=0, excluded=0)
+    counts["before_enable"] = 0
+    earlier = {row[0] for row in db.execute("SELECT digest FROM earlier_sessions")}
+    excluded = earlier.copy()
+    last = time.monotonic()
+
+    def failure(source, error):
+        if status:
+            errors[source] = type(error).__name__
+            return
+        record_error(db, source, error)
+        counts["failed"] += 1
+
+    try:
+        for session in memory_extra.sessions(since, resumed=work.resumed, pending=work.pending):
+            work.register(*session)
+        if not status:
+            with db:
+                db.execute("DELETE FROM collection_errors WHERE source='workspaces'")
+    except ERRORS as error:
+        failure("workspaces", error)
+    groups = [("sessions", partial(current_sessions, since, excluded, previous, counts, work)),
+              ("extra", partial(memory_extra.sources, since)), ("tools", partial(tool_results, work))]
+    if mode == "active":
+        groups.extend([("work", partial(materials, work, previous)), ("custom", partial(configured_materials, work))])
+    for group, generate in groups:
+        try:
+            if group == "work":
+                work.prepare()
+            for source, path, reader in generate():
+                if not status and time.monotonic() - last >= 5:
+                    print(json.dumps(counts), file=sys.stderr, flush=True)
+                    last = time.monotonic()
+                if store.SECRET.search(source.encode()):
+                    counts["excluded"] += 1
+                    continue
+                counts["files"] += 1
+                try:
+                    if source in work.headers:
+                        session, started, parent = work.headers[source]
+                        work.register(session, directory(path, reader), started, parent, source)
+                    if ((group in ("work", "custom") or reader == "kata") and
+                            (path.stat().st_mtime <= since or
+                             (source.startswith("kata-research/") and identifier(path.stem) in excluded) or
+                             (source.startswith("claude/") and identifier(session_name(source)) in excluded))):
+                        counts["before_enable"] += 1
+                        counts["files"] -= 1
+                        continue
+                    current = stamp(path)
+                    if (path or status) and previous.get(source) == current and source not in errors:
+                        counts["unchanged"] += 1
+                        continue
+                    if path and binary_file(path):
+                        counts["excluded"] += 1
+                        counts["files"] -= 1
+                        continue
+                    if status:
+                        continue
+                    ingest(db, source, path, reader, current, counts, since, excluded)
+                except ERRORS as error:
+                    failure(source, error)
+            if not status:
+                with db:
+                    db.execute("DELETE FROM collection_errors WHERE source=?", (group,))
+        except ERRORS as error:
+            failure(group, error)
+    if status:
+        accepted, skipped = db.execute("SELECT total(accepted), total(skipped) FROM collected_files").fetchone()
+        kinds = dict(db.execute("SELECT kind,count(*) FROM events GROUP BY kind"))
+        return dict(enabled=True, since=since, materials=mode, before_enable=counts["before_enable"],
+                    records=kinds, accepted=int(accepted), skipped=int(skipped), failed=len(errors), errors=errors,
+                    files=counts["files"], excluded=counts["excluded"], pending=counts["files"] - counts["unchanged"])
+    with db:
+        db.executemany("INSERT OR IGNORE INTO earlier_transcripts VALUES (?,?)", work.missing_sizes)
+        db.executemany("INSERT OR IGNORE INTO earlier_sessions VALUES (?)", ((key,) for key in excluded - earlier))
+        db.executemany("INSERT OR IGNORE INTO earlier_materials VALUES (?)", ((key,) for key in work.discovered))
+    return dict(counts, materials=mode)

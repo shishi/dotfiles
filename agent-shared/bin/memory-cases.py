@@ -18,7 +18,8 @@ import tempfile
 BIN = Path(__file__).resolve().parent
 LIB = BIN.parent / "hooks/lib"
 sys.path.insert(0, str(LIB))
-from memory_snapshot import FENCE, block_end, git, marker_lines, read_bodies, resolve_repo
+import personal_memory as personal
+from memory_snapshot import FENCE, revision, block_end, git, marker_lines, read_bodies, resolve_repo
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "agent-memory-cases"
 
@@ -108,7 +109,11 @@ def catalog(repo, snapshot, files, previous):
         old_sections = Counter()
         if path in previous:
             try:
-                old = git(repo, "cat-file", "blob", previous[path])
+                if personal.active():
+                    with personal.connect() as db:
+                        old = personal.body(db, previous[path])
+                else:
+                    old = git(repo, "cat-file", "blob", previous[path])
             except subprocess.CalledProcessError:
                 old = ""
             old_lines = old.splitlines(keepends=True)
@@ -176,8 +181,13 @@ def main():
     commands.add_parser("ack").add_argument("fingerprint")
     args = parser.parse_args()
     repo = (args.repo or Path(resolve_repo())).resolve()
-    snapshot = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
-    all_files = tree(repo, snapshot)
+    snapshot = revision(repo)
+    if personal.active():
+        repo = personal.DATABASE
+        with personal.connect() as db:
+            all_files = personal.tree(db, snapshot)
+    else:
+        all_files = tree(repo, snapshot)
     files = {p: oid for p, oid in all_files.items() if p.endswith(".md") and p not in {"MEMORY.md", "CONVENTIONS.md"}
              and ("/" not in p or p.startswith("projects/"))}
     check_text("\n".join(files))
@@ -216,7 +226,7 @@ def main():
         guide_changes = sorted(safe_guidance_names(dict.fromkeys(guide_changes)))
         full_catalog = args.full or bool(guide_changes) or baseline.get("version") != version
         sections = catalog(repo, snapshot, files if full_catalog else changed, {} if full_catalog else old_docs)
-        index = git(repo, "show", f"{snapshot}:MEMORY.md") if "MEMORY.md" in all_files else ""
+        index = read_bodies(repo, snapshot, ["MEMORY.md"])["MEMORY.md"] if "MEMORY.md" in all_files else ""
         indexed = set(re.findall(r"^[-*] \[[^\]]+\]\(([^)]+)\)", index, re.MULTILINE))
         db.execute("insert or replace into state values('offered',?)", (fingerprint,))
         output(status="review", cache=cache_location, fingerprint=fingerprint, snapshot=snapshot,

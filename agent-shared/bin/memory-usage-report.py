@@ -581,9 +581,16 @@ def review_message(record, client):
 
 
 def build_report(repo, commit, claude_dirs, codex_dirs, since, *, review_batch=None, confirmed=None):
-    tree = [path for path in git(repo, "ls-tree", "-r", "--name-only", commit).splitlines() if path.endswith(".md")]
-    files = {path: {"chars": len(git(repo, "show", f"{commit}:{path}")), "retrieved": 0, "candidate": 0, "outside": 0}
-             for path in tree if path not in ("MEMORY.md", "CONVENTIONS.md")}
+    if repo == "sqlite":
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
+        import personal_memory
+        with personal_memory.connect() as db:
+            documents = personal_memory.read(db, commit)
+    else:
+        tree = git(repo, "ls-tree", "-r", "--name-only", commit).splitlines()
+        documents = {path: git(repo, "show", f"{commit}:{path}") for path in tree if path.endswith(".md")}
+    files = {path: {"chars": len(body), "retrieved": 0, "candidate": 0, "outside": 0}
+             for path, body in documents.items() if path.endswith(".md") and path not in ("MEMORY.md", "CONVENTIONS.md")}
     prompts, continued = [], []
     previous = {}
     if confirmed is not None:
@@ -700,7 +707,7 @@ def build_report(repo, commit, claude_dirs, codex_dirs, since, *, review_batch=N
     report = {
         "since": since,
         "commit": commit,
-        "index_chars": len(git(repo, "show", f"{commit}:MEMORY.md")),
+        "index_chars": len(documents["MEMORY.md"]),
         "prompts": len(prompts),
         "unknown_results": unknown_results,
         "unparsed_commands": unparsed_commands,

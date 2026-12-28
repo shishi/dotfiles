@@ -20,6 +20,22 @@ umask 077
 BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 warn() { echo "memory-write-queue: $1" >&2; }
 
+state="$HOME/.local/state/agent-memory"
+if [[ -e "$state/personal.active" || -L "$state/personal.active" || -e "$state/personal.sqlite3" || -L "$state/personal.sqlite3" ]]; then
+  case "${1:-}" in
+    wait-idle) exit 0 ;;
+    decision) shift; exec python3 -B "$BIN_DIR/memory-decision" "$@" ;;
+    patch)
+      shift
+      if [ "${1:-}" = --pending ]; then
+        warn "移行前の保存予定が残っています。内容を確認し、SQLite の現在の版に対して保存してください。"
+        exit 2
+      fi
+      exec bash "$BIN_DIR/memory-write-finish.sh" --patch "$@" ;;
+    *) warn "個人記憶は SQLite に直接保存します。memory-sqlite status で確認してください。"; exit 2 ;;
+  esac
+fi
+
 resolve_gitdir() {
   local repo
   repo="$(bash "$BIN_DIR/resolve-memory-dir.sh")" || return 1

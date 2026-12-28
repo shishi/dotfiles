@@ -176,8 +176,15 @@ def main(action, command):
             print(error, file=sys.stderr)
             return {}
     # 製品内で委譲された子は、親の会話を起点の ID に持つ。kata の入口は司令塔だけに渡す。
-    if action == "kata-entry" and (payload.get("rootConversationId") or event["session_id"]) != event["session_id"]:
+    if action in ("kata-entry", "kata-pending") and (payload.get("rootConversationId") or event["session_id"]) != event["session_id"]:
         return {}
+    if action == "kata-pending":
+        if not payload.get("fullyIdle") or payload.get("terminationReason") not in ("NO_TOOL_CALL", "TERMINAL_STEP_TYPE"):
+            return {}
+        result = run_hook(command, event)
+        sys.stderr.write(result.stderr)
+        text = result.stdout.strip()
+        return {"decision": "continue", "reason": text} if text else {}
     result = run_hook(command, event)
     sys.stderr.write(result.stderr)
     return system_message(result.stdout)

@@ -257,10 +257,26 @@ end
 
 # Functions and startup actions
 
+function __dotfiles_agent_launch
+    if status is-interactive; and test (uname) = Linux; and test -x ~/.agent-shared/bin/agent-recover
+        command ~/.agent-shared/bin/agent-recover $argv
+    else
+        command $argv
+    end
+end
+
+function opencode --wraps opencode
+    __dotfiles_agent_launch opencode $argv
+end
+
+function agy --wraps agy
+    __dotfiles_agent_launch agy $argv
+end
+
 # Keep Codex in-process so every launch inherits its caller's environment.
 # Reusing the shared app-server daemon would drop pane-scoped variables.
 function codex --wraps codex
-    command codex --no-daemon $argv
+    __dotfiles_agent_launch codex --no-daemon $argv
 end
 
 function su

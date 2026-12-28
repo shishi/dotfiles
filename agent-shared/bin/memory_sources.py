@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from compression import zstd
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -194,9 +195,65 @@ def entry(project, kind, source, time, body, identity):
             "time": time, "body": body, "key": "", "parents": []}
 
 
-def transcript(path, project, source, format, parse):
-    with (zstd.open(path, "rb") if path.suffix == ".zst" else path.open("rb")) as stream:
-        for line_number, raw_line in enumerate(stream, 1):
+def open_transcript(path):
+    return zstd.open(path, "rb") if path.suffix == ".zst" else path.open("rb")
+
+
+def automatic_items(record, parse, format):
+    if format == "codex":
+        if record.get("type") not in ("response_item", "session_meta"):
+            return
+        payload = object_of(record.get("payload"))
+        item = string_of(payload.get("type"))
+        if record.get("type") == "response_item" and item != "message" and not item.endswith(("_call", "_call_output")):
+            return
+    elif record.get("type") not in ("user", "assistant"):
+        attachment = object_of(record.get("attachment"))
+        if (attachment.get("type") == "queued_command" and
+                object_of(attachment.get("origin")).get("kind") == "human"):
+            yield from message_items(attachment.get("prompt"), "user")
+        return
+    yield from parse(record)
+
+
+@dataclass
+class TranscriptCursor:
+    offset: int = 0
+    lines: int = 0
+    user_role: str = "user"
+    digest: bytes = b""
+    resumed: bool = False
+
+    def read_lines(self, stream, parse):
+        digest = sha256()
+        remaining = self.offset
+        while remaining and (chunk := stream.read(min(remaining, 1024 * 1024))):
+            digest.update(chunk)
+            remaining -= len(chunk)
+        if self.offset and not remaining and digest.digest() == self.digest:
+            self.resumed = True
+            if isinstance(parse, CodexTranscript):
+                parse.user_role = self.user_role
+        else:
+            stream.seek(0)
+            digest = sha256()
+            self.lines = self.offset = 0
+        for raw in stream:
+            digest.update(raw)
+            self.offset += len(raw)
+            self.lines += 1
+            yield self.lines, raw
+            if not raw.endswith(b"\n"):
+                self.offset = 0
+        self.digest = digest.digest()
+        if isinstance(parse, CodexTranscript):
+            self.user_role = parse.user_role
+
+
+def transcript(path, project, source, format, parse, *, automatic=False, cursor=None):
+    with open_transcript(path) as stream:
+        lines = cursor.read_lines(stream, parse) if cursor else enumerate(stream, 1)
+        for line_number, raw_line in lines:
             if not raw_line.strip():
                 continue
             try:
@@ -209,7 +266,10 @@ def transcript(path, project, source, format, parse):
             if private_item(record):
                 continue
             time = utc_timestamp(object_of(record).get("timestamp"))
-            records = parse(record) if isinstance(record, dict) else [(1, "unknown", json_body(public_fields(record)))]
+            if automatic:
+                records = automatic_items(object_of(record), parse, format)
+            else:
+                records = parse(record) if isinstance(record, dict) else [(1, "unknown", json_body(public_fields(record)))]
             for position, kind, body in records:
                 body.encode("utf-8")
                 location = f"{source}:{line_number}:{position}"
@@ -217,7 +277,7 @@ def transcript(path, project, source, format, parse):
                             (format, source, line_number, position))
 
 
-def read(path: Path, project: str, source: str, format: str) -> Iterator[dict]:
+def read(path: Path, project: str, source: str, format: str, *, automatic=False, cursor=None) -> Iterator[dict]:
     parsers = {"claude": claude_items, "codex": CodexTranscript()}
     try:
         if format == "note":
@@ -225,7 +285,7 @@ def read(path: Path, project: str, source: str, format: str) -> Iterator[dict]:
             digest = sha256(data).hexdigest()
             yield entry(project, "note", source, "", data.decode("utf-8"), ("note", source, digest))
         elif format in parsers:
-            yield from transcript(path, project, source, format, parsers[format])
+            yield from transcript(path, project, source, format, parsers[format], automatic=automatic, cursor=cursor)
         else:
             raise ValueError("取り込み形式を codex、claude、note から指定してください。")
     except (OSError, EOFError, UnicodeError, RecursionError, zstd.ZstdError):

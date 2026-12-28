@@ -1,5 +1,6 @@
-"""Read private memory at an immutable Git revision."""
+"""Read private memory at a fixed revision."""
 
+from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
@@ -9,7 +10,9 @@ import shutil
 import subprocess
 import sys
 
+import personal_memory as personal
 
+LIB = Path(__file__).resolve().parent
 KEY = r"[a-z0-9][a-z0-9._-]*"
 NAME = r"[A-Za-z0-9._-]+"
 SCOPE = rf"(?:global|env:{NAME}|project:{NAME}(?:/env:{NAME})?)"
@@ -65,7 +68,71 @@ def visible_body(body, path, source=None):
     return "".join(lines)
 
 
+def scope_order(scope):
+    project, separator, environment = scope.partition("/")
+    if separator:
+        return ["global", environment, project, scope]
+    return ["global"] if scope == "global" else ["global", scope]
+
+
+@dataclass(frozen=True)
+class Decision:
+    scope: str
+    key: str
+    path: str
+    start: int
+    end: int
+    value: str
+
+
+def decisions(bodies):
+    entries = {}
+    for path, body in bodies.items():
+        lines = body.splitlines(keepends=True)
+        for idx, marker in marker_lines(lines):
+            end = block_end(lines, idx + 1)
+            if not marker or end == idx + 1:
+                raise ValueError(f"決定の記法または本文を確認してください ({path}:{idx + 1})")
+            key, scope = marker.groups()
+            default = file_scope(path)
+            if default != "global" and scope and default not in scope_order(scope):
+                raise ValueError(f"プロジェクトと適用範囲が一致しません ({path}:{idx + 1})")
+            scope = scope or default
+            old = entries.get((scope, key))
+            if old:
+                raise ValueError(f"決定の識別子が重複しています ({old.path}:{old.start + 1}, {path}:{idx + 1})")
+            entries[scope, key] = Decision(scope, key, path, idx, end,
+                                            "".join(lines[idx + 1:end]).rstrip("\r\n"))
+    return entries
+
+
+def scan(body):
+    pattern = (LIB / "memory-secret-pattern.ere").read_text().rstrip("\n")
+    if not pattern:
+        raise ValueError("秘密情報を検査する設定が空です")
+    result = subprocess.run(["grep", "-Eiq", "--", pattern], input=body.encode(),
+                            env={**os.environ, "LC_ALL": "C"})
+    if result.returncode != 1:
+        raise ValueError("秘密情報の可能性または検査失敗のため、本文を出力・保存できません")
+
+
+def decision_paths(index):
+    links = set(re.findall(r"^- \[[^\]]+\]\(([^)]+\.md)\)", index, re.MULTILINE))
+    links.add("CORE.md")
+    return {path for path in links if path not in ("CONVENTIONS.md", "MEMORY.md")
+            and not path.startswith("archives/")}
+
+
+def revision(repo):
+    if personal.active():
+        with personal.connect() as db:
+            return personal.current(db)
+    return git(repo, "rev-parse", "--verify", "main^{commit}").strip()
+
+
 def resolve_repo():
+    if personal.active():
+        return str(personal.DATABASE)
     resolver = Path(__file__).resolve().parents[2] / "bin/resolve-memory-dir.sh"
     repo = subprocess.check_output([BASH, resolver], encoding="utf-8").rstrip("\r\n")
     if os.name == "nt":
@@ -105,7 +172,7 @@ def git_bodies(repo, snapshot, paths):
     return bodies
 
 
-STATE = Path.home() / ".local" / "state" / "agent-memory"
+STATE = personal.STATE
 
 
 def active_paths(repo):
@@ -149,12 +216,15 @@ def refresh(repo):
 
 
 def pinned_command(repo, snapshot, path):
-    if active_paths(repo)[0].is_file():
+    if personal.active() or active_paths(repo)[0].is_file():
         return shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), repo, snapshot, path])
     return shlex.join(["git", "-C", repo, "show", f"{snapshot}:{path}"])
 
 
 def read_bodies(repo, snapshot, paths):
+    if personal.active():
+        with personal.connect() as db:
+            return personal.read(db, snapshot, paths)
     marker, database = active_paths(repo)
     if marker.is_file():
         try:

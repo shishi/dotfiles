@@ -1,0 +1,237 @@
+import json
+import os
+from pathlib import Path
+import shlex
+import sqlite3
+import subprocess
+import sys
+import unittest
+
+import test_memory_decision as decisions
+
+BIN = decisions.CLI.parent
+SQLITE = BIN / "memory-sqlite"
+HOOK = BIN.parent / "hooks/inject-memory.sh"
+
+
+class PersonalMemoryTest(unittest.TestCase):
+    def setUp(self):
+        self.m = decisions.MemoryDecisionTest()
+        self.addCleanup(self.m.doCleanups)
+        self.m.setUp()
+        self.home = Path(self.m.env["HOME"])
+        self.m.env["USERPROFILE"] = str(self.home)
+        self.m.env.pop("AGENT_HISTORY_DB", None)
+        self.link = self.home / ".codex/memory"
+
+    def cmd(self, *args, input="", ok=True):
+        res = subprocess.run(args, env=self.m.env, input=input, capture_output=True, encoding="utf-8")
+        self.assertEqual(res.returncode == 0, ok, (res.returncode, res.stderr))
+        return res.stdout
+
+    def sql(self, *args):
+        return json.loads(self.cmd(sys.executable, SQLITE, *args))
+
+    def adopt(self):
+        result = self.sql("adopt", self.m.repo)
+        self.m.repo.rename(self.home / "retired")
+        return result
+
+    def hook(self, *args, **kwargs):
+        return self.cmd(decisions.BASH, HOOK, self.link, *args, **kwargs)
+
+    def test_migration_reads_all_committed_files_without_checkout(self):
+        self.m.write("archives/old.md", "Archived evidence")
+        self.m.git("-C", self.m.repo, "add", ".")
+        self.m.commit()
+        rev = self.m.git("-C", self.m.repo, "rev-parse", "main").strip()
+        self.m.write("CORE.md", "Uncommitted")
+        self.adopt()
+        status = self.sql("status")
+        self.assertEqual((status["primary"], status["revision"], status["files"], status["decisions"]),
+                         (True, rev, 5, 1))
+        self.assertIn("Use A.", self.hook("core", input="{}"))
+        self.assertIn("Archived evidence", self.hook("lookup", "archives/old.md"))
+        self.assertIn("shell.md", self.hook("lookup", input='{"prompt":"experience"}'))
+
+    def test_startup_before_first_collection_excludes_replaced_files(self):
+        self.adopt()
+        self.m.env.update(CODEX_HOME=str(self.home / ".codex"), CLAUDE_CONFIG_DIR=str(self.home / ".claude"),
+                          GHQ_ROOT=str(self.home / "repositories"), XDG_DATA_HOME=str(self.home / "data"),
+                          XDG_STATE_HOME=str(self.home / ".local/state"))
+        cwd = self.home / "outside"
+        folder = cwd / "docs/evidence"
+        folder.mkdir(parents=True)
+        old = folder / "old.md"
+        old.write_text("before")
+        collector = [sys.executable, BIN / "memory-collector"]
+        self.cmd(*collector, "enable")
+        self.hook(input=json.dumps({"cwd": str(cwd)}))
+        log = self.home / ".codex/sessions/current.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(json.dumps({"type":"session_meta", "payload":{"cwd":str(cwd), "id":"current"}}) + "\n")
+        temp = folder / "replacement"
+        temp.write_text("before and after")
+        temp.replace(old)
+        (folder / "new.md").write_text("new")
+        self.cmd(*collector, "once")
+        db = sqlite3.connect(self.home / ".local/state/agent-memory/history.sqlite3")
+        self.addCleanup(db.close)
+        self.assertEqual([Path(row[0]).name for row in db.execute("SELECT source FROM events")], ["new.md"])
+
+    def test_corrupt_database_blocks_lookup_and_patch_without_touching_git(self):
+        result = self.sql("adopt", self.m.repo)
+        draft = self.home / "draft"
+        rev = self.sql("checkout", draft)["revision"]
+        (draft / "shell.md").write_text("Replacement.")
+        patch = self.home / "patch"
+        patch.write_text(self.cmd(sys.executable, SQLITE, "diff", rev, draft, "shell.md"))
+        Path(result["db"]).write_bytes(b"broken")
+        self.assertIn("personal-memory-warning", self.hook("core", input="{}"))
+        self.hook("lookup", "CORE.md", ok=False)
+        self.cmd(decisions.BASH, BIN / "memory-write-finish.sh", "--patch", self.m.repo,
+                 rev, patch, "memory: replacement", "shell.md", ok=False)
+        self.assertEqual(rev, self.m.git("-C", self.m.remote, "rev-parse", "main").strip())
+        self.assertTrue(patch.exists())
+
+    def test_scoped_decisions_update_immediately_and_restore_creates_new_revision(self):
+        base = self.adopt()["revision"]
+        scope = ["--scope", "project:demo"]
+        self.cmd(sys.executable, decisions.CLI, "set", decisions.KEY, *scope, input="Use B.")
+        self.assertEqual(self.m.cli("get", decisions.KEY, *scope), "Use B.\n")
+        self.assertEqual(self.m.cli("get", decisions.KEY), "Use A.\n")
+        selected = self.sql("status")["revision"]
+        self.m.cli("unset", decisions.KEY, *scope)
+        self.assertEqual(self.m.cli("get", decisions.KEY, *scope), "Use A.\n")
+        self.cmd(sys.executable, SQLITE, "restore", selected, "--base", base, ok=False)
+        self.sql("restore", selected, "--base", self.sql("status")["revision"])
+        self.assertEqual(self.m.cli("get", decisions.KEY, *scope), "Use B.\n")
+        self.assertEqual(len(self.sql("revisions")), 4)
+
+    def test_missing_database_cannot_reactivate_git(self):
+        result = self.sql("adopt", self.m.repo)
+        db = Path(result["db"])
+        db.rename(db.with_suffix(".saved"))
+        self.hook("lookup", "CORE.md", ok=False)
+        self.m.cli("set", decisions.KEY, "--scope", "global", value="Use B.", status=2)
+        self.assertIn("Use A.", self.m.git("-C", self.m.repo, "show", "main:CORE.md"))
+        self.assertFalse(db.exists())
+
+    def test_patch_is_atomic_and_rejects_unlisted_documents_or_stale_revision(self):
+        self.adopt()
+        draft = self.home / "draft"
+        rev = self.sql("checkout", draft)["revision"]
+        (draft / "extra.md").write_text("Added")
+        (draft / "shell.md").write_text("# Shell\n\nNew experience.")
+        patch = self.home / "patch"
+        paths = ["shell.md", "extra.md"]
+        patch.write_text(self.cmd(sys.executable, SQLITE, "diff", rev, draft, *paths))
+        save = [decisions.BASH, BIN / "memory-write-finish.sh", "--patch", self.link,
+                rev, patch, "memory: record experience"]
+        self.cmd(*save, "shell.md", ok=False)
+        self.assertEqual(self.sql("status")["revision"], rev)
+        self.cmd(*save, *paths)
+        self.assertIn("Added", self.hook("lookup", "extra.md"))
+        self.cmd(*save, *paths, ok=False)
+        audit = json.loads(self.cmd(sys.executable, BIN / "memory-cases.py", "audit"))
+        self.assertIn("New experience.", [x["excerpt"] for x in audit["catalog"]])
+        self.cmd(sys.executable, BIN / "memory-cases.py", "ack", audit["fingerprint"])
+        self.assertEqual(json.loads(self.cmd(sys.executable, BIN / "memory-cases.py", "audit"))["status"], "unchanged")
+
+        saved = self.sql("status")["revision"]
+        self.sql("restore", rev, "--base", saved)
+        recovered = self.home / "recovered"
+        self.sql("checkout", recovered)
+        self.assertEqual((recovered / "shell.md").read_text(), "# Shell\n\nAn experience.\n")
+        self.assertFalse((recovered / "extra.md").exists())
+        self.sql("restore", saved, "--base", self.sql("status")["revision"])
+        self.assertIn("Added", self.hook("lookup", "extra.md"))
+
+    def test_invalid_decision_and_sensitive_body_leave_no_revision(self):
+        self.adopt()
+        self.m.cli("set", decisions.KEY, "--scope", "global", value="token: " + "x" * 12, status=2)
+        draft = self.home / "draft"
+        rev = self.sql("checkout", draft)["revision"]
+        (draft / "shell.md").write_text(decisions.MARK + "Conflicting value.\n")
+        patch = self.home / "patch"
+        patch.write_text(self.cmd(sys.executable, SQLITE, "diff", rev, draft, "shell.md"))
+        self.cmd(decisions.BASH, BIN / "memory-write-finish.sh", "--patch", self.link,
+                 rev, patch, "memory: invalid", "shell.md", ok=False)
+        self.assertEqual(self.sql("status")["revision"], rev)
+
+    def test_github_variant_uses_one_snapshot_for_project_lookup(self):
+        project = self.home / "project"
+        self.m.git("init", "-q", project)
+        self.m.git("-C", project, "remote", "add", "origin", "git@github.com:Team/Demo.git")
+        self.m.write("projects/github.com-team-demo.md", "---\nrepository: github.com/team/demo\n---\nChosen.\n")
+        self.m.write("projects/repo-abc.md", "---\nrepository: github.com/team/other\n---\nOther.\n")
+        self.m.git("-C", self.m.repo, "add", ".")
+        self.m.commit()
+        self.adopt()
+        event = json.dumps({"cwd": str(project)})
+        self.assertEqual(self.hook("slug", input=event).strip(), "github.com-team-demo")
+        for mode in ("startup", "project"):
+            output = self.hook(mode, input=event)
+            self.assertIn("Chosen.", output)
+            self.assertNotIn("Other.", output)
+
+    def test_history_is_limited_to_identified_project_and_honors_opt_out(self):
+        project = self.home / "project"
+        self.m.git("init", "-q", project)
+        self.m.git("-C", project, "config", "agentMemory.projectId", "demo")
+        self.adopt()
+        prompt = json.dumps({"cwd": str(project), "prompt": "jasmine"})
+        slug = self.hook("slug", input=prompt).strip()
+        self.assertTrue(slug.startswith("repo-"))
+        for name, note in ((slug, "jasmine tea"), ("elsewhere", "jasmine flower")):
+            path = self.home / "note.md"
+            path.write_text(note)
+            self.sql("--project", name, "ingest", "note", "tea", path)
+        output = self.hook("lookup", input=prompt)
+        self.assertIn("jasmine tea", output)
+        self.assertIn("参考資料", output)
+        self.assertNotIn("jasmine flower", output)
+        self.m.env["AGENT_HISTORY_DB"] = ""
+        self.assertNotIn("jasmine tea", self.hook("lookup", input=prompt))
+
+    def test_missing_marker_does_not_route_writes_to_git(self):
+        db = Path(self.sql("adopt", self.m.repo)["db"])
+        db.with_suffix(".active").rename(db.with_suffix(".hidden"))
+        self.m.cli("set", decisions.KEY, "--scope", "global", value="Use C.", status=2)
+        self.assertIn("Use A.", self.m.git("-C", self.m.repo, "show", "main:CORE.md"))
+
+    def test_backup_does_not_copy_unrelated_sqlite_files(self):
+        path = self.home / "unrelated.sqlite3"
+        db = sqlite3.connect(path)
+        db.execute("create table unrelated(id integer not null primary key)")
+        db.close()
+        destination = self.home / "backup"
+        self.cmd(sys.executable, SQLITE, "--db", path, "backup", destination, ok=False)
+        self.assertFalse(destination.exists())
+
+    def test_backup_includes_pinned_body_after_later_edits(self):
+        self.m.write("shell.md", "Old experience.\n" * 1200)
+        self.m.commit()
+        result = self.adopt()
+        out = json.loads(self.hook("lookup", "shell.md"))["hookSpecificOutput"]["additionalContext"]
+        command = shlex.split(out.splitlines()[-1])
+        self.m.cli("set", decisions.KEY, "--scope", "global", value="Use C.")
+        self.assertEqual(self.cmd(*command), "Old experience.\n" * 1200)
+        backup = self.home / "saved.sqlite3"
+        self.sql("--db", result["db"], "backup", backup)
+        self.m.cli("set", decisions.KEY, "--scope", "global", value="Use D.")
+        os.replace(backup, result["db"])
+        self.assertEqual(self.m.cli("get", decisions.KEY), "Use C.\n")
+        self.assertEqual(len(self.sql("revisions")), 2)
+
+    def test_adoption_rejects_unfinished_queue_and_preserves_source(self):
+        queue = self.m.repo / ".git/memory-write-jobs"
+        queue.mkdir()
+        (queue / "pending").write_text("unfinished")
+        self.cmd(sys.executable, SQLITE, "adopt", self.m.repo, ok=False)
+        self.assertEqual(self.sql("status")["backend"], "git")
+        self.assertEqual((queue / "pending").read_text(), "unfinished")
+
+
+if __name__ == "__main__":
+    unittest.main()

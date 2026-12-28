@@ -15,6 +15,6 @@
     "compact": {"unsupported": "圧縮完了イベントがない"},
     "before": {"native": "agy-safety-hook"},
     "readback": ["PostToolUse:run_command outward-readback-capture", "PostInvocation outward-readback-emit"],
-    "monitor": {"unsupported": "終了時に実行中のタスクを確定できない"}
+    "monitor": ["Stop kata-pending"]
   }
 }

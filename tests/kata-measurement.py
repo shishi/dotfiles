@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -23,7 +25,7 @@ class MeasurementTest(unittest.TestCase):
     def invoke(self, script, args, payload=None, env=None):
         return subprocess.run([sys.executable, script, *args], text=True, capture_output=True,
                               input=json.dumps(payload) if payload is not None else '',
-                              env={**os.environ, **(env or {})})
+                              env={**os.environ, 'CODEX_HOME': str(self.root), **(env or {})})
 
     def record(self, **event):
         result = self.invoke(RECORD, ['--file', self.events], event)
@@ -34,6 +36,269 @@ class MeasurementTest(unittest.TestCase):
                                      '--compare', 'scoped,full,upstream-equivalent'])
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+    def command(self, *, session='s', exit_code=0, moment=None):
+        log = self.root / 'sessions' / f'rollout-test-{session}.jsonl'
+        log.parent.mkdir(exist_ok=True)
+        target = self.root / 'private-target'
+        if not target.exists():
+            target.write_text('version 1')
+        item = {'type': 'CommandExecution', 'exit_code': exit_code, 'command': ['private-check'],
+                'status': 'completed' if exit_code == 0 else 'failed', 'aggregated_output': 'private output'}
+        rows = [{'type': 'session_meta', 'payload': {'id': session}},
+                {'type': 'event_msg', 'timestamp': moment or time.time(),
+                 'payload': {'type': 'item_completed', 'item': item}}]
+        log.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        return {'status': 'pass', 'evidence': str(log), 'line': 2, 'targets': [str(target)]}
+
+    def test_registered_reviews_need_passes_and_an_independent_result(self):
+        self.record(run_id='r', harness='codex', session_id='s', status='running',
+                    required_checks=['release'], review_target_ids=['deploy'])
+        self.record(run_id='review', harness='codex', session_id='other', parent_run_id='r', status='running')
+        self.record(run_id='r', review_gate=dict(target_id='deploy', attempt=1, spec='pass', correctness='fail'))
+        close = dict(run_id='r', status='done', tests={'status':'pass'}, acceptance='pass')
+        check = {**self.command(session='other'), 'source_run_id':'review'}
+        self.record(**close, checks={'release':check})
+        self.assertTrue(self.pending())
+        self.record(run_id='r', review_gate=dict(target_id='deploy', attempt=2, spec='pass', correctness='pass'))
+        self.record(**close, checks={'release':self.command()})
+        self.assertTrue(self.pending())
+        self.record(**close, checks={'release':check})
+        self.assertFalse(self.pending())
+        Path(check['targets'][0]).write_text('updated after review')
+        updated = {**self.command(session='other'), 'source_run_id':'review'}
+        self.record(**close, checks={'release':updated})
+        self.assertIn('review_outdated', self.pending()[0]['issues'])
+
+    def test_one_execution_cannot_replace_multiple_required_checks(self):
+        self.record(run_id='r', harness='codex', session_id='s', status='running', required_checks=['a','b'])
+        proof = self.command()
+        self.record(run_id='r', status='done', tests={'status':'pass'}, acceptance='pass',
+                    checks={'a':proof, 'b':proof})
+        self.assertTrue(self.pending())
+
+    def test_a_shorter_plan_cannot_complete_a_partial_migration(self):
+        self.record(run_id='r', task_id='t', playbook='feature', status='running', harness='codex', session_id='s',
+                    required_checks=['import', 'collect'])
+        self.record(run_id='r', required_checks=['storage'])
+        self.record(run_id='r', required_checks=['import'])
+        close = self.invoke(RECORD, ['--file', self.events], {
+            'run_id': 'r', 'status': 'done', 'acceptance': 'pass',
+            'checks': {'import': self.command()}})
+        self.assertEqual(self.report()['tasks']['t']['statuses'], ['partial'])
+        self.assertEqual(json.loads(close.stdout)['outstanding'], {'collect': 'missing', 'storage': 'missing'})
+        self.assertEqual(json.loads(self.events.read_text().splitlines()[-1])['acceptance'], 'unavailable')
+        self.assertNotIn('private', self.events.read_text() + close.stdout + close.stderr)
+
+    def test_a_feature_needs_a_prior_baseline_even_when_no_checks_are_sent(self):
+        self.record(run_id='root', session_id='s', playbook='feature', status='running')
+        self.record(run_id='root', status='done', acceptance='pass')
+        self.assertEqual(json.loads(self.events.read_text().splitlines()[-1])['status'], 'partial')
+
+    def pending(self, session='s'):
+        result = self.invoke(RECORD, ['--file', self.events, '--pending', session])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    def test_pending_only_tracks_registered_root_changes_for_this_session(self):
+        self.events.write_text('{"session_id":"s","run_id":"old","playbook":"feature","status":"running"}\n')
+        self.record(session_id='s', run_id='read', playbook='investigation', status='running')
+        self.record(session_id='s', run_id='child', parent_run_id='read', playbook='feature', status='running')
+        self.record(session_id='other', run_id='another', required_checks=['other'])
+        self.assertEqual(self.pending(), [])
+        self.record(session_id='s', run_id='change', harness='codex', playbook='feature', status='running')
+        self.assertEqual(self.pending()[0]['issues'], ['no_baseline'])
+        self.assertEqual(self.pending()[0].get('status'), 'running')
+        self.record(run_id='change', required_checks=['save'])
+        for status in ['running', 'partial', 'error', 'blocked', 'cancelled', 'done']:
+            with self.subTest(status=status):
+                self.record(run_id='change', status=status)
+                pending = self.pending()
+                self.assertEqual([p['outstanding'] for p in pending], [{'save': 'missing'}])
+                self.assertEqual('recorded_at' in pending[0], status in ('blocked', 'cancelled'))
+        self.record(run_id='change', status='done', acceptance='pass', tests={'status': 'pass'},
+                    checks={'save': self.command()})
+        self.assertEqual(self.pending(), [])
+        self.record(run_id='change', required_checks=['restore'])
+        self.assertEqual(self.pending()[0]['outstanding'], {'restore': 'missing'})
+
+    def test_pending_survives_attempts_to_relabel_a_root_as_a_delegate(self):
+        self.record(session_id='s', run_id='r', status='running', required_checks=['enable'])
+        self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'parent_run_id': 'other', 'status': 'done'})
+        self.assertEqual([p['outstanding'] for p in self.pending()], [{'enable': 'missing'}])
+
+    def test_change_registration_requires_an_observable_session(self):
+        for field in [{'playbook': 'feature', 'status': 'running'}, {'required_checks': ['apply']}]:
+            start = self.invoke(RECORD, ['--file', self.events], {'run_id':'r', 'harness':'agy', **field},
+                                {'ANTIGRAVITY_CONVERSATION_ID': ''})
+            self.assertEqual(start.returncode, 2)
+            self.assertFalse(self.events.exists())
+        start = self.invoke(RECORD, ['--file', self.events], {'run_id':'r', 'harness':'agy', **field},
+                            {'ANTIGRAVITY_CONVERSATION_ID': 'actual-session'})
+        self.assertEqual(json.loads(start.stdout)['session_id'], 'actual-session')
+
+    def test_retry_cannot_remove_an_obligation_by_omitting_status(self):
+        self.record(session_id='s', task_id='t', run_id='r', status='running', required_checks=['save'])
+        self.record(session_id='s', task_id='t', run_id='second', required_checks=['deploy'])
+        self.assertEqual(self.pending()[0]['outstanding'], {'deploy': 'missing', 'save': 'missing'})
+
+    def test_pause_rejects_a_claude_tool_failure_and_a_summary(self):
+        home = {'CLAUDE_CONFIG_DIR': str(self.root)}
+        log = self.root / 'projects/s.jsonl'
+        log.parent.mkdir()
+        self.record(session_id='s', run_id='r', harness='claude', status='running', required_checks=['save'])
+        header = {'type': 'user', 'sessionId': 's', 'timestamp': time.time()}
+        rows = [{**header, 'isCompactSummary': True, 'message': {'content': 'private summary'}},
+                {**header, 'message': {'content': [{'type': 'tool_result', 'is_error': True}]}}]
+        log.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        for status, reason, line in [('cancelled', 'user_stop', 1), ('blocked', 'authentication_required', 2)]:
+            pause = {'reason': reason, 'evidence': str(log), 'line': line}
+            self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': status, 'pause': pause}, home)
+            self.assertTrue(self.pending())
+
+    def test_claude_reports_only_its_observed_synchronous_tool_status(self):
+        self.record(session_id='s', run_id='r', harness='claude', required_checks=['check'])
+        log = self.root / 'projects/s.jsonl'
+        log.parent.mkdir()
+        target = self.root / 'version'
+        target.write_text('tested')
+        row = {'type': 'user', 'sessionId': 's', 'timestamp': time.time(),
+               'message': {'content': [{'type': 'tool_result', 'tool_use_id': 'test'}]},
+               'toolUseResult': {'stdout': 'ok', 'stderr': '', 'interrupted': False}}
+        log.write_text(json.dumps(row) + '\n')
+        check = {'status': 'pass', 'evidence': str(log), 'line': 1, 'targets': [str(target)]}
+        self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'done', 'tests': {'status': 'pass'},
+                    'acceptance': 'pass', 'checks': {'check': check}}, {'CLAUDE_CONFIG_DIR': str(self.root)})
+        last = json.loads(self.events.read_text().splitlines()[-1])
+        self.assertEqual(last['status'], 'done')
+        self.assertNotIn('exit_code', last['checks']['check'])
+
+    def test_claude_child_requires_matching_agent_and_parent(self):
+        self.record(session_id='s', run_id='r', harness='claude', required_checks=['check'])
+        self.record(session_id='child', parent_session_id='s', run_id='worker', parent_run_id='r', harness='claude')
+        log = self.root / 'projects/subagents/agent-child.jsonl'
+        log.parent.mkdir(parents=True)
+        target = self.root / 'version'
+        target.write_text('tested')
+        for session, agent, expected in [('s', 'another', 'partial'), ('other', 'child', 'partial'), ('s', 'child', 'done')]:
+            row = {'type': 'user', 'sessionId': session, 'agentId': agent, 'timestamp': time.time(),
+                   'message': {'content': [{'type': 'tool_result', 'tool_use_id': 'test'}]},
+                   'toolUseResult': {'stdout': 'ok', 'stderr': '', 'interrupted': False}}
+            log.write_text(json.dumps(row) + '\n')
+            check = {'status': 'pass', 'source_run_id': 'worker', 'evidence': str(log), 'line': 1, 'targets': [str(target)]}
+            self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'done', 'tests': {'status': 'pass'},
+                        'acceptance': 'pass', 'checks': {'check': check}}, {'CLAUDE_CONFIG_DIR': str(self.root)})
+            self.assertEqual(json.loads(self.events.read_text().splitlines()[-1])['status'], expected)
+
+    def test_pause_rejects_antigravity_user_input_in_the_current_conversation(self):
+        transcript = self.root / '.gemini/antigravity-cli/brain/s/.system_generated/logs/transcript.jsonl'
+        transcript.parent.mkdir(parents=True)
+        self.record(session_id='s', run_id='r', harness='agy', status='running', required_checks=['save'])
+        transcript.write_text(json.dumps({'type': 'USER_INPUT', 'source': 'USER_EXPLICIT',
+                                          'created_at': time.time()}) + '\n')
+        pause = {'reason': 'user_stop', 'evidence': str(transcript), 'line': 1}
+        result = self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause},
+                             {'HOME': str(self.root), 'USERPROFILE': str(self.root)})
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(self.pending())
+
+    def test_pause_rejects_opencode_user_and_synthetic_messages(self):
+        directory = self.root / 'opencode'
+        directory.mkdir()
+        self.record(session_id='s', run_id='r', harness='opencode', status='running', required_checks=['save'])
+        with sqlite3.connect(directory / 'opencode.db') as db:
+            db.execute('CREATE TABLE session_message (session_id, id, type, time_created)')
+            for kind in ['synthetic', 'user']:
+                db.execute('INSERT INTO session_message VALUES (?,?,?,?)', ('s', kind, kind, time.time() * 1000))
+        db.close()
+        for kind in ['synthetic', 'user']:
+            pause = {'reason': 'user_stop', 'message_id': kind}
+            result = self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause},
+                                 {'XDG_DATA_HOME': str(self.root)})
+            self.assertEqual(result.returncode, 0)
+            self.assertTrue(self.pending())
+
+    def test_pause_needs_a_current_event_from_the_same_session(self):
+        home = {'CODEX_HOME': str(self.root)}
+        log = self.root / 'sessions/rollout-test-s.jsonl'
+        log.parent.mkdir()
+        self.record(session_id='s', run_id='r', harness='codex', status='running', required_checks=['save'])
+        rows = [{'type': 'session_meta', 'payload': {'id': 's'}},
+                {'type': 'event_msg', 'timestamp': 1, 'payload': {'type': 'user_message'}},
+                {'type': 'event_msg', 'timestamp': time.time(), 'payload': {'type': 'error', 'message': 'private'}},
+                {'type': 'event_msg', 'timestamp': time.time(), 'payload': {'type': 'user_message', 'message': 'private'}},
+                {'type': 'event_msg', 'timestamp': time.time(), 'payload': {'type': 'turn_aborted', 'reason': 'interrupted'}}]
+        log.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        for status, reason, line, allowed in [('cancelled', 'user_stop', 2, False),
+                                               ('cancelled', 'user_stop', 3, False),
+                                               ('blocked', 'approval_required', 4, False),
+                                               ('blocked', 'external_blocker', 3, False),
+                                               ('cancelled', 'user_stop', 4, False),
+                                               ('cancelled', 'user_stop', 5, True)]:
+            with self.subTest(reason=reason, line=line):
+                pause = {'reason': reason, 'evidence': str(log), 'line': line}
+                self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': status, 'pause': pause}, home)
+                self.assertEqual(not self.pending(), allowed)
+        self.assertNotIn('private', self.events.read_text())
+        self.assertNotIn(str(log), self.events.read_text())
+        self.record(run_id='r', status='running')
+        self.assertEqual(self.pending()[0]['outstanding'], {'save': 'missing'})
+        resumed = self.invoke(RECORD, ['--file', self.events, '--recoverable', 's'])
+        self.assertIn('running', resumed.stdout)
+        self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause}, home)
+        self.assertTrue(self.pending())
+        rows[0]['payload']['id'] = 'other'
+        log.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause}, home)
+        self.assertEqual(self.pending()[0]['outstanding'], {'save': 'missing'})
+
+    def test_a_retry_keeps_the_task_requirements_without_inheriting_passes(self):
+        self.record(run_id='first', task_id='t', session_id='s', status='running', required_checks=['restart'])
+        proof = {'status': 'pass', 'exit_code': 0, 'evidence': str(self.events)}
+        self.record(run_id='first', status='partial', checks={'restart': proof})
+        self.record(run_id='second', task_id='t', harness='codex', session_id='s', status='running', required_checks=['save'])
+        close = self.invoke(RECORD, ['--file', self.events], {
+            'run_id': 'second', 'status': 'done', 'acceptance': 'pass', 'checks': {'save': self.command()}})
+        self.assertEqual(json.loads(close.stdout)['outstanding'], {'restart': 'missing'})
+
+    def test_an_unverified_acceptance_or_failed_suite_prevents_completion(self):
+        self.record(run_id='r', session_id='s', harness='codex', required_checks=['save'])
+        proof = self.command()
+        for metadata in [{}, {'acceptance': 'pass'}, {'acceptance': 'unavailable'}, {'acceptance': 'fail'},
+                         {'acceptance': 'pass', 'tests': {'failed': 1, 'status': 'pass'}},
+                         {'acceptance': 'pass', 'tests': {'status': 'unavailable'}}]:
+            with self.subTest(metadata=metadata):
+                self.record(run_id='r', status='done', checks={'save': proof}, **metadata)
+                self.assertEqual(json.loads(self.events.read_text().splitlines()[-1])['status'], 'partial')
+
+    def test_final_evidence_must_support_every_check_in_this_run(self):
+        self.record(run_id='r', session_id='s', harness='codex', status='running', required_checks=['deploy'])
+        self.record(run_id='other', session_id='other', harness='codex', required_checks=['unrelated'])
+        self.record(run_id='worker', session_id='worker', harness='codex', parent_run_id='r')
+        old = self.root / 'private-plan'
+        old.write_text('private plan')
+        def finish(check, expected):
+            self.record(run_id='r', status='done', acceptance='pass', tests={'status': 'pass'}, checks={'deploy': check})
+            event = json.loads(self.events.read_text().splitlines()[-1])
+            self.assertEqual(event['status'], 'done' if expected == 'pass' else 'partial')
+            self.assertEqual(event['acceptance'], expected)
+            return event['checks']['deploy']
+        finish({'status': 'pass', 'evidence': str(old), 'exit_code': 0}, 'unavailable')
+        finish({**self.command(exit_code=1), 'exit_code': 0}, 'fail')
+        finish(self.command(moment=1), 'unavailable')
+        finish({**self.command(), 'targets': []}, 'unavailable')
+        finish({**self.command(), 'status': 'fail'}, 'fail')
+        finish({**self.command(), 'status': 'unavailable'}, 'unavailable')
+        finish({**self.command(session='other'), 'source_run_id': 'other'}, 'unavailable')
+        finish(self.command(session='other'), 'unavailable')
+        check = {**self.command(session='worker'), 'source_run_id': 'worker'}
+        result = finish(check, 'pass')
+        self.assertIn('sha256', result)
+        self.assertIn('target_sha256', result)
+        self.assertEqual(result['source_run_id'], 'worker')
+        self.assertNotIn('private', self.events.read_text())
+        os.utime(check['targets'][0], (time.time()+1, time.time()+1))
+        finish(check, 'unavailable')
 
     def test_opencode_review_and_reported_usage_remain_attributed(self):
         model = 'opencode/muse-ember-1.1-free'
@@ -59,7 +324,7 @@ class MeasurementTest(unittest.TestCase):
                          [[model] for model in models])
 
     def test_cumulative_usage_preserves_separate_review_and_status(self):
-        self.record(task_id='t1', run_id='r1', harness='codex', started_at=100,
+        self.record(task_id='t1', run_id='r1', harness='codex', session_id='s', started_at=100,
                     context_mode='scoped', skills=['kata-mode'], playbook='feature', status='running')
         self.record(run_id='r1', event_id='inc1', usage={'input_tokens': 50, 'output_tokens': 10})
         self.record(run_id='r1', usage={'input_tokens': 90, 'output_tokens': 20, 'kind': 'cumulative'},
@@ -323,6 +588,16 @@ class MeasurementTest(unittest.TestCase):
         config.write_text(json.dumps({'measurement': {'enabled': False, 'eventsFile': str(self.events)}}))
         result = self.invoke(script, [], {'run_id': 'r2'})
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.events.read_text(encoding='utf-8'), raw)
+        scratch = self.root / '.local/state/kata/checks.jsonl'
+        home = {'HOME': str(self.root), 'USERPROFILE': str(self.root)}
+        start = self.invoke(script, [], {'run_id': 'r2', 'required_checks': ['deploy'],
+                                         'usage': {'total_tokens': 123}, 'session_id': 's'}, home)
+        self.assertEqual(start.returncode, 0, start.stderr)
+        self.invoke(script, [], {'run_id': 'r2', 'status': 'done', 'acceptance': 'pass'}, home)
+        pending = self.invoke(script, ['--pending', 's'], env=home)
+        self.assertEqual(json.loads(pending.stdout)['outstanding'], {'deploy': 'missing'})
+        self.assertNotIn('usage', scratch.read_text())
         self.assertEqual(self.events.read_text(encoding='utf-8'), raw)
 
 

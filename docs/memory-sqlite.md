@@ -1,6 +1,6 @@
 # SQLite に作業履歴を保存して端末間で統合する
 
-各端末で独立した DB を使います。個人記憶を SQLite から読む設定と、会話や作業資料を蓄積する設定は独立しています。以下は dotfiles のルートから実行します。
+各端末で独立した DB を使います。個人記憶と作業履歴は別々の SQLite ファイルに保存します。以下は dotfiles のルートから実行します。
 
 ## 実行環境を確認する
 
@@ -18,6 +18,58 @@ Python 3.14 以降の `sqlite3` と `compression.zstd` を使います。SQLite 
 `doctor` は保存先と同じディレクトリに一時 DB を作り、実際の保存・圧縮・別接続からの日本語検索・ロールバックを試します。`"ok": true` と実行時の版を確認します。失敗したら Python の配布元と書き込み権限を確認し、同じ検査を再実行します。既定は `~/.local/state/agent-memory/history.sqlite3` です。別の保存先はサブコマンドの前に `--db PATH` で指定します。自分だけが読み書きできるローカルディレクトリを使い、ネットワークドライブや同期フォルダーに DB を置かないでください。
 
 ## 既存の個人記憶を引き継ぐ
+
+移行元の `main` に未保存の編集や未同期の変更がないことを確認します。保存処理を終えてから、非公開の場所に全履歴の控えを作ります。作業中のほかの端末も含め、以後の個人記憶は端末ごとに独立します。旧 Git との自動同期は止まります。履歴用の `sync` は個人記憶 DB を同期しません。自動収集の開始時刻、作業先、会話の親子関係などの収集管理情報も端末内に残ります。
+
+```sh
+umask 077
+mkdir -p ~/.local/state/agent-memory
+git -C ~/.agent-shared/memory status -sb
+git -C ~/.agent-shared/memory bundle create ~/.local/state/agent-memory/before-adopt.bundle main
+git -C ~/.agent-shared/memory bundle verify ~/.local/state/agent-memory/before-adopt.bundle
+python3 agent-shared/bin/memory-sqlite adopt ~/.agent-shared/memory
+python3 agent-shared/bin/memory-sqlite status
+```
+
+`primary` が `true` で、版・ファイル数・決定数が移行元と一致することを確認します。`adopt` は現在の確定版を `~/.local/state/agent-memory/personal.sqlite3` に保存し、照合後に `personal.active` を作ります。移行前の履歴は控えに残ります。以後は起動と検索、決定と文書の更新にこの DB を使います。記憶用の Git リポジトリとホームの旧リンクは不要です。プロジェクトの判別には作業先の Git 設定を使います。
+
+### 作業履歴の収集を始める
+
+```sh
+python3 agent-shared/bin/memory-collector enable
+python3 agent-shared/bin/memory-collector once
+python3 agent-shared/bin/memory-collector status
+systemctl --user enable --now "$HOME/.agent-shared/bin/memory-collector.service" "$HOME/.agent-shared/bin/memory-collector.timer"
+systemctl --user is-active memory-collector.service memory-collector.timer
+```
+
+最初の `enable` が開始時刻を記録します。それ以降に始まる新しい会話から収集します。以前から開いている会話とその子は、再開しても対象外です。再度 `enable` を実行しても開始時刻は変わりません。
+
+最後の 2 行は systemd を使う Linux 用です。ユーザーサービスが起動時から 60 秒ごとに読みます。前回の処理が続いている場合は終了を待ちます。ほかの環境では `python3 agent-shared/bin/memory-collector watch` を同じ利用者で起動します。サービスだけを止めると、タイマーが約 60 秒後に起動し直します。全体を停止するときは Linux では `systemctl --user disable --now memory-collector.timer memory-collector.service`、端末で起動した場合は Ctrl+C を使います。
+
+収集対象は Codex と Claude Code の親子の会話ログ、OpenCode のセッション DB、Antigravity CLI の全文ログです。発言、進捗、ツールの呼び出しと結果を取り込みます。作業先では `docs/evidence`、`.agents/plans`、`docs/kata` を読みます。`docs/superpowers` と `doc/superpowers`、`docs/plans`、`.handoff.md` も対象です。Claude Code と Codex の計画に加え、状態ディレクトリの `agent-notes` と `kata-research` も読みます。`spec.md` と `acceptance.md` がそろった `notes/stage-*` の資料と検証結果も収集します。収集先は、有効化後に始まった会話の作業先に限ります。作業先で最初の対象会話が始まった後に作成された資料を、更新ごとに全文保存します。既存資料への追記や、作成時刻を取得できないファイルは除外します。有効化時に既存資料のパスのハッシュを記録し、同じ場所に別ファイルを移して保存した場合も除外します。未登録の作業先では、通常の起動フックが最初に既存資料を確認します。起動フックを通らない作業先や、既存の収集 DB にこの機能を初めて適用するときは、最初の確認までに作られた資料も除外します。
+
+資料に問題があるときは `memory-collector pause-materials` で資料だけを止め、`memory-collector resume-materials` で再開します。会話とツール結果は収集を続けます。`status` の `materials` が `paused` の間は、未処理件数に資料を含みません。
+
+`agent-notes` は Markdown の冒頭の YAML または JSON の `cwd` に作業先の絶対パスを指定できます。同じ作業先で古い会話に追記があったときは、次の新しい親会話が始まるまで、会話 ID が分からない資料を除外します。古い会話のツールが実行中なら、終了後に始まる親会話から収集を再開します。独立したメモには対象の会話 ID を `session_id` で示すか、対象の作業先を指定します。その他の場所は `~/.config/agent-memory/materials.json` に `[{"cwd":"~/work/demo","path":"~/other/summary.md"}]` のように登録します。kata の実行記録は専用の検索 `python3 agent-shared/bin/memory-sqlite --project private-kata search --all 検索語` で参照できます。
+
+秘密情報の疑いがある記録は保存しません。非公開の推論、内部状態、添付バイナリも対象外です。秘密の検査は既知の形式に限られます。収集前に消えた記録や上書きされた内容は復元できません。
+
+`status` の `records` は保存済みの種類別件数、`skipped` は秘密情報の疑いで除外した記録数、`excluded` は対象外のファイル数です。`pending` は更新のある未収集のファイル数です。`failed` が 0 以外なら `errors` で対象と原因を調べ、修正後の収集で再確認します。サービスの稼働は別に確認します。
+
+履歴を読み込んでよい環境では、移行後に既定の履歴 DB があれば入力時に同じプロジェクトの抜粋を返します。識別できなかった資料は自動では渡しません。履歴をモデルに渡さない環境では `AGENT_HISTORY_DB` を空文字列に設定してから起動してください。OpenCode のモデル別の制限も引き続き適用されます。
+
+### 個人記憶を復旧する
+
+```sh
+python3 agent-shared/bin/memory-sqlite --db ~/.local/state/agent-memory/personal.sqlite3 backup ~/personal-backup.sqlite3
+python3 agent-shared/bin/memory-sqlite revisions
+python3 agent-shared/bin/memory-sqlite restore <戻したい版> --base <現在の版>
+```
+
+バックアップの出力先には新しいファイル名を指定します。復元は過去の内容を新しい版として保存します。読み取り不能なら書き込みを止め、破損した DB と付随ファイルを別の非公開ディレクトリに保全します。検証済みのバックアップを `personal.sqlite3` として所有者だけが読み書きできる状態で戻します。`personal.active` が欠けている場合は同じ権限で空ファイルを作り、`status` で版を確認してから再開します。
+
+## 移行前の端末で Git と SQLite を併用する
 
 フックと保存コマンドが使う `python3` で `doctor` が成功することを確認します。次の操作で、この端末ではセッション開始時と入力ごとの検索時に SQLite から記憶を読みます。本文を指定して取得するときや、決定を参照・更新するときも SQLite を使います。
 
@@ -89,7 +141,7 @@ git config --local agentMemory.projectId demo
 export AGENT_HISTORY_DB="$HOME/.local/state/agent-memory/history.sqlite3"
 ```
 
-入力中のかぎ括弧内の語、漢字・カタカナの連続、英数字の識別子から長い順に最大 3 語を選びます。該当する語がなければ入力全体で検索します。同じプロジェクトから最大 3 件の抜粋を参考資料として渡します。同じ語に一致する場合は作業資料を優先し、時刻がない資料どうしは登録の新しい順に並べます。1 秒以内に取得できない場合は従来の記憶検索を続けます。無効化するには変数を解除して新しい会話を始めます。過去の記録は現在の指示や承認に使いません。
+入力中のかぎ括弧内の語、漢字・カタカナの連続、英数字の識別子から長い順に最大 3 語を選びます。該当する語がなければ入力全体で検索します。同じプロジェクトから最大 3 件の抜粋を参考資料として渡します。同じ語に一致する場合は作業資料を優先し、時刻がない資料どうしは登録の新しい順に並べます。1 秒以内に取得できない場合は従来の記憶検索を続けます。無効化するには変数を空文字列にして新しい会話を始めます。過去の記録は現在の指示や承認に使いません。
 
 ## 同期と競合の解消
 

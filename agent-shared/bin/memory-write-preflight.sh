@@ -18,6 +18,12 @@ BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 warn() { echo "memory-write-preflight: $1" >&2; }
 
+state="$HOME/.local/state/agent-memory"
+if [[ -e "$state/personal.active" || -L "$state/personal.active" || -e "$state/personal.sqlite3" || -L "$state/personal.sqlite3" ]]; then
+  warn "個人記憶は SQLite に直接保存します。memory-sqlite status で確認してください。"
+  exit 2
+fi
+
 # lock 保持中の全終了経路 (失敗 exit・HUP/INT/TERM) で自分の lock だけを解放する。
 # 成功時は handle の移譲完了後に preflight_owns_lock=false で解放を止める。
 preflight_owns_lock=false

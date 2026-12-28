@@ -3,12 +3,15 @@
 # 入力の文言は見ない (文言の照合で行動を決めないため)。注記の文面は、近い版で効果を測った (docs/agents.md の「skill を開かせる注記」)。変えるときは測り直す。
 set -u
 # Codex は入力のたびに待機間隔を戻します。案内を止めた試験でもリセットは必要です。
-if [ "${1:-}" = codex ]; then
+if [ -n "${1:-}" ]; then
   HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
   . "$HOOK_DIR/lib/task-monitor-common.sh"
   sid=$(jq -r '.session_id // empty')
-  if state=$(tm_state_dir codex "$sid"); then
-    tm_reset "$state"
+  agent=$1
+  [ "$agent" != antigravity ] || agent=agy
+  if [[ $agent =~ ^(codex|claude|opencode|agy)$ ]] && state=$(tm_state_dir "$agent" "$sid"); then
+    [ "$agent" != codex ] || tm_reset "$state"
+    rm -f "$state/recheck"
   fi
 else
   cat >/dev/null

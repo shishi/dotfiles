@@ -11,6 +11,7 @@ process.env.HOME = home
 process.env.USERPROFILE = home
 process.env.XDG_STATE_HOME = join(home, "state")
 process.env.XDG_CACHE_HOME = join(home, "cache")
+process.env.XDG_DATA_HOME = join(home, "data")
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("GIT_")) delete process.env[key]
 }
@@ -34,6 +35,9 @@ try {
   mkdirSync(memory, {recursive:true})
   cpSync(join(root, "agent-shared/hooks"), join(shared, "hooks"), {recursive:true})
   cpSync(join(root, "agent-shared/kata/dist/opencode/skills/kata-mode/SKILL.md"), join(shared, "kata/dist/opencode/skills/kata-mode/SKILL.md"))
+  const recorder = join(shared, "kata/scripts/kata-record.py")
+  cpSync(join(root, "agent-shared/kata/scripts/kata-record.py"), recorder)
+  process.env.KATA_EVENTS = join(home, "events.jsonl")
   cpSync(join(root, "agent-shared/bin/memory-write-preflight.sh"), join(shared, "bin/memory-write-preflight.sh"))
   const git = (...args) => execFileSync("git", args, {cwd:memory})
   git("init", "-q", "-b", "main")
@@ -52,7 +56,8 @@ try {
     source = source.replace('join(homedir(), "scoop/apps/git/current/bin/bash.exe")', JSON.stringify(bash))
   }
   const plugin = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))
-  await plugin.default.setup({ location: { directory: root }, session: { hook: register, get: async ({sessionID}) => ({id:sessionID, parentID: sessionID === "child" ? "one" : undefined}) }, tool: { hook: register } })
+  const continuations = []
+  await plugin.default.setup({ location: { directory: root }, session: { hook: register, synthetic: async input => continuations.push(input), get: async ({sessionID}) => ({id:sessionID, parentID: sessionID === "child" ? "one" : undefined}) }, tool: { hook: register } })
   const event = {sessionID:"one", model:{providerID:"example", id:"model"}, system:[],
     messages:[{role:"user", id:"first", content:[{type:"text", text:"Brave で開いているページを確認して"}]}]}
   const before = JSON.stringify(event.messages)
@@ -66,6 +71,33 @@ try {
   const child = {...event, sessionID:"child", system:[]}
   await hooks.context(child)
   assert.doesNotMatch(child.system.map(part => part.text).join(""), /<kata-mode/, "委譲された子には渡さない")
+  const record = (sessionID, update) => execFileSync("python3", [recorder], {
+    env: {...process.env, OPENCODE_SESSION_ID:sessionID},
+    input:JSON.stringify({harness:"opencode", run_id:sessionID, ...update}),
+  })
+  for (const sessionID of ["one", "child"]) record(sessionID, {status:"running", required_checks:["verify"]})
+  const idle = sessionID => hooks["experimental.idle"]({sessionID, background:[]})
+  await idle("child")
+  await idle("unrelated")
+  await idle("one")
+  assert.equal(continuations.length, 1)
+  assert.equal(continuations[0].sessionID, "one")
+  assert.match(continuations[0].text, /verify/)
+  const proof = join(home, "evidence")
+  writeFileSync(proof, "ok")
+  mkdirSync(join(home, "data/opencode"), {recursive:true})
+  execFileSync("python3", ["-c", `
+import json, sqlite3, sys, time
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute('CREATE TABLE session_part (session_id, message_id, call_id, type, data)')
+    row = {'name':'shell', 'time':{'ran':time.time()*1000}, 'state':{'status':'completed',
+           'metadata':{'exit':0}, 'input':{'command':'test'}, 'content':[{'type':'text','text':'ok'}]}}
+    db.execute("INSERT INTO session_part VALUES ('one', 'msg', 'tool', 'tool', ?)", (json.dumps(row),))
+`, join(home, "data/opencode/opencode.db")])
+  record("one", {status:"done", acceptance:"pass", tests:{status:"pass"},
+    checks:{verify:{status:"pass", message_id:"msg", call_id:"tool", targets:[proof]}}})
+  await idle("one")
+  assert.equal(continuations.length, 1)
   assert.doesNotMatch(text, /personal-memory/)
   assert.match(text, /個人記憶の取得は無効/)
   assert.equal(typeof hooks.compaction, "function")

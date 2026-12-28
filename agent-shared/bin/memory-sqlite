@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -26,18 +25,14 @@ except (ImportError, AttributeError):
     sys.exit("sqlite3 と compression.zstd を含む Python 3.14 以降で実行してください。")
 
 import memory_store as store
+from memory_store import SECRET, SensitiveRecord, check_content
 
 BIN = Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent / "hooks/lib"))
-from memory_snapshot import STATE, active_paths, git, git_bodies
+import personal_memory as primary
+from memory_snapshot import BASH, STATE, active_paths, decision_paths, decisions, git, git_bodies, resolve_repo
 
 DEFAULT_DB = STATE / "history.sqlite3"
-
-
-pattern = (BIN.parent / "hooks/lib/memory-secret-pattern.ere").read_text(encoding="utf-8").strip()
-if not pattern:
-    sys.exit("秘密情報の検査設定が空です。")
-SECRET = re.compile(pattern.replace("[:alnum:]", "a-zA-Z0-9").replace("[:space:]", r"\s").encode(), re.I)
 
 
 def doctor(directory):
@@ -63,19 +58,6 @@ def doctor(directory):
 
 def encode(value):
     return (json.dumps(value, ensure_ascii=False, sort_keys=True) + "\n").encode()
-
-
-class SensitiveRecord(ValueError):
-    pass
-
-
-def check_content(record):
-    for value in record.values():
-        for field in value if isinstance(value, list) else (value,):
-            if not isinstance(field, str):
-                raise ValueError("記録の形式が違います。")
-            if SECRET.search(field.encode()):
-                raise SensitiveRecord("秘密情報の疑いがあります。入力を確認してください。")
 
 
 def save(db, project, rows, *, skip_sensitive=False):
@@ -177,8 +159,6 @@ def decide(db, project, key, resolve):
 
 
 def legacy(repo, project, rev=None):
-    old = runpy.run_path(str(BIN / "memory-decision"))
-    git = old["git"]
     rev = rev or git(repo, "rev-parse", "--verify", "main^{commit}").strip()
     timestamp = datetime.fromtimestamp(int(git(repo, "show", "-s", "--format=%ct", rev)), timezone.utc)
     paths = []
@@ -191,8 +171,8 @@ def legacy(repo, project, rev=None):
     files = git_bodies(repo, rev, paths)
     if "MEMORY.md" not in files:
         raise ValueError("main に MEMORY.md がありません。移行元を確認してください。")
-    links = old["decision_paths"](files["MEMORY.md"])
-    decisions = old["decisions"]({path: body for path, body in files.items() if path in links})
+    links = decision_paths(files["MEMORY.md"])
+    entries = decisions({path: body for path, body in files.items() if path in links})
 
     def item(path, body, key=""):
         source = f"{rev}:{path}"
@@ -203,8 +183,63 @@ def legacy(repo, project, rev=None):
 
     for path, body in files.items():
         yield item(path, body)
-    for (scope, key), d in decisions.items():
+    for (scope, key), d in entries.items():
         yield item(d.path, d.value, scope + ":" + key)
+
+
+def adopt(repo):
+    if primary.active():
+        raise ValueError("個人記憶は既に SQLite に移行済みです。status で確認してください。")
+    repo = repo.resolve()
+    rev = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
+    files = {}
+    for row in legacy(repo, "legacy", rev):
+        check_content(row)
+        if row["kind"] == "memory":
+            files[row["source"].split(":", 1)[1]] = row["body"]
+
+    def verify():
+        root = repo / ".git"
+        if any((root / name).exists() and any((root / name).iterdir())
+               for name in ("memory-write-jobs", "memory-write-failed")) or (root / "memory-write-jobs.lock").exists():
+            raise ValueError("未完了の保存があります。保存の完了と失敗の有無を確認してください。")
+        if git(repo, "rev-parse", "--verify", "main^{commit}").strip() != rev:
+            raise ValueError("移行中に main が更新されました。もう一度実行してください。")
+
+    lock = [BASH, BIN / "memory-write-lock.sh"]
+    handle = subprocess.check_output([*lock, "acquire", repo], encoding="utf-8").strip()
+    try:
+        return primary.adopt(rev, files, verify)
+    finally:
+        subprocess.run([*lock, "release", handle], check=True)
+
+
+def primary_command(args):
+    match args.command:
+        case "checkout":
+            return primary.checkout(args.path, args.revision)
+        case "diff":
+            return primary.diff(args.base, args.path, args.paths)
+        case "patch":
+            rev = primary.update(args.base, args.message, lambda db, files:
+                                 primary.patched(files, args.base, args.path, args.paths))
+            return dict(revision=rev)
+        case "revisions":
+            with primary.connect() as db:
+                return [dict(revision=r, created=t, message=m) for r, t, m in db.execute(
+                    "SELECT revision,created,message FROM revisions ORDER BY sequence DESC")]
+        case "restore":
+            rev = primary.update(args.base, "memory: restore " + args.revision,
+                                 lambda db, files: primary.read(db, args.revision))
+            return dict(revision=rev)
+        case "adopt":
+            return adopt(args.repo)
+        case "status" if primary.active():
+            return primary.status()
+        case _:
+            if primary.active():
+                raise ValueError("個人記憶は SQLite に移行済みです。status で確認してください。")
+            return personal((args.repo or Path(resolve_repo())).resolve(), args.command)
 
 
 def personal(repo, command):
@@ -399,9 +434,24 @@ def main():
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--project")
     commands = parser.add_subparsers(dest="command", required=True)
-    lifecycle = ("activate", "status", "refresh", "deactivate")
+    lifecycle = ("activate", "adopt", "refresh", "deactivate")
     for command in lifecycle:
         commands.add_parser(command).add_argument("repo", type=Path)
+    commands.add_parser("status").add_argument("repo", type=Path, nargs="?")
+    commands.add_parser("revisions")
+    checkout = commands.add_parser("checkout")
+    checkout.add_argument("path", type=Path)
+    checkout.add_argument("--revision")
+    for command in ("diff", "patch"):
+        change = commands.add_parser(command)
+        change.add_argument("base")
+        change.add_argument("path", type=Path)
+        if command == "patch":
+            change.add_argument("message")
+        change.add_argument("paths", nargs="+")
+    restore = commands.add_parser("restore")
+    restore.add_argument("revision")
+    restore.add_argument("--base", required=True)
     commands.add_parser("doctor")
     commands.add_parser("recall")
     commands.add_parser("backup").add_argument("path", type=Path)
@@ -424,10 +474,10 @@ def main():
     update.add_argument("key")
     update.add_argument("--resolve", nargs="+")
     args = parser.parse_args()
-    if args.command in lifecycle:
+    if args.command in (*lifecycle, "status", "revisions", "checkout", "diff", "patch", "restore"):
         if args.db != DEFAULT_DB or args.project is not None:
             parser.error("個人記憶の切り替えには --db と --project を指定できません。")
-        return personal(args.repo.resolve(), args.command)
+        return primary_command(args)
     if args.command == "watch" and args.interval < 1:
         parser.error("収集間隔を秒単位の正の整数で指定してください。")
     if args.command in ("export", "recall") and not args.db.is_file():
@@ -439,6 +489,9 @@ def main():
     args.db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.command == "doctor":
         return doctor(args.db.parent)
+    if args.command == "backup" and args.db.resolve() == primary.DATABASE.resolve():
+        with primary.connect() as db:
+            return backup(db, args.path)
     with contextlib.closing(store.connect(args.db)) as db:
         return execute(db, args)
 

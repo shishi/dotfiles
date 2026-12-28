@@ -5,6 +5,10 @@ description: 継続して使う個人方針・好み・訂正や、環境の知�
 
 # 個人記憶を保存する
 
+## 保存先を確認する
+
+`~/.local/state/agent-memory/` に `personal.active` または `personal.sqlite3` がある端末では、`~/.agent-shared/bin/memory-sqlite status` で `primary: true` と現在の版を確認します。取得・保存とも SQLite を使います。片方がない場合や検査が失敗した場合は保存を止めます。旧 Git へ書き戻さず、[復旧手順](../../../docs/memory-sqlite.md)を確認します。両方がない端末に限り、移行前の Git の手順を使います。
+
 ## 不健全状態の復旧
 
 `<personal-memory>` が 10 分以上残った write lock を警告したら、保存予定がなくても元の作業より先に調べます。記憶 repo の状態・経過時間・worktree と、handle・lock・retirement の個数と構造を確認します。
@@ -32,10 +36,19 @@ description: 継続して使う個人方針・好み・訂正や、環境の知�
 ## 決定の取得と保存
 
 1. キーと出典は `~/.agent-shared/bin/memory-decision list`、値は `~/.agent-shared/bin/memory-decision get KEY` で取得します。両方に同じ `--scope` を指定できます。範囲は `global`・`project:SLUG`・`env:NAME`・`project:SLUG/env:NAME` です。環境名は明示します。プロジェクトと環境を指定すると、両方 → プロジェクト → 環境 → 全体の順で値を探します。
-2. 一件だけなら、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡します。未登録の決定を既存の話題に加えるには `--file FILE.md` を付けます。撤回は `unset KEY --scope SCOPE` です。どちらもコマンド自身が下記の helper で保存し、push を待たずに返るので、helper を重ねて実行しません。完了まで待つ必要があるときだけ `--wait` を付けます。複数の決定と事例を直す場合は一時 clone でまとめて編集し、一度だけ保存します。
+2. 一件だけなら、Markdown の値を標準入力で `~/.agent-shared/bin/memory-decision set KEY --scope SCOPE` に渡します。未登録の決定を既存の話題に加えるには `--file FILE.md` を付けます。撤回は `unset KEY --scope SCOPE` です。SQLite ではコマンドが保存を終えてから返ります。`get` で結果を確認します。移行前の Git 方式で push まで待つ場合だけ `--wait` を付けます。複数の決定や事例を直す場合は次節でまとめて保存します。
 3. Markdown では値の段落・箇条の直前に `<!-- decision: KEY -->` を置きます。`projects/SLUG.md` の既定は `project:SLUG`、ほかは `global` です。異なる範囲は `<!-- decision: KEY scope=project:SLUG -->` のように指定します。値や行番号が変わっても同じキーを使います。更新・撤回は印の直後の段落・箇条全体に及ぶため、事例は別の段落に印なしで残します。
 
 ## 書き込み
+
+### SQLite で文書を更新する
+
+1. 非公開の一時領域に未作成のディレクトリを指定し、`~/.agent-shared/bin/memory-sqlite checkout "$draft"` で展開します。出力の `revision` を `base` に控えます。その版の `CONVENTIONS.md` で内容と形式を確認します。
+2. [決定と事例の編集手順](../improving-memory/SKILL.md)で展開先を編集し、`~/.agent-shared/bin/memory-sqlite diff "$base" "$draft" <変更した相対パス>... > "$patch"` で展開先の外に非公開の差分を作ります。`~/.agent-shared/bin/memory-decision audit --patch "$patch"` で決定を検査します。
+3. `bash ~/.agent-shared/bin/memory-write-finish.sh --patch ~/.agent-shared/memory "$base" "$patch" "memory: <変更理由>" <変更した相対パス>...` で保存します。第 2 引数は従来の呼び出しとの互換用です。途中で版が変われば、最新版を展開して競合する変更を照合し直します。
+4. 返った版と通常の取得結果を確認してから、自分の一時ファイルを片付けます。保存に失敗した場合は差分を保全します。
+
+### 移行前の Git で文書を更新する
 
 以下の `~/.agent-shared/memory` は記憶 repo の場所です。更新後に `setup.sh` を実行していない端末や、そこが記憶 repo を指さない場合は、`~/.claude/memory`・`~/.codex/memory` または `bash ~/.agent-shared/bin/resolve-memory-dir.sh` の出力から記憶 repo を選びます。以降のコマンドにもそのパスを使います。
 

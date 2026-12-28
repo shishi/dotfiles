@@ -6,9 +6,9 @@ function claude --description 'Claude Code に repo の .claude/automode.local.j
     if test -n "$common"
         set -l file (path dirname -- $common)/.claude/automode.local.json
         if test -f $file
-            command claude --settings $file $argv
+            __dotfiles_agent_launch claude --settings $file $argv
             return
         end
     end
-    command claude $argv
+    __dotfiles_agent_launch claude $argv
 end
