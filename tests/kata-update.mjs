@@ -209,3 +209,25 @@ test("an excluded upstream skill stays in the adopted source and out of both plu
     assert.throws(() => statSync(join(f.dist, plugin, skill)), { code: "ENOENT" });
   }
 });
+
+test("role updates reach every distribution and the deployed Codex directory", (t) => {
+  const f = fixture(t);
+  const directory = join(f.vendored, "..", "..", "codex", "agents");
+  const source = join(f.vendored, "agents/comment-sicko.md");
+  const unchanged = join(directory, "local.toml");
+  writeFileSync(unchanged, 'name = "local"\n');
+  writeFileSync(source, readFileSync(source, "utf8") + "\nRole update fixture.\n");
+  f.run("build");
+  for (const path of ["claude/agents", "codex/plugins/kata/agents", "opencode/agent", "antigravity/agents"]) {
+    assert.match(readFileSync(join(f.dist, path, "comment-sicko.md"), "utf8"), /Role update fixture/);
+  }
+  const deployed = join(directory, "comment-sicko.toml");
+  assert.match(readFileSync(deployed, "utf8"), /Role update fixture/);
+  const stale = join(directory, "retired.toml");
+  cpSync(deployed, stale);
+  cpSync(deployed, join(f.dist, "codex/agents/retired.toml"));
+  assert.throws(() => f.run("build", "--check"));
+  f.run("build");
+  assert.deepEqual(readdirSync(directory).sort(), ["comment-sicko.toml", "kata-agent.toml", "local.toml"]);
+  assert.equal(readFileSync(unchanged, "utf8"), 'name = "local"\n');
+});

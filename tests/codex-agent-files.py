@@ -7,6 +7,7 @@
   読み取り専用などの誤った安心を生むので誤りにする
 - model_reasoning_effort などは Codex が受け付ける値
 """
+import os
 import sys
 import tomllib
 from pathlib import Path
@@ -27,7 +28,11 @@ files = sorted((ROOT / "codex/agents").glob("*.toml"))
 for path in files:
     rel = path.relative_to(ROOT)
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb") as stream:
+            data = tomllib.load(stream)
+    except OSError as error:
+        errors.append(f"{rel}: {error}")
+        continue
     except tomllib.TOMLDecodeError as error:
         errors.append(f"{rel}: not valid TOML ({error})")
         continue

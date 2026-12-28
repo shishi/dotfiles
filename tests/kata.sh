@@ -42,7 +42,7 @@ trap 'rm -rf "$tmp"' EXIT
 if node "$KATA/scripts/build.mjs" --dist-root "$tmp/a" >/dev/null 2>&1 &&
   node "$KATA/scripts/build.mjs" --dist-root "$tmp/b" >/dev/null 2>&1 &&
   diff -qr "$tmp/a" "$tmp/b" >/dev/null 2>&1 &&
-  diff -qr "$tmp/a" "$KATA/dist" >/dev/null 2>&1; then
+  diff -qr -x node_modules "$tmp/a" "$KATA/dist" >/dev/null 2>&1; then
   ok "kata build is deterministic and matches the committed dist"
 else
   ng "kata build is deterministic and matches the committed dist"
