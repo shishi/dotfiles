@@ -1,11 +1,9 @@
 import json
 import os
 from pathlib import Path
-import pty
 import subprocess
 import sys
 import tempfile
-import termios
 import unittest
 
 
@@ -16,6 +14,9 @@ SESSION = '019182aa-99ba-7123-8901-123456789abc'
 @unittest.skipUnless(sys.platform == 'linux', 'Linux kernel journal')
 class RecoveryTest(unittest.TestCase):
     def launch(self, *args, state='running', tty=True, **env):
+        import pty
+        import termios
+
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "run").mkdir()

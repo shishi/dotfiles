@@ -244,15 +244,29 @@ else
 fi
 lookup_payload=$(jq -n --arg cwd "$PROJECT_DIR" '{cwd:$cwd,session_id:"lookup-test",prompt:"SpectralDB の問題に対応するため設定を調べる",hook_event_name:"UserPromptSubmit"}')
 # Windows Python の既定文字コードでも UTF-8 の hook JSON を読めることを含める。
-lookup() { printf '%s' "$lookup_payload" | HOME="$TMP/home" PYTHONIOENCODING=cp932 bash "$HOOK" "$MEMORY_DIR" lookup; }
-automatic_output=$(printf '%s' "$lookup_payload" | jq '.session_id += "-automatic"' | HOME="$TMP/home" bash "$HOOK" "$MEMORY_DIR" lookup)
+automatic_output=$(printf '%s' "$lookup_payload" | jq '.session_id += "-automatic"' | HOME="$TMP/home" PYTHONIOENCODING=cp932 bash "$HOOK" "$MEMORY_DIR" lookup)
 if printf '%s' "$automatic_output" | jq -e '.hookSpecificOutput.additionalContext | contains("spectraldb.md") and (contains("検索取得_SENTINEL") | not) and (contains("本文未取得") | not)' >/dev/null; then
   ok "automatic lookup offers candidates without injecting unselected bodies"
 else
   ng "automatic lookup offers candidates without injecting unselected bodies"
 fi
-if printf '%s' "$automatic_output" | jq -er '.hookSpecificOutput.additionalContext' | grep -q 'inject-memory.sh .* lookup ' \
-  && ! printf '%s' "$automatic_output" | jq -er '.hookSpecificOutput.additionalContext' | grep -Eq 'git -C .* show|git show'; then
+checked_lookup() {
+  printf '%s' "$1" | python3 -c '
+import json, re, shlex, sys
+from pathlib import Path
+
+text = json.load(sys.stdin.buffer)["hookSpecificOutput"]["additionalContext"]
+if re.search(r"git (?:-C .* )?show\b", text):
+    sys.exit(1)
+for line in text.splitlines():
+    if "inject-memory.sh" in line and "bash " in line:
+        args = shlex.split(line.split("bash ", 1)[1])
+        if len(args) >= 4 and args[2] == "lookup" and Path(args[0]).samefile(sys.argv[1]) and Path(args[1]).samefile(sys.argv[2]):
+            sys.exit(0)
+sys.exit(1)
+' "$HOOK" "$2"
+}
+if checked_lookup "$automatic_output" "$MEMORY_DIR"; then
   ok "automatic lookup advertises only checked body retrieval"
 else
   ng "automatic lookup advertises only checked body retrieval"
@@ -566,8 +580,7 @@ else
   ng "an individually oversized lookup offers a read command pinned to the exact document"
 fi
 output=$(HOME="$TMP/home" bash "$HOOK" "$LARGE_DIR" lookup CORE.md projects/github.com-shishi-dotfiles.md)
-if printf '%s' "$output" | jq -er '.hookSpecificOutput.additionalContext' | grep -q 'inject-memory.sh .* lookup ' \
-  && ! printf '%s' "$output" | jq -er '.hookSpecificOutput.additionalContext' | grep -q 'git -C .* show'; then
+if checked_lookup "$output" "$LARGE_DIR"; then
   ok "a batch that exceeds the limit offers individual checked lookup"
 else
   ng "a batch that exceeds the limit offers individual checked lookup"
@@ -648,15 +661,17 @@ printf '# Index\n' >"$CORE_UPDATE_DIR/MEMORY.md"
 printf '# Core\nOLD_CORE\n' >"$CORE_UPDATE_DIR/CORE.md"
 git -C "$CORE_UPDATE_DIR" add -A
 git -C "$CORE_UPDATE_DIR" commit -qm old
-jq -n --arg cwd "$PROJECT_DIR" '{cwd:$cwd,session_id:"core-update"}' \
-  | HOME="$TMP/home" bash "$HOOK" "$CORE_UPDATE_DIR" core >/dev/null
+startup_core=$(jq -n --arg cwd "$PROJECT_DIR" '{cwd:$cwd,session_id:"core-update"}' \
+  | HOME="$TMP/home" bash "$HOOK" "$CORE_UPDATE_DIR" core)
 printf '# Core\nNEW_CORE\n' >"$CORE_UPDATE_DIR/CORE.md"
 git -C "$CORE_UPDATE_DIR" commit -qam new
-manual_lookup "$CORE_UPDATE_DIR" core-update CORE.md >/dev/null
-if ! manual_lookup "$CORE_UPDATE_DIR" core-update CORE.md | grep -q NEW_CORE; then
-  ok "a CORE retrieved after startup is not resent because of the startup record"
+first_core=$(manual_lookup "$CORE_UPDATE_DIR" core-update CORE.md)
+second_core=$(manual_lookup "$CORE_UPDATE_DIR" core-update CORE.md)
+if contains "$startup_core" OLD_CORE && contains "$first_core" NEW_CORE \
+  && contains "$second_core" 既読の同一版 && ! contains "$second_core" NEW_CORE; then
+  ok "lookup delivers the updated CORE once after startup"
 else
-  ng "a CORE retrieved after startup is not resent because of the startup record"
+  ng "lookup delivers the updated CORE once after startup"
 fi
 { cat "$LARGE_DIR/projects/github.com-shishi-dotfiles.md"; large_body More 追加 PROJECT_OVERFLOW_SENTINEL; } >"$TMP/project-overflow"
 cp "$TMP/project-overflow" "$LARGE_DIR/projects/github.com-shishi-dotfiles.md"

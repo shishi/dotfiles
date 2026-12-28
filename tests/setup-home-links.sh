@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # setup.sh が端末の状態を保持し、管理対象への link を張る契約を検証する。
-set -u
+set -uo pipefail
 # 実行したエージェントの印を消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
 unset AGENT_HISTORY_DB CLAUDE_CONFIG_DIR AGENT_RECOVERY_FILE CLAUDECODE CODEX_THREAD_ID ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
 
@@ -314,15 +314,31 @@ directly_links_to() {
   [ "$(readlink "$1")" = "$2" ]
 }
 
+memory_sql() { HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" "$@"; }
+state="$HOME_DIR/.local/state/agent-memory"
 if [ "${1:-}" = --memory ]; then
+  revision=$(git -C "$FIXTURE_REMOTE" rev-parse HEAD) || exit 1
+  os_name=$(uname -s) || exit 1
+  check_documents() {
+    cmp "$1/CORE.md" "$FIXTURE_REMOTE/CORE.md" &&
+      cmp "$1/MEMORY.md" "$FIXTURE_REMOTE/MEMORY.md"
+  }
+  check_memory() {
+    grep -Fxq "$os_name" "$HOME_DIR/registered" || exit 1
+    rm "$HOME_DIR/registered" || exit 1
+    memory_sql status | jq -e --arg rev "$revision" '.primary == true and .revision == $rev' || exit 1
+    memory_sql checkout "$1" || exit 1
+    check_documents "$1" || exit 1
+  }
   cat >"$TMP/setup.bashrc" <<'EOF'
 . "$BASH_ENV"
 alias ln=false
 EOF
   run_setup "$MEMORY_DIR" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
-  test -f "$HOME_DIR/registered" || exit 1
-  HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" checkout "$TMP/first" || exit 1
-  cmp "$TMP/first/CORE.md" "$FIXTURE_REMOTE/CORE.md" || exit 1
+  check_memory "$TMP/first"
+  git clone -q -b main "$state/pre-switch-$revision.bundle" "$TMP/restored" || exit 1
+  test "$(git -C "$TMP/restored" rev-parse HEAD)" = "$revision" || exit 1
+  check_documents "$TMP/restored" || exit 1
   mv "$MEMORY_DIR" "$TMP/retired" || exit 1
   # 起動時の再実行を一度だけ止め、本文も履歴展開が有効な Bash で検査する。
   cat >"$TMP/setup.bashrc" <<'EOF'
@@ -331,10 +347,11 @@ exec() { unset -f exec; }
 EOF
   LC_ALL=C HISTSIZE=0 run_setup "$TMP/retired" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
   if grep -F 'event not found' "$TMP/setup.log" >&2; then exit 1; fi
+  check_memory "$TMP/interactive"
   run_setup "$TMP/retired" || { cat "$TMP/setup.log"; exit 1; }
   test ! -L "$HOME_DIR/.agent-shared/memory" || exit 1
-  HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" status | jq -e '.primary'
-  exit $?
+  check_memory "$TMP/repeated"
+  exit 0
 fi
 
 memory_path=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().as_posix())' "$MEMORY_DIR")
@@ -353,7 +370,6 @@ assert "Python-free setup keeps the original hooks in place" grep -qx original "
 assert "Python-free setup leaves the hooks backup untouched" test ! -e "$agy_config/hooks.json.back.1"
 assert "Python-free setup leaves the new filter optional" test -z "$(git -C "$DOTFILES" config filter.antigravity-settings.required)"
 rm "$TMP/bin/python3" "$TMP/bin/python"
-state="$HOME_DIR/.local/state/agent-memory"
 other="$TMP/unrelated"
 git clone -q "$MEMORY_DIR" "$other" || exit 1
 git -C "$other" remote set-url origin https://github.com/example/agent-memory.git
@@ -369,7 +385,6 @@ assert "failed adoption retains links" resolves_to "$HOME_DIR/.agent-shared/memo
 assert "failure does not activate" test ! -e "$state/personal.active"
 rm "$MEMORY_DIR/local"
 assert "setup succeeds" run_setup
-memory_sql() { HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" "$@"; }
 since() { HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" python3 "$DOTFILES/agent-shared/bin/memory-collector" status | jq -er 'select(.enabled and .failed==0) | .since'; }
 assert "setup calls the startup installer" grep -Fxq "$(uname -s)" "$HOME_DIR/registered"
 assert "personal SQLite is readable" memory_sql checkout "$TMP/readback"
@@ -447,12 +462,15 @@ assert "skills installed by sync reach Codex on the first setup" test -f "$HOME_
 assert "setup never installs Codex builtins" test ! -e "$HOME_DIR/.codex/skills/.system"
 assert "original builtins remain with the old directory" grep -qx 'system marker' "$TMP/old-codex-skills/.system/marker.txt"
 assert "no unused Codex backup directory" test ! -e "$HOME_DIR/.codex/skills.back.d"
-ln -s "$DOTFILES/agent-shared/skills/review-gate" "$HOME_DIR/.claude/skills/my-review"
-ln -s "$DOTFILES/agent-shared/skills/agent-delegation/references" "$HOME_DIR/.claude/skills/references"
+pool="$DOTFILES/agent-shared/skills"
+farm="$HOME_DIR/.claude/skills"
+mkdir -p "$pool/agent-delegation/references" || exit 1
+ln -s "$pool/review-gate" "$farm/my-review" || exit 1
+ln -s "$pool/agent-delegation/references" "$farm/references" || exit 1
 assert "setup rerun keeps a user alias link in the farm" run_setup
-assert "user alias link in the farm is preserved" test -L "$HOME_DIR/.claude/skills/my-review"
-assert "user subdir link in the farm is preserved" test -L "$HOME_DIR/.claude/skills/references"
-ln -s "$DOTFILES/agent-shared/skills/gone-skill" "$HOME_DIR/.claude/skills/gone-skill"
+assert "user alias link in the farm is preserved" directly_links_to "$farm/my-review" "$pool/review-gate"
+assert "user subdir link in the farm is preserved" directly_links_to "$farm/references" "$pool/agent-delegation/references"
+ln -s "$pool/gone-skill" "$farm/gone-skill" || exit 1
 # gh skill --help を失敗させ、managed 同期の掃除に頼らず setup 自身の掃除で消えることを確かめる。
 mv "$TMP/bin/gh" "$TMP/bin/gh.real"
 printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/bin/gh"
@@ -466,14 +484,15 @@ ln -s "$DOTFILES/codex/skills/adr" "$HOME_DIR/.claude/skills/adr"
 assert "setup rerun runs over a dangling legacy farm link" run_setup
 assert "dangling legacy farm link is replaced with the pool link" \
   bash -c '[ "$(readlink "$1")" = "$2" ]' bash "$HOME_DIR/.claude/skills/adr" "$DOTFILES/agent-shared/skills/adr"
-mkdir -p "$TMP/exttb/terminal-browser"
-ln -s "$TMP/exttb/terminal-browser" "$DOTFILES/agent-shared/skills/terminal-browser"
-ln -s "$DOTFILES/agent-shared/skills/terminal-browser/../gone-skill" "$HOME_DIR/.claude/skills/gone-skill"
+mkdir -p "$TMP/exttb/parent" || exit 1
+ln -s "$TMP/exttb/parent" "$pool/linked-parent" || exit 1
+ln -s "$pool/linked-parent/../gone-skill" "$farm/gone-skill" || exit 1
+user_target=$(readlink "$farm/gone-skill") || exit 1
 assert "setup rerun runs over a user link through a pool symlink parent" run_setup
-assert "user link through a pool symlink parent is preserved" test -L "$HOME_DIR/.claude/skills/gone-skill"
-rm "$DOTFILES/agent-shared/skills/terminal-browser"
+assert "user link through a pool symlink parent is preserved" directly_links_to "$farm/gone-skill" "$user_target"
+unlink "$pool/linked-parent" || exit 1
 assert "setup rerun runs after the intermediate pool link is removed" run_setup
-assert "user link through a removed pool symlink parent is preserved" test -L "$HOME_DIR/.claude/skills/gone-skill"
+assert "user link through a removed pool symlink parent is preserved" directly_links_to "$farm/gone-skill" "$user_target"
 assert "Claude runtime stays in the real home directory" test -f "$HOME_DIR/.claude/history.jsonl"
 assert "Codex runtime stays in the real home directory" test -f "$HOME_DIR/.codex/history.jsonl"
 assert "personal skill runtime is preserved in backup" test -f "$HOME_DIR/.agent-shared/skills.back/local.txt"

@@ -221,18 +221,20 @@ class PersonalMemoryTest(unittest.TestCase):
         self.assertFalse(destination.exists())
 
     def test_backup_includes_pinned_body_after_later_edits(self):
-        self.m.write("shell.md", "Old experience.\n" * 1200)
+        original = "Old experience.\n" * 1200 + decisions.MARK + "Use A.\n"
+        self.m.write("CORE.md", original)
         self.m.commit()
         result = self.adopt()
-        out = json.loads(self.hook("lookup", "shell.md"))["hookSpecificOutput"]["additionalContext"]
+        out = json.loads(self.hook("lookup", "CORE.md"))["hookSpecificOutput"]["additionalContext"]
         command = shlex.split(out.splitlines()[-1])
         self.m.cli("set", decisions.KEY, "--scope", "global", value="Use C.")
-        self.assertEqual(self.cmd(*command), "Old experience.\n" * 1200)
+        self.assertEqual(self.cmd(*command), original)
         backup = self.home / "saved.sqlite3"
         self.sql("--db", result["db"], "backup", backup)
         self.m.cli("set", decisions.KEY, "--scope", "global", value="Use D.")
         os.replace(backup, result["db"])
         self.assertEqual(self.m.cli("get", decisions.KEY), "Use C.\n")
+        self.assertEqual(self.cmd(*command), original)
         self.assertEqual(len(self.sql("revisions")), 2)
 
     def test_adoption_rejects_unfinished_queue_and_preserves_source(self):
