@@ -794,7 +794,23 @@ if [ -n "$persist_home" ]; then
   ln -s "$TMP/outside/mods" "$TMP/outside/app/mods"
   ln -s "$TMP/outside/launcher" "$TMP/outside/mods/launch-codex"
 fi
-cp -a "$TMP/outside" "$TMP/untouched"
+outside_snapshot() {
+  python3 - "$TMP/outside" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+for item in sorted(root.rglob("*")):
+    if item.is_symlink():
+        value = ("link", str(item.readlink()))
+    elif item.is_dir():
+        value = ("directory",)
+    else:
+        value = ("file", item.read_bytes())
+    print(ascii((str(item.relative_to(root)), value)))
+PY
+}
+outside_snapshot >"$TMP/before" || exit 1
 assert "setup repairs misdirected parents" run_setup
 assert "Herdr retains the previous link" resolves_to "$app_home.back" "$TMP/outside/app"
 assert "Herdr retains its layout" grep -qx state "$app_home/layout"
@@ -810,7 +826,8 @@ if [ -n "$persist_home" ]; then
 fi
 assert "setup can repeat the repair" run_setup
 assert "no new parent backup" test ! -L "$app_home.back.1"
-assert "outside directories are untouched" diff -r "$TMP/untouched" "$TMP/outside"
+outside_snapshot >"$TMP/after" || exit 1
+assert "outside directories are untouched" diff "$TMP/before" "$TMP/after"
 
 mkdir "$TMP/ancestor"
 app_home="$TMP/ancestor/herdr-without-defaults"
