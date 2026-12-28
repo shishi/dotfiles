@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -eu
+name=${0##*/}
+local_hook="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/$name"
+shared=
+if [ "${DOTFILES_DISPATCHING:-}" != "$0" ]; then
+  while IFS=$'\t' read -r scope path; do
+    case "$scope" in system|global) shared="$path/$name" ;; esac
+  done < <(git config --show-scope --path --get-all core.hooksPath)
+  if [ -x "$shared" ] && [ ! "$shared" -ef "$0" ]; then
+    case "$name" in
+      pre-commit|post-checkout|post-merge)
+        if [ -x "$local_hook" ]; then
+          "$local_hook" "$@"
+          export DOTFILES_LOCAL_HOOK="$local_hook"
+        fi ;;
+    esac
+    export DOTFILES_DISPATCHING="$0"
+    exec "$shared" "$@"
+  fi
+fi
+if [ -x "$local_hook" ] && [ ! "${DOTFILES_LOCAL_HOOK:-}" -ef "$local_hook" ]; then
+  exec "$local_hook" "$@"
+fi
+if [ "$name" = push-to-checkout ]; then
+  cd "$GIT_WORK_TREE"
+  git update-index -q --ignore-submodules --refresh
+  git diff-files --quiet --ignore-submodules --
+  base=$(git rev-parse --verify HEAD 2>/dev/null) || base=$(git hash-object -t tree --stdin </dev/null)
+  git diff-index --quiet --cached --ignore-submodules "$base" --
+  git read-tree -u -m "$1"
+fi
