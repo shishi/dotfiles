@@ -74,3 +74,5 @@
 [hook "agent-pre-commit"]
 	command = bash ~/.agent-shared/bin/agent-pre-commit.sh
 	event = pre-commit
+[include]
+	path = /Users/shigenobu.407/.local/share/teachme-ai-config-guard/gitconfig
