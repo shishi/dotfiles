@@ -2,7 +2,7 @@
 # setup.sh が端末の状態を保持し、管理対象への link を張る契約を検証する。
 set -u
 # 実行したエージェントの印を消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
-unset CLAUDECODE CODEX_THREAD_ID ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
+unset AGENT_HISTORY_DB CLAUDE_CONFIG_DIR AGENT_RECOVERY_FILE CLAUDECODE CODEX_THREAD_ID ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
 
 case "$(uname -s)" in
   MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;
@@ -40,6 +40,18 @@ printf '{}\n' >"$DOTFILES/claude/settings.json"
 printf '{}' >"$DOTFILES/claude/keybindings.json"
 printf '#!/usr/bin/env bash\n' >"$DOTFILES/claude/statusline.sh"
 cp "$SETUP" "$DOTFILES/setup.sh"
+export USERPROFILE="$HOME_DIR"
+case "$(uname -s)" in
+  MINGW* | MSYS*) USERPROFILE=$(cygpath -w "$HOME_DIR") || exit 1 ;;
+esac
+mkdir -p "$DOTFILES/agent-shared/hooks/lib"
+cp "$REPO/agent-shared/bin/"{memory-sqlite,memory-collector,memory-write-lock.sh,memory_*.py} "$DOTFILES/agent-shared/bin/"
+cp "$REPO/agent-shared/hooks/lib/"{personal_memory.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
+cat >"$DOTFILES/agent-shared/bin/install-memory-collector.sh" <<'EOF'
+test -f "$HOME/.local/state/agent-memory/personal.active" || exit 1
+test -f "$HOME/.local/state/agent-memory/history.sqlite3" || exit 1
+printf '%s\n' "$1" >"$HOME/registered"
+EOF
 cp "$DOTFILES/claude/keybindings.json" "$HOME_DIR/.claude/"
 mkdir -p "$HOME_DIR/.claude/commands" "$CONFIG_DIR/opencode/themes"
 echo local >"$HOME_DIR/.claude/commands/local.md"
@@ -130,16 +142,33 @@ persist_home=
 printf 'theme = "github-dark-default"\n' >"$DOTFILES/hunk/config.toml"
 printf 'theme = "old-theme"\n' >"$CONFIG_DIR/hunk/config.toml"
 printf '{"local":true}\n' >"$CONFIG_DIR/hunk/state.json"
-git -C "$MEMORY_DIR" init -q
+git -C "$MEMORY_DIR" init -q -b main
+echo '# Index' >"$MEMORY_DIR/MEMORY.md"
+echo 'personal text' >"$MEMORY_DIR/CORE.md"
+git -C "$MEMORY_DIR" add MEMORY.md CORE.md
 git -C "$MEMORY_DIR" remote add origin git@github.com:shishi/agent-memory.git
 git -C "$MEMORY_DIR" -c user.name=test -c user.email=test@example.invalid \
-  -c commit.gpgSign=false commit --allow-empty -qm init
+  -c commit.gpgSign=false commit -qm init
+git -C "$MEMORY_DIR" update-ref refs/remotes/origin/main HEAD
+export FIXTURE_REMOTE="$TMP/upstream"
+git clone -q "$MEMORY_DIR" "$FIXTURE_REMOTE" || exit 1
+echo 'updated personal text' >"$FIXTURE_REMOTE/CORE.md"
+git -C "$FIXTURE_REMOTE" -c user.name=test -c user.email=test@example.invalid -c commit.gpgSign=false commit -qam next || exit 1
+cat >"$TMP/bin/fixture-ssh" <<'EOF'
+#!/usr/bin/env bash
+exec git-upload-pack "$FIXTURE_REMOTE"
+EOF
+chmod +x "$TMP/bin/fixture-ssh"
+export GIT_SSH_COMMAND=fixture-ssh GIT_SSH_VARIANT=ssh GIT_ALLOW_PROTOCOL=file:ssh
+for home in .claude .codex .agent-shared; do
+  ln -s "$MEMORY_DIR" "$HOME_DIR/$home/memory"
+done
 
 # 実マシンの任意 integration は fixture の対象外。
 cat >"$TMP/hide-optional.sh" <<'EOF'
 command() {
   if [ "${1:-}" = -v ]; then
-    case "${2:-}" in claude | hunk) return 1 ;; esac
+    case "${2:-}" in claude | hunk | systemctl) return 1 ;; esac
   fi
   builtin command "$@"
 }
@@ -169,12 +198,12 @@ EOF
 chmod +x "$TMP/bin/gh"
 export FAKE_GH_CALLS="$TMP/gh-calls"
 
+mkdir -p "$DOTFILES/wezterm" "$DOTFILES/ghostty" "$TMP/emacs"
+git -C "$TMP/emacs" init -q || exit 1
+git -C "$TMP/emacs" -c user.name=test -c user.email=test@example.invalid \
+  -c commit.gpgSign=false commit --allow-empty -qm init || exit 1
 case "$(uname -s)" in
   MINGW* | MSYS*)
-    mkdir -p "$DOTFILES/wezterm" "$DOTFILES/ghostty" "$TMP/emacs"
-    git -C "$TMP/emacs" init -q || exit 1
-    git -C "$TMP/emacs" -c user.name=test -c user.email=test@example.invalid \
-      -c commit.gpgSign=false commit --allow-empty -qm init || exit 1
     touch "$DOTFILES/ghostty/config.windows.ghostty" "$DOTFILES/ghostty/config.shared.ghostty"
     HERDR_CORE_CONFIG="$TMP/appdata/herdr-core/config.toml"
     HERDR_CORE_SOURCE="$DOTFILES/herdr-core/config.windows.toml"
@@ -252,7 +281,7 @@ HERDR_APP_SETTINGS_SOURCE="$DOTFILES/herdr-app/settings.${HERDR_APP_KEYS_SOURCE#
 run_setup() {
   HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$CONFIG_DIR" XDG_STATE_HOME="$TMP/state" APPDATA="$TMP/appdata" \
     HERDR_APP_HOME="$app_home" LOCALAPPDATA="$TMP/localappdata" \
-    REMOTE_CONTAINERS="${2:-true}" AGENT_MEMORY_DIR="${1:-$MEMORY_DIR}" \
+    REMOTE_CONTAINERS="${2:-false}" AGENT_MEMORY_DIR="${1:-$MEMORY_DIR}" \
     BASH_ENV="$TMP/hide-optional.sh" bash "$DOTFILES/setup.sh" \
     >"$TMP/setup.log" 2>&1
 }
@@ -270,22 +299,56 @@ directly_links_to() {
   [ "$(readlink "$1")" = "$2" ]
 }
 
+if [ "${1:-}" = --memory ]; then
+  run_setup || { cat "$TMP/setup.log"; exit 1; }
+  test -f "$HOME_DIR/registered" || exit 1
+  HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" checkout "$TMP/first" || exit 1
+  cmp "$TMP/first/CORE.md" "$FIXTURE_REMOTE/CORE.md" || exit 1
+  mv "$MEMORY_DIR" "$TMP/retired" || exit 1
+  run_setup "$TMP/retired" || { cat "$TMP/setup.log"; exit 1; }
+  test ! -L "$HOME_DIR/.agent-shared/memory" || exit 1
+  HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" status | jq -e '.primary'
+  exit $?
+fi
+
 memory_path=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().as_posix())' "$MEMORY_DIR")
-export REAL_PYTHON="$(command -v python3)"
 for interpreter in python3 python; do
   printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/bin/$interpreter"
   chmod +x "$TMP/bin/$interpreter"
 done
-assert "setup skips CLI settings if neither interpreter starts" run_setup
+reject_setup() { ! run_setup "$@" && ! grep -q 'please reload shell' "$TMP/setup.log"; }
+assert "setup reports missing Python" reject_setup
+assert "development containers can install without personal memory" run_setup "$MEMORY_DIR" true
+assert "container setup skips migration" test ! -e "$HOME_DIR/.local/state/agent-memory/personal.active"
 assert "single-host managed copy moves out of the repo before sync" test ! -e "$DOTFILES/codex/skills/forksrc"
 assert "alias still reaches the migrated single-host skill" test "$HOME_DIR/.codex/skills/my-forksrc" -ef "$HOME_DIR/.codex/skills/forksrc"
 assert "Python-free setup preserves the previous settings" cmp "$agy_cli/settings.json" "$TMP/previous-settings"
 assert "Python-free setup keeps the original hooks in place" grep -qx original "$agy_config/hooks.json"
 assert "Python-free setup leaves the hooks backup untouched" test ! -e "$agy_config/hooks.json.back.1"
 assert "Python-free setup leaves the new filter optional" test -z "$(git -C "$DOTFILES" config filter.antigravity-settings.required)"
-printf '#!/usr/bin/env bash\nexec "$REAL_PYTHON" "$@"\n' >"$TMP/bin/python"
-assert "setup succeeds" run_setup
 rm "$TMP/bin/python3" "$TMP/bin/python"
+state="$HOME_DIR/.local/state/agent-memory"
+other="$TMP/unrelated"
+git clone -q "$MEMORY_DIR" "$other" || exit 1
+git -C "$other" remote set-url origin https://github.com/example/agent-memory.git
+assert "setup refuses unrelated memory origin" reject_setup "$other"
+git -C "$other" remote set-url origin https://github.com/shishi/agent-memory.git
+git -C "$other" remote set-url --add --push origin git@github.com:shishi/agent-memory.git
+git -C "$other" remote set-url --add --push origin https://github.com/example/agent-memory.git
+assert "setup refuses unrelated push URL" reject_setup "$other"
+echo edit >"$MEMORY_DIR/local"
+assert "setup refuses unsaved edits" reject_setup
+assert "unsaved file survives" grep -qx edit "$MEMORY_DIR/local"
+assert "failed adoption retains links" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
+assert "failure does not activate" test ! -e "$state/personal.active"
+rm "$MEMORY_DIR/local"
+assert "setup succeeds" run_setup
+memory_sql() { HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" "$@"; }
+since() { HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" python3 "$DOTFILES/agent-shared/bin/memory-collector" status | jq -er 'select(.enabled and .failed==0) | .since'; }
+assert "setup calls the startup installer" grep -Fxq "$(uname -s)" "$HOME_DIR/registered"
+assert "personal SQLite is readable" memory_sql checkout "$TMP/readback"
+assert "adoption preserves personal text" cmp "$TMP/readback/CORE.md" "$FIXTURE_REMOTE/CORE.md"
+baseline=$(since) || exit 1
 assert "setup installs the commit guard" test -x "$DOTFILES/.git/hooks/pre-commit"
 assert "setup builds the local skill sources table" test -s "$DOTFILES/.git/skill-sources.tsv"
 assert "Hunk config is linked" resolves_to "$CONFIG_DIR/hunk/config.toml" "$DOTFILES/hunk/config.toml"
@@ -388,9 +451,10 @@ assert "user link through a removed pool symlink parent is preserved" test -L "$
 assert "Claude runtime stays in the real home directory" test -f "$HOME_DIR/.claude/history.jsonl"
 assert "Codex runtime stays in the real home directory" test -f "$HOME_DIR/.codex/history.jsonl"
 assert "personal skill runtime is preserved in backup" test -f "$HOME_DIR/.agent-shared/skills.back/local.txt"
-assert "Claude memory uses the canonical private repo" resolves_to "$HOME_DIR/.claude/memory" "$MEMORY_DIR"
-assert "Codex memory uses the canonical private repo" resolves_to "$HOME_DIR/.codex/memory" "$MEMORY_DIR"
-assert "shared memory uses the canonical private repo" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
+for home in .claude .codex .agent-shared; do
+  assert "no legacy link in $home" test ! -L "$HOME_DIR/$home/memory"
+done
+assert "collection boundary survives setup" test "$baseline" = "$(since)"
 assert "compatibility link resolves to shared tools" resolves_to "$HOME_DIR/.agents" "$HOME_DIR/.agent-shared"
 assert "Antigravity uses shared instructions" directly_links_to "$agy_config/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Antigravity hook adapter is linked" resolves_to "$agy_config/hooks" "$DOTFILES/antigravity/hooks"
@@ -413,7 +477,7 @@ assert "setup replaces previous modes with shared settings" jq -e '.agentMode ==
 assert "CLI history stays local" grep -qx history "$agy_cli/brain/state"
 assert "setup preserves local MCP servers" cmp "$TMP/mcp-original" "$agy_config/mcp_config.json"
 assert "the Antigravity filter is required" test "$(git -C "$DOTFILES" config --bool filter.antigravity-settings.required)" = true
-assert "CLI can write the resolved memory repository" jq -e --arg dir "$memory_path" '.permissions.allow | index("write_file(" + $dir + ")") != null' "$agy_cli/settings.json"
+assert "no legacy write permission" jq -e --arg dir "$memory_path" '.permissions.allow | index("write_file(" + $dir + ")") == null' "$agy_cli/settings.json"
 public_blob=$(HOME="$HOME_DIR" XDG_STATE_HOME="$TMP/state" git -C "$DOTFILES" hash-object antigravity/settings.json)
 assert "installed Git filter excludes the memory path" test "$public_blob" = "$(git hash-object --no-filters "$TMP/public-settings.json")"
 assert "Antigravity config stays local" grep -qx runtime "$agy_config/config.json"
@@ -426,27 +490,10 @@ assert "setup preserves other Antigravity plugins" grep -qx local "$agy_config/p
 assert "setup synchronizes managed external skills" grep -q '^skill --help$' "$FAKE_GH_CALLS"
 
 printf '{}\n' >"$DOTFILES/herdr-app/obsolete.json"
-assert "setup accepts the installed shared memory link as its source" run_setup "$HOME_DIR/.agent-shared/memory"
-assert "shared memory still reaches the private repo" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
-other="$TMP/unrelated"
-git clone -q "$MEMORY_DIR" "$other" || exit 1
-git -C "$other" remote set-url origin https://github.com/example/agent-memory.git
-assert "setup handles an unrelated repository override" run_setup "$other"
+assert "SQLite setup ignores unrelated Git overrides" run_setup "$other"
 assert "unrelated repository gets no managed write grant" jq -e 'all(.permissions.allow[]; startswith("write_file(") | not)' "$agy_cli/settings.json"
-for target in "$HOME_DIR/.claude/memory" "$HOME_DIR/.codex/memory" "$HOME_DIR/.agent-shared/memory"; do
-  assert "unrelated origin preserves the existing link at $target" resolves_to "$target" "$MEMORY_DIR"
-done
-git -C "$other" remote set-url origin https://github.com/shishi/agent-memory.git
-git -C "$other" remote set-url --add --push origin git@github.com:shishi/agent-memory.git
-git -C "$other" remote set-url --add --push origin https://github.com/example/agent-memory.git
-assert "setup handles a second, unrelated push destination" run_setup "$other"
-for target in "$HOME_DIR/.claude/memory" "$HOME_DIR/.codex/memory" "$HOME_DIR/.agent-shared/memory"; do
-  assert "unrelated push URL preserves the existing link at $target" resolves_to "$target" "$MEMORY_DIR"
-done
-assert "unrelated push destination gets no managed write grant" jq -e 'all(.permissions.allow[]; startswith("write_file(") | not)' "$agy_cli/settings.json"
 ln -sfn "$DOTFILES/herdr-app/obsolete.json" "$app_home/keys.json" || exit 1
 rm "$DOTFILES/herdr-app/obsolete.json"
-rm "$HOME_DIR/.agent-shared/memory"
 mkdir "$HOME_DIR/.agent-shared/memory"
 echo local >"$HOME_DIR/.agent-shared/memory/keep"
 assert "setup can rerun over a dangling keymap link" run_setup
@@ -457,7 +504,7 @@ assert "rerun keeps the CLI settings backup" test ! -e "$agy_cli/settings.json.b
 assert "rerun keeps correct Antigravity links without extra backups" test ! -e "$agy_config/hooks.json.back.2"
 assert "rerun keeps the installed kata link without another backup" test ! -e "$agy_config/kata.back.2"
 assert "rerun preserves real shared memory directory" grep -qx local "$HOME_DIR/.agent-shared/memory/keep"
-assert "setup reports skipped memory link" grep -Fq "$HOME_DIR/.agent-shared/memory is a real path; skip" "$TMP/setup.log"
+assert "setup keeps SQLite active" test -f "$state/personal.active"
 assert "rerun repairs a dangling keymap link" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
 assert "setup preserves Herdr edits" grep -Fxq '{"zoom":1.4}' "$app_home/settings.json"
 assert "rerun keeps Herdr settings linked" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
@@ -548,7 +595,7 @@ jq --arg dir "$memory_path" '.permissions.allow = ["write_file(" + $dir + ")"] |
 mv "$HOME_DIR/.agent-shared/memory" "$TMP/local-directory"
 assert "setup adopts settings containing an existing memory permission" run_setup
 assert "setup does not claim the existing permission" jq -e '.memoryRule == null' "$TMP/state/antigravity-settings/local.json"
-assert "setup rechecks the repository after migration" run_setup "$other"
+assert "setup preserves permissions after migration" run_setup "$other"
 assert "the original user permission survives" jq -e --arg dir "$memory_path" '.permissions.allow | index("write_file(" + $dir + ")") != null' "$agy_cli/settings.json"
 
 # 既存の実ディレクトリ・誤ったリンク・壊れたリンクがあっても正しく配備できる。
@@ -749,9 +796,9 @@ ln -s "$TMP/outside/app" "$app_home"
 assert "setup migrates a linked home without OS defaults" run_setup
 assert "Herdr keeps existing settings without OS defaults" grep -qx local "$app_home/settings.json"
 
-mkdir -p "$HOME_DIR/.local/state/agent-memory"
-touch "$HOME_DIR/.local/state/agent-memory/personal.active"
-mv "$HOME_DIR/.codex/memory" "$TMP/pre-switch-link"
+mv "$state/personal.active" "$TMP/pre-switch-marker"
+assert "incomplete SQLite setup fails without reverting to Git" reject_setup
+mv "$TMP/pre-switch-marker" "$state/personal.active"
 assert "setup can repeat after SQLite adoption" run_setup
 assert "setup does not reconnect SQLite users to Git" test ! -L "$HOME_DIR/.codex/memory"
 

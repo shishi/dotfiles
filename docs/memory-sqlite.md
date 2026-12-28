@@ -19,6 +19,20 @@ Python 3.14 以降の `sqlite3` と `compression.zstd` を使います。SQLite 
 
 ## 既存の個人記憶を引き継ぐ
 
+各端末で上記の Python を `python3` として使えるようにしてから、次のコマンドを実行します。
+
+```sh
+bash setup.sh
+```
+
+初回は非公開の記憶リポジトリがなければ取得します。Git の認証が必要です。既存のリポジトリでも取得先と送信先を確認してから最新の `origin/main` を取得します。手元の `main` が古ければ早送りで更新します。未保存の編集や未同期のコミットがあれば移行を中止します。履歴の控えは `~/.local/state/agent-memory/pre-switch-<版>.bundle` に残します。移行したリポジトリへの旧リンクを外し、以後は個人記憶の読み書きに SQLite を使います。移行後の個人記憶は端末間で自動同期されません。
+
+開発コンテナー（`REMOTE_CONTAINERS=true` または `/.jbdevcontainer` が存在）では移行と収集を省きます。
+
+通常の端末では初回の収集と自動起動の登録も行います。Linux と WSL では systemd のユーザーサービスとタイマーが必要です。macOS はログイン中のユーザーの LaunchAgent を使います。Windows は Git Bash から実行し、同じ Python に付属する `pythonw.exe` をタスクスケジューラに登録します。再実行しても移行済みの DB と収集の開始時刻は維持します。登録に失敗したときは原因を解消して同じコマンドを再実行してください。
+
+### 手動で移行する場合
+
 移行元の `main` に未保存の編集や未同期の変更がないことを確認します。保存処理を終えてから、非公開の場所に全履歴の控えを作ります。作業中のほかの端末も含め、以後の個人記憶は端末ごとに独立します。旧 Git との自動同期は止まります。履歴用の `sync` は個人記憶 DB を同期しません。自動収集の開始時刻、作業先、会話の親子関係などの収集管理情報も端末内に残ります。
 
 ```sh
@@ -35,6 +49,8 @@ python3 agent-shared/bin/memory-sqlite status
 
 ### 作業履歴の収集を始める
 
+以下は手動で設定する場合の手順です。`setup.sh` が成功した端末では不要です。
+
 ```sh
 python3 agent-shared/bin/memory-collector enable
 python3 agent-shared/bin/memory-collector once
@@ -45,7 +61,7 @@ systemctl --user is-active memory-collector.service memory-collector.timer
 
 最初の `enable` が開始時刻を記録します。それ以降に始まる新しい会話から収集します。以前から開いている会話とその子は、再開しても対象外です。再度 `enable` を実行しても開始時刻は変わりません。
 
-最後の 2 行は systemd を使う Linux 用です。ユーザーサービスが起動時から 60 秒ごとに読みます。前回の処理が続いている場合は終了を待ちます。ほかの環境では `python3 agent-shared/bin/memory-collector watch` を同じ利用者で起動します。サービスだけを止めると、タイマーが約 60 秒後に起動し直します。全体を停止するときは Linux では `systemctl --user disable --now memory-collector.timer memory-collector.service`、端末で起動した場合は Ctrl+C を使います。
+最後の 2 行は systemd を使う Linux 用です。ユーザーサービスが起動時から 60 秒ごとに読みます。前回の処理が続いている場合は終了を待ちます。手動で監視する場合は `python3 agent-shared/bin/memory-collector watch` を同じ利用者で起動します。サービスだけを止めると、タイマーが約 60 秒後に起動し直します。全体を停止するときは Linux では `systemctl --user disable --now memory-collector.timer memory-collector.service`、端末で起動した場合は Ctrl+C を使います。
 
 収集対象は Codex と Claude Code の親子の会話ログ、OpenCode のセッション DB、Antigravity CLI の全文ログです。発言、進捗、ツールの呼び出しと結果を取り込みます。作業先では `docs/evidence`、`.agents/plans`、`docs/kata` を読みます。`docs/superpowers` と `doc/superpowers`、`docs/plans`、`.handoff.md` も対象です。Claude Code と Codex の計画に加え、状態ディレクトリの `agent-notes` と `kata-research` も読みます。`spec.md` と `acceptance.md` がそろった `notes/stage-*` の資料と検証結果も収集します。収集先は、有効化後に始まった会話の作業先に限ります。作業先で最初の対象会話が始まった後に作成された資料を、更新ごとに全文保存します。既存資料への追記や、作成時刻を取得できないファイルは除外します。有効化時に既存資料のパスのハッシュを記録し、同じ場所に別ファイルを移して保存した場合も除外します。未登録の作業先では、通常の起動フックが最初に既存資料を確認します。起動フックを通らない作業先や、既存の収集 DB にこの機能を初めて適用するときは、最初の確認までに作られた資料も除外します。
 

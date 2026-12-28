@@ -187,7 +187,32 @@ def legacy(repo, project, rev=None):
         yield item(d.path, d.value, scope + ":" + key)
 
 
-def adopt(repo):
+@contextlib.contextmanager
+def migration_lock(repo):
+    if os.name != "nt":
+        lock = [BASH, BIN / "memory-write-lock.sh"]
+        handle = subprocess.check_output([*lock, "acquire", repo], encoding="utf-8").strip()
+        try:
+            yield
+        finally:
+            subprocess.run([*lock, "release", handle], check=True)
+        return
+    root = repo / ".git"
+    if not root.is_dir() or root.is_symlink() or root.is_junction():
+        raise ValueError("移行元の .git ディレクトリを確認してください。")
+    lock = root / "memory-write.lock"
+    lock.mkdir(mode=0o700)
+    try:
+        state = root / "memory-write-state"
+        if (state.is_symlink() or state.is_junction() or (state.exists() and any(state.iterdir()))
+                or any(root.glob("memory-write.lock.retired-*")) or any(root.glob("memory-write-retirement.*"))):
+            raise ValueError("個人記憶の保存処理が残っています。")
+        yield
+    finally:
+        lock.rmdir()
+
+
+def adopt(repo, expected):
     if primary.active():
         raise ValueError("個人記憶は既に SQLite に移行済みです。status で確認してください。")
     repo = repo.resolve()
@@ -206,12 +231,13 @@ def adopt(repo):
         if git(repo, "rev-parse", "--verify", "main^{commit}").strip() != rev:
             raise ValueError("移行中に main が更新されました。もう一度実行してください。")
 
-    lock = [BASH, BIN / "memory-write-lock.sh"]
-    handle = subprocess.check_output([*lock, "acquire", repo], encoding="utf-8").strip()
-    try:
+        if expected is not None and (expected != rev or git(repo, "status", "--porcelain")
+                or git(repo, "symbolic-ref", "HEAD").strip() != "refs/heads/main"
+                or git(repo, "rev-parse", "--verify", "refs/remotes/origin/main").strip() != rev):
+            raise ValueError("移行元がバックアップ時点の同期済みの版と一致しません。")
+
+    with migration_lock(repo):
         return primary.adopt(rev, files, verify)
-    finally:
-        subprocess.run([*lock, "release", handle], check=True)
 
 
 def primary_command(args):
@@ -233,7 +259,7 @@ def primary_command(args):
                                  lambda db, files: primary.read(db, args.revision))
             return dict(revision=rev)
         case "adopt":
-            return adopt(args.repo)
+            return adopt(args.repo, args.expected)
         case "status" if primary.active():
             return primary.status()
         case _:
@@ -436,7 +462,10 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     lifecycle = ("activate", "adopt", "refresh", "deactivate")
     for command in lifecycle:
-        commands.add_parser(command).add_argument("repo", type=Path)
+        sub = commands.add_parser(command)
+        sub.add_argument("repo", type=Path)
+        if command == "adopt":
+            sub.add_argument("--expected")
     commands.add_parser("status").add_argument("repo", type=Path, nargs="?")
     commands.add_parser("revisions")
     checkout = commands.add_parser("checkout")

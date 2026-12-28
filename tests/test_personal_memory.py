@@ -40,6 +40,17 @@ class PersonalMemoryTest(unittest.TestCase):
     def hook(self, *args, **kwargs):
         return self.cmd(decisions.BASH, HOOK, self.link, *args, **kwargs)
 
+    def test_setup_adopts_only_the_backed_up_clean_revision(self):
+        rev = self.m.git("-C", self.m.repo, "rev-parse", "main").strip()
+        self.m.write("CORE.md", "Pending")
+        self.cmd(sys.executable, SQLITE, "adopt", self.m.repo, "--expected", rev, ok=False)
+        self.assertFalse((self.home / ".local/state/agent-memory/personal.active").exists())
+        self.m.commit()
+        self.m.git("-C", self.m.repo, "push", "origin", "main")
+        self.cmd(sys.executable, SQLITE, "adopt", self.m.repo, "--expected", rev, ok=False)
+        latest = self.m.git("-C", self.m.repo, "rev-parse", "main").strip()
+        self.assertEqual(self.sql("adopt", self.m.repo, "--expected", latest)["revision"], latest)
+
     def test_migration_reads_all_committed_files_without_checkout(self):
         self.m.write("archives/old.md", "Archived evidence")
         self.m.git("-C", self.m.repo, "add", ".")

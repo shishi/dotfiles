@@ -89,7 +89,7 @@ OpenCode は圧縮を開始した会話で次の送信時に履歴の先頭 ID �
 
 CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
 
-移行前の端末の sandbox で記憶リポジトリへの書き込みを許可するには、`write_file` に絶対パスが必要です。`setup.sh` は origin の取得先とすべての push 先が承認済みの記憶リポジトリに一致した場合に、Claude Code・Codex・共有の記憶リンクを更新します。`~/.agent-shared/memory` がそのリポジトリを指すと、リンク先の実パスを端末の許可リストに加えます。再実行時に取り消すのは、以前のセットアップが追加した許可だけです。[Antigravity CLI の sandbox 仕様](https://antigravity.google/docs/sandbox/?tab=cli)
+`setup.sh` は個人記憶を SQLite に移します。以前のセットアップが記憶リポジトリに付けた書き込み許可を取り消し、本人が追加した許可は残します。
 
 Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
@@ -205,6 +205,8 @@ Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[m
 この plugin は skill ではなく外部から取り込んだものでもないため、`.skill-source` による出典の記録は要りません。Codex は別の仕組みで MCP サーバーを設定するので、この plugin を読み込むのは Claude Code だけです。
 
 ## 記憶
+
+各端末で `bash setup.sh` を実行すると、既存の個人記憶を移行し、新しく始める会話の自動保存を有効にします。必要な Python と起動環境は[セットアップの前提](memory-sqlite.md#実行環境を確認する)を参照してください。
 
 [SQLite に作業履歴を保存して端末間で統合する](memory-sqlite.md)手順では、各端末の動作確認と過去の記録の検索方法を説明します。
 

@@ -89,10 +89,23 @@ gitleaks git --staged --no-banner --redact --log-level warn . >&2 ||
 hook_changes() {
   staged agent-shared/bin/check-agent-hooks.py '*/hooks.json' '*/settings.json' '*/hooks/*' '*/plugin/shared-hooks.js'
 }
-if hook_changes || staged agent-shared/skills claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+setup_changes() {
+  staged setup.sh agent-shared/bin/install-memory-collector.sh 'agent-shared/bin/memory-collector*' \
+    agent-shared/bin/memory-sqlite 'agent-shared/bin/memory_*.py' agent-shared/hooks/lib/personal_memory.py \
+    tests/setup-home-links.sh tests/install-memory-collector.sh
+}
+if setup_changes || hook_changes || staged agent-shared/skills claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
   snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
   trap 'rm -rf "$snapshot"' EXIT
   git checkout-index -a --prefix="$snapshot/"
+  if setup_changes; then
+    (
+      unset $(git rev-parse --local-env-vars)
+      cd "$snapshot"
+      check bash tests/setup-home-links.sh --memory || fail 'setup-home-links failed in an isolated home'
+      check bash tests/install-memory-collector.sh || fail 'collector registration tests failed'
+    )
+  fi
   # reviewer 定義の同期と生成物の検査は tomllib を使うので、その検査の前に読み込める Python (3.11 以上) を選ぶ。
   need_tomllib() {
     [ -z "${PYTHON:-}" ] || return 0

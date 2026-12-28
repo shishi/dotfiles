@@ -80,6 +80,19 @@ class PortabilityTest(unittest.TestCase):
         ]}}))
         self.git('add', path)
 
+    def test_setup_check_runs_the_staged_version(self):
+        self.install()
+        self.write('setup.sh', 'exit 1\n')
+        self.write('tests/setup-home-links.sh', 'bash "$(dirname "$0")/../setup.sh"\n')
+        self.write('tests/install-memory-collector.sh', 'exit 0\n')
+        self.git('add', 'setup.sh', 'tests')
+        self.write('setup.sh', 'exit 0\n')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('setup-home-links', result.stderr)
+        self.git('add', 'setup.sh')
+        self.assertEqual(self.commit().returncode, 0)
+
     def test_absolute_link_is_rejected_before_head_changes(self):
         self.install()
         before = self.git('rev-parse', 'HEAD').stdout

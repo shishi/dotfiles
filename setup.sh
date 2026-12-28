@@ -871,34 +871,6 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" 
   ensure_skills_home "$CLAUDE_CONFIG_DIR/skills" claude || exit 1
 fi
 
-agy_memory=
-memory_dir=
-if [[ ! -e "$HOME/.local/state/agent-memory/personal.active" && ! -L "$HOME/.local/state/agent-memory/personal.active" && ! -e "$HOME/.local/state/agent-memory/personal.sqlite3" && ! -L "$HOME/.local/state/agent-memory/personal.sqlite3" ]]; then
-  memory_dir="$(bash "$DOTDIR/agent-shared/bin/resolve-memory-dir.sh")" || memory_dir=
-fi
-if [ -n "$memory_dir" ]; then
-  if [ ! -d "$memory_dir" ]; then
-    mkdir -p "$(dirname "$memory_dir")"
-    git clone git@github.com:shishi/agent-memory.git "$memory_dir" 2>/dev/null ||
-      gh repo clone shishi/agent-memory "$memory_dir" 2>/dev/null ||
-      echo "setup.sh: could not clone agent-memory"
-  fi
-  if approved_memory_repo "$memory_dir"; then
-    for target in "$HOME/.claude/memory" "$HOME/.codex/memory" "$HOME/.agent-shared/memory"; do
-      if [ -e "$target" ] && [ ! -L "$target" ]; then
-        echo "setup.sh: $target is a real path; skip"
-      elif [ ! "$target" -ef "$memory_dir" ]; then
-        ln -sfn "$memory_dir" "$target"
-      fi
-    done
-    if [ "$HOME/.agent-shared/memory" -ef "$memory_dir" ]; then
-      agy_memory=$memory_dir
-    fi
-  else
-    echo "setup.sh: memory repository or its remotes could not be verified; skip memory links and write permission" >&2
-  fi
-fi
-
 configure_codex_config_filter
 configure_claude_settings_filter
 if dotdir_is_git; then
@@ -1043,7 +1015,7 @@ if [ -n "$py_bin" ]; then
     configure_antigravity_settings_filter || exit 1
   fi
   prepare_config_home "$HOME/.gemini/antigravity-cli" || exit 1
-  (cd "$DOTDIR" && "$py_bin" agent-shared/bin/antigravity-settings-filter.py install "$agy_memory") || exit 1
+  (cd "$DOTDIR" && "$py_bin" agent-shared/bin/antigravity-settings-filter.py install "") || exit 1
   link_agent_path "$DOTDIR/antigravity/settings.json" "$HOME/.gemini/antigravity-cli/settings.json" -f || exit 1
   link_agent_path "$DOTDIR/antigravity/hooks" "$agy_config/hooks" -d || exit 1
   link_agent_path "$DOTDIR/antigravity/hooks.json" "$agy_config/hooks.json" -f || exit 1
@@ -1056,5 +1028,75 @@ for file in GEMINI.md skills.json; do
 done
 if [ -L "$agy_config/plugins/pstack" ]; then rm -f "$agy_config/plugins/pstack"; fi
 link_agent_path "$DOTDIR/agent-shared/kata/dist/antigravity" "$agy_config/plugins/kata" -d "$agy_config/kata.back" || exit 1
+
+setup_memory() (
+  set -eu
+  umask 077
+  bin="$DOTDIR/agent-shared/bin"
+  state="$HOME/.local/state/agent-memory"
+  unset AGENT_HISTORY_DB
+  if [ -L "$state" ]; then
+    echo "setup.sh: 個人記憶の保存先にシンボリックリンクは使えません。" >&2
+    exit 1
+  fi
+  python3 "$bin/memory-sqlite" doctor
+  if [[ ! -e "$state/personal.active" && ! -L "$state/personal.active" && ! -e "$state/personal.sqlite3" && ! -L "$state/personal.sqlite3" ]]; then
+    memory_dir=$(bash "$bin/resolve-memory-dir.sh")
+    if [ ! -e "$memory_dir" ] && [ ! -L "$memory_dir" ]; then
+      mkdir -p "$(dirname "$memory_dir")"
+      git clone git@github.com:shishi/agent-memory.git "$memory_dir" 2>/dev/null ||
+        gh repo clone shishi/agent-memory "$memory_dir"
+    fi
+    if ! approved_memory_repo "$memory_dir"; then
+      echo "setup.sh: 個人記憶の取得先と送信先を確認できません。" >&2
+      exit 1
+    fi
+    revision=$(git -C "$memory_dir" rev-parse --verify refs/heads/main)
+    branch=$(git -C "$memory_dir" symbolic-ref --short HEAD)
+    changes=$(git -C "$memory_dir" status --porcelain)
+    if [ "$branch" != main ] || [ -n "$changes" ]; then
+      echo "setup.sh: 個人記憶の変更を保存し、main で再実行してください。" >&2
+      exit 1
+    fi
+    git -C "$memory_dir" fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+    tracking=$(git -C "$memory_dir" rev-parse --verify refs/remotes/origin/main)
+    if [ "$revision" != "$tracking" ]; then
+      if ! git -C "$memory_dir" merge-base --is-ancestor "$revision" "$tracking"; then
+        echo "setup.sh: 個人記憶の main に未同期の変更があります。同期してから再実行してください。" >&2
+        exit 1
+      fi
+      git -C "$memory_dir" merge --ff-only --quiet "$tracking"
+      revision=$tracking
+    fi
+    bundle="$state/pre-switch-$revision.bundle"
+    if [ ! -e "$bundle" ] && [ ! -L "$bundle" ]; then
+      git -C "$memory_dir" bundle create "$bundle" refs/heads/main
+    fi
+    test ! -L "$bundle"
+    git -C "$memory_dir" bundle verify "$bundle"
+    test "$(git bundle list-heads "$bundle" refs/heads/main)" = "$revision refs/heads/main"
+    python3 "$bin/memory-sqlite" adopt "$memory_dir" --expected "$revision"
+    for target in "$HOME/.claude/memory" "$HOME/.codex/memory" "$HOME/.agent-shared/memory"; do
+      if [ -L "$target" ] && [ "$target" -ef "$memory_dir" ]; then
+        unlink "$target"
+      fi
+    done
+  fi
+  python3 "$bin/memory-sqlite" status
+  python3 "$bin/memory-collector" enable
+  python3 "$bin/memory-collector" once
+  bash "$bin/install-memory-collector.sh" "$os_name"
+)
+
+if [ "${REMOTE_CONTAINERS:-}" = true ] || [ -d /.jbdevcontainer ]; then
+  echo "setup.sh: 開発コンテナーでは個人記憶の移行と自動保存を省きます。"
+else
+  setup_memory
+  memory_status=$?
+  if [ "$memory_status" -ne 0 ]; then
+    echo "setup.sh: 個人記憶の移行または自動保存の設定が完了していません。" >&2
+    exit "$memory_status"
+  fi
+fi
 
 echo "please reload shell"
