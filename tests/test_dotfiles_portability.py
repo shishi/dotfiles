@@ -22,6 +22,8 @@ class PortabilityTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+        self.env['HOME'] = str(self.root / 'home')
+        Path(self.env['HOME']).mkdir()
         # 実行中のエージェントの印は外し、エージェントの commit を試すテストだけで付ける
         for name in ['CLAUDECODE', 'CODEX_THREAD_ID', 'ANTIGRAVITY_AGENT', 'ANTIGRAVITY_CONVERSATION_ID']:
             self.env.pop(name, None)
@@ -32,6 +34,7 @@ class PortabilityTest(unittest.TestCase):
         for path in ['agent-shared/bin/check-dotfiles-portability.py',
                      'agent-shared/bin/skill-sources.py',
                      'agent-shared/bin/install-dotfiles-hooks.sh',
+                     'agent-shared/git-hooks/dispatch',
                      'agent-shared/git-hooks/refresh-skill-sources',
                      'agent-shared/git-hooks/pre-commit',
                      'agent-shared/bin/apply-action-policy',
@@ -212,6 +215,86 @@ class PortabilityTest(unittest.TestCase):
         result = self.commit()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / 'custom-hook-calls').read_text(), 'ran\n')
+
+    def test_global_hook_keeps_its_files_and_dispatches_to_each_repository(self):
+        hooks = self.root / 'global hooks'
+        self.write('global hooks/pre-commit', '#!/usr/bin/env bash\n'
+                   'printf "%s\\n" global >> hook-calls\n'
+                   'hook="$(git rev-parse --git-common-dir)/hooks/pre-commit"\n'
+                   'if [ -x "$hook" ]; then exec "$hook" "$@"; fi\n')
+        hook = hooks / 'pre-commit'
+        hook.chmod(0o755)
+        original = hook.read_bytes()
+        self.write('.git/hooks/pre-commit', '#!/usr/bin/env bash\necho local >> local-calls\n')
+        (self.root / '.git/hooks/pre-commit').chmod(0o755)
+        self.env['GIT_CONFIG_GLOBAL'] = str(self.root / 'global.gitconfig')
+        self.git('config', '--global', 'core.hooksPath', hooks.as_posix())
+
+        self.install()
+        self.install()
+        self.assertEqual([path.name for path in hooks.iterdir()], ['pre-commit'])
+        self.assertEqual(hook.read_bytes(), original)
+        self.assertEqual(self.git('config', '--global', '--get', 'core.hooksPath').stdout.strip(), hooks.as_posix())
+
+        self.stage_link('skills/entry.md', '/example/skills/source.md')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('skills/entry.md', result.stderr)
+        self.git('rm', '--cached', '-q', 'skills/entry.md')
+        self.git('commit', '--allow-empty', '-qm', 'valid')
+        self.assertEqual((self.root / 'hook-calls').read_text(), 'global\n')
+        self.assertEqual((self.root / 'local-calls').read_text(), 'local\n')
+
+        self.git('init', '-q', 'other')
+        self.git('-C', 'other', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                 '-c', 'commit.gpgSign=false', 'commit', '--allow-empty', '-qm', 'initial')
+        self.assertEqual((self.root / 'other/hook-calls').read_text(), 'global\n')
+
+    def test_global_hook_without_dispatch_keeps_both_checks(self):
+        self.env['GIT_CONFIG_GLOBAL'] = str(self.root / 'global.gitconfig')
+        hooks = self.root / 'global hooks'
+        self.write('global hooks/pre-commit', '#!/usr/bin/env bash\necho checked >> calls\n')
+        (hooks / 'pre-commit').chmod(0o755)
+        self.git('config', '--global', 'core.hooksPath', hooks.as_posix())
+        self.install()
+        self.install()
+        self.git('commit', '--allow-empty', '-qm', 'valid')
+        self.assertEqual((self.root / 'calls').read_text(), 'checked\n')
+        self.stage_link('skills/entry.md', '/example/skills/source.md')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('skills/entry.md', result.stderr)
+
+    def test_worktree_hook_include_uses_repository_remote(self):
+        self.git('config', 'extensions.worktreeConfig', 'true')
+        self.git('remote', 'add', 'origin', 'https://example.org/project')
+        self.write('.git/conditional', '[core]\n hooksPath = custom-hooks\n')
+        self.git('config', '--worktree', 'includeIf.hasconfig:remote.*.url:https://example.org/**.path',
+                 'conditional')
+        self.install()
+        self.stage_link('skills/entry.md', '/example/skills/source.md')
+        result = self.commit()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('skills/entry.md', result.stderr)
+
+    def test_shared_hook_added_after_install_follows_repository_move(self):
+        self.env['GIT_CONFIG_GLOBAL'] = str(self.root / 'global.gitconfig')
+        hooks = self.root / 'global hooks'
+        hooks.mkdir()
+        self.git('config', '--global', 'core.hooksPath', hooks.as_posix())
+        self.install()
+        self.write('global hooks/pre-push', '#!/usr/bin/env bash\necho refused >&2\nexit 1\n')
+        (hooks / 'pre-push').chmod(0o755)
+        result = self.git('hook', 'run', 'pre-push', check=False)
+        self.assertIn('refused', result.stderr)
+        self.git('clone', '-q', '.', 'copy')
+        self.git('-C', 'copy', 'config', 'user.name', 'Test')
+        self.git('-C', 'copy', 'config', 'user.email', 'test@example.invalid')
+        self.root = self.root / 'copy'
+        self.install()
+        self.root = self.root.rename(self.root.parent / 'moved')
+        self.stage_link('skills/entry.md', '/example/skills/source.md')
+        self.assertIn('skills/entry.md', self.commit().stderr)
 
     def test_reinstall_migrates_managed_sh_hooks_to_bash(self):
         self.git('config', 'core.hooksPath', 'custom hooks')
