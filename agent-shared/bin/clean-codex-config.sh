@@ -12,13 +12,16 @@ store="${XDG_STATE_HOME:-$HOME/.local/state}/codex-config/trust.toml"
 # 個別リンク配備では ~/.codex 自体は実ディレクトリのため、ファイルの実パスで判定する。
 live_dir="${CODEX_HOME:-$HOME/.codex}"
 is_live_config() {
-  if command -v python3 >/dev/null 2>&1; then
-    python3 -c 'from pathlib import Path
-import sys
-sys.exit(Path(sys.argv[1]).resolve() != Path("codex/config.toml").resolve())' "$live_dir/config.toml"
-  else
-    [ "$live_dir" -ef codex ] || [ "$live_dir/config.toml" -ef codex/config.toml ]
-  fi
+  local target
+  [ "$live_dir" -ef codex ] && return 0
+  [ "$live_dir/config.toml" -ef codex/config.toml ] && return 0
+  [ -L "$live_dir/config.toml" ] || return 1
+  target=$(readlink "$live_dir/config.toml") || return 1
+  case "$target" in
+    /* | ?:/*) ;;
+    *) target="$live_dir/$target" ;;
+  esac
+  [ "${target##*/}" = config.toml ] && [ "${target%/*}" -ef codex ]
 }
 snapshot=
 if is_live_config; then
