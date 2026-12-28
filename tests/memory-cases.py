@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -51,7 +52,7 @@ class CaseAuditTest(unittest.TestCase):
     def call(self, *args, ok=True):
         env = dict(os.environ, HOME=str(self.work), USERPROFILE=str(self.work), XDG_CACHE_HOME=str(self.work / "cache"), TMPDIR=str(self.work))
         env["XDG_DATA_HOME"] = str(self.work / "empty-data")
-        result = subprocess.run([CLI, "--repo", self.repo, "--guidance-repo", self.guide, *args],
+        result = subprocess.run([sys.executable, CLI, "--repo", self.repo, "--guidance-repo", self.guide, *args],
                                 env=env, capture_output=True, text=True)
         if ok:
             self.assertEqual(result.returncode, 0, result.stderr)

@@ -4,5 +4,7 @@ herdr-app/settings.*.json filter=herdr-settings text eol=lf
 antigravity/settings.json filter=antigravity-settings
 agent-shared/pstack/** text=auto eol=lf
 agent-shared/pstack-antigravity/** text=auto eol=lf
-# hook は sh が直接読むので、Windows の checkout でも LF で展開する
+*.sh text eol=lf
+agent-shared/bin/* text=auto eol=lf
+agent-shared/managed-skills.tsv text eol=lf
 agent-shared/git-hooks/* text eol=lf

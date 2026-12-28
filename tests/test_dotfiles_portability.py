@@ -83,6 +83,7 @@ class PortabilityTest(unittest.TestCase):
     def test_setup_check_runs_the_staged_version(self):
         self.install()
         self.write('setup.sh', 'exit 1\n')
+        self.write('tests/setup-emacs-clone.sh', 'exit 0\n')
         self.write('tests/setup-home-links.sh', 'bash "$(dirname "$0")/../setup.sh"\n')
         self.write('tests/install-memory-collector.sh', 'exit 0\n')
         self.git('add', 'setup.sh', 'tests')

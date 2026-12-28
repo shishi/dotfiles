@@ -20,6 +20,8 @@ assert() { local description="$1"; shift; if "$@"; then ok "$description"; else 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/setup-home-links.XXXXXX")" || exit 1
 TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+unset GIT_CONFIG_PARAMETERS GIT_SSH_COMMAND GIT_SSH
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_COUNT=0
 
 DOTFILES="$TMP/dotfiles"
 HOME_DIR="$TMP/home"
@@ -159,7 +161,19 @@ cat >"$TMP/bin/fixture-ssh" <<'EOF'
 exec git-upload-pack "$FIXTURE_REMOTE"
 EOF
 chmod +x "$TMP/bin/fixture-ssh"
-export GIT_SSH_COMMAND=fixture-ssh GIT_SSH_VARIANT=ssh GIT_ALLOW_PROTOCOL=file:ssh
+if [ "${1:-}" = --memory ]; then
+  git -C "$MEMORY_DIR" config core.sshCommand fixture-ssh || exit 1
+  printf '#!/usr/bin/env bash\necho "setup.sh が core.sshCommand を無視しました。" >&2\nexit 1\n' >"$TMP/bin/ssh"
+else
+  cat >"$TMP/bin/ssh" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == -o && "$2" == StrictHostKeyChecking=accept-new ]] || exit 1
+exec fixture-ssh "$@"
+EOF
+fi
+chmod +x "$TMP/bin/ssh"
+. "$REPO/tests/setup-ssh-fixture.sh" || exit 1
+export GIT_SSH_VARIANT=ssh GIT_ALLOW_PROTOCOL=file:ssh
 for home in .claude .codex .agent-shared; do
   ln -s "$MEMORY_DIR" "$HOME_DIR/$home/memory"
 done
@@ -278,11 +292,12 @@ case "$(uname -s)" in
 esac
 HERDR_APP_SETTINGS_SOURCE="$DOTFILES/herdr-app/settings.${HERDR_APP_KEYS_SOURCE##*/keys.}"
 
+local_app_data="$TMP/localappdata"
 run_setup() {
   HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$CONFIG_DIR" XDG_STATE_HOME="$TMP/state" APPDATA="$TMP/appdata" \
-    HERDR_APP_HOME="$app_home" LOCALAPPDATA="$TMP/localappdata" \
+    HERDR_APP_HOME="$app_home" LOCALAPPDATA="$local_app_data" \
     REMOTE_CONTAINERS="${2:-false}" AGENT_MEMORY_DIR="${1:-$MEMORY_DIR}" \
-    BASH_ENV="$TMP/hide-optional.sh" bash "$DOTFILES/setup.sh" \
+    BASH_ENV="$TMP/hide-optional.sh" bash "${@:3}" "$DOTFILES/setup.sh" \
     >"$TMP/setup.log" 2>&1
 }
 
@@ -300,11 +315,22 @@ directly_links_to() {
 }
 
 if [ "${1:-}" = --memory ]; then
-  run_setup || { cat "$TMP/setup.log"; exit 1; }
+  cat >"$TMP/setup.bashrc" <<'EOF'
+. "$BASH_ENV"
+alias ln=false
+EOF
+  run_setup "$MEMORY_DIR" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
   test -f "$HOME_DIR/registered" || exit 1
   HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" checkout "$TMP/first" || exit 1
   cmp "$TMP/first/CORE.md" "$FIXTURE_REMOTE/CORE.md" || exit 1
   mv "$MEMORY_DIR" "$TMP/retired" || exit 1
+  # 起動時の再実行を一度だけ止め、本文も履歴展開が有効な Bash で検査する。
+  cat >"$TMP/setup.bashrc" <<'EOF'
+. "$BASH_ENV"
+exec() { unset -f exec; }
+EOF
+  LC_ALL=C HISTSIZE=0 run_setup "$TMP/retired" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
+  if grep -F 'event not found' "$TMP/setup.log" >&2; then exit 1; fi
   run_setup "$TMP/retired" || { cat "$TMP/setup.log"; exit 1; }
   test ! -L "$HOME_DIR/.agent-shared/memory" || exit 1
   HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" status | jq -e '.primary'
@@ -725,10 +751,13 @@ assert "Codex uses the checkout config after migrating the old link" resolves_to
 if [ -n "$persist_home" ]; then
   app_home="$TMP/previous-herdr-home"
   echo previous >"$app_home"
-  echo previous >"$TMP/localappdata/noctty"
+  local_app_data="$TMP/previous-localappdata"
+  mkdir "$local_app_data" || exit 1
+  echo previous >"$local_app_data/noctty" || exit 1
   assert "normal Windows setup handles files at the Noctty and Herdr homes" run_setup "$MEMORY_DIR" false
-  assert "Noctty's previous home is backed up" grep -qx previous "$TMP/localappdata/noctty.back"
-  assert "Noctty can read the Windows configuration" resolves_to "$TMP/localappdata/noctty/config.ghostty" "$DOTFILES/ghostty/config.windows.ghostty"
+  assert "Noctty's previous home is backed up" grep -qx previous "$local_app_data/noctty.back"
+  assert "Noctty can read the Windows configuration" resolves_to "$local_app_data/noctty/config.ghostty" "$DOTFILES/ghostty/config.windows.ghostty"
+  local_app_data="$TMP/localappdata"
   assert "Herdr's previous home is backed up" grep -qx previous "$app_home.back"
   assert "Herdr can read the Windows keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
   assert "Herdr can read the Windows settings" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"

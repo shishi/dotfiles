@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import hashlib
+from functools import cache
 import os
 from pathlib import Path
 import re
@@ -106,11 +107,19 @@ def decisions(bodies):
     return entries
 
 
+@cache
+def grep_command():
+    if os.name == "nt" and not shutil.which("grep"):
+        shell = subprocess.check_output(["git", "var", "GIT_SHELL_PATH"], encoding="utf-8").strip()
+        return Path(shell).with_name("grep.exe")
+    return "grep"
+
+
 def scan(body):
     pattern = (LIB / "memory-secret-pattern.ere").read_text().rstrip("\n")
     if not pattern:
         raise ValueError("秘密情報を検査する設定が空です")
-    result = subprocess.run(["grep", "-Eiq", "--", pattern], input=body.encode(),
+    result = subprocess.run([grep_command(), "-Eiq", "--", pattern], input=body.encode(),
                             env={**os.environ, "LC_ALL": "C"})
     if result.returncode != 1:
         raise ValueError("秘密情報の可能性または検査失敗のため、本文を出力・保存できません")

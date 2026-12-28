@@ -1,0 +1,32 @@
+name: セットアップ
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -B tests/test_personal_memory.py PersonalMemoryTest.test_setup_adopts_only_the_backed_up_clean_revision
+        shell: pwsh
+        if: runner.os == 'Windows'
+      - run: python -B tests/memory-cases.py
+      - run: bash tests/setup-emacs-clone.sh
+      - run: bash tests/setup-home-links.sh --memory
+      - run: bash tests/install-memory-collector.sh
+      - run: bash tests/setup-home-links.sh

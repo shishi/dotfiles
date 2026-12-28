@@ -1,5 +1,9 @@
 #!/bin/bash
 
+if [[ $- == *i* ]]; then
+  exec "$BASH" "$0" "$@"
+fi
+
 backup_path() {
   local target="$1" base="${2:-$1.back}" backup n=1
   backup="$base"
@@ -262,7 +266,7 @@ is_managed_or_generated_copy() {
     herdr-core | herdr-app)
       [ -f "$1/SKILL.md" ] || return 1
       while IFS= read -r line; do
-        case "$line" in "<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/$expected.md を編集します。 -->") return 0 ;; esac
+        case "$line" in '<!-- この SKILL.md は herdr-skills.sh が生成します。直接編集せず、agent-shared/skill-overlays/'"$expected"'.md を編集します。 -->') return 0 ;; esac
       done <"$1/SKILL.md"
       ;;
   esac
@@ -648,7 +652,7 @@ MINGW* | MSYS*)
   if [ -e "$DOTDIR/.git" ]; then repair_windows_checkout_links || exit 1; fi
   ;;
 esac
-export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-new}"
+export GIT_SSH="${GIT_SSH:-$DOTDIR/agent-shared/bin/setup-ssh}"
 
 # Shells
 link_agent_path "$DOTDIR/fish" "$XDG_CONFIG_HOME/fish" || exit 1

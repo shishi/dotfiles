@@ -90,9 +90,9 @@ hook_changes() {
   staged agent-shared/bin/check-agent-hooks.py '*/hooks.json' '*/settings.json' '*/hooks/*' '*/plugin/shared-hooks.js'
 }
 setup_changes() {
-  staged setup.sh agent-shared/bin/install-memory-collector.sh 'agent-shared/bin/memory-collector*' \
+  staged setup.sh agent-shared/bin/setup-ssh agent-shared/bin/install-memory-collector.sh 'agent-shared/bin/memory-collector*' \
     agent-shared/bin/memory-sqlite 'agent-shared/bin/memory_*.py' agent-shared/hooks/lib/personal_memory.py \
-    tests/setup-home-links.sh tests/install-memory-collector.sh
+    tests/setup-home-links.sh tests/setup-emacs-clone.sh tests/setup-ssh-fixture.sh tests/install-memory-collector.sh
 }
 if setup_changes || hook_changes || staged agent-shared/skills claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
   snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
@@ -102,6 +102,7 @@ if setup_changes || hook_changes || staged agent-shared/skills claude/skills cod
     (
       unset $(git rev-parse --local-env-vars)
       cd "$snapshot"
+      check bash tests/setup-emacs-clone.sh || fail '隔離ホームで Emacs の取得と既存設定の保護を確認できませんでした。'
       check bash tests/setup-home-links.sh --memory || fail 'setup-home-links failed in an isolated home'
       check bash tests/install-memory-collector.sh || fail 'collector registration tests failed'
     )
