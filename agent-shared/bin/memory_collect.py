@@ -674,7 +674,9 @@ class Workspaces:
 
 
 def note(path, source, *, work, cwd=None, session=None, kind="note"):
-    errors = "backslashreplace" if path.suffix in (".diff", ".patch", ".interdiff") else "strict"
+    # ツールの出力は、文字の途中で切れて保存されることがある。
+    lossy = kind == "tool" or path.suffix in (".diff", ".patch", ".interdiff")
+    errors = "backslashreplace" if lossy else "strict"
     text = path.read_bytes().decode("utf-8", errors)
     metadata = {}
     if path.suffix == ".json":
