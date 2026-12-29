@@ -5,7 +5,8 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from memory_sources import entry, json_body, public_fields, utc_timestamp
 
@@ -125,7 +126,7 @@ def antigravity_index(home, running=None):
                 if len(locations) == 1:
                     url = urlsplit(locations[0])
                     if url.scheme == "file" and not url.netloc:
-                        workspaces[session] = Path(unquote(url.path))
+                        workspaces[session] = Path(url2pathname(url.path))
     paths = {p.parents[2].name: p for p in (root / "brain").glob("*/.system_generated/logs/transcript_full.jsonl")
              if not any(part.is_symlink() for part in (p, *p.parents[:3]))}
     return parents, paths, workspaces
