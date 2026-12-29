@@ -129,11 +129,13 @@ Claude Code の `allow` は、組み込みルールを `$defaults` で取り込�
 
 ## commit 時の検査
 
-`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性・master 以外のブランチでの commit・競合マーカー・gitleaks による秘密情報を検査します。既存ファイルの改行コードの切り替えと、CRLF の新しいファイル (HEAD にある最も近い祖先のディレクトリの下に同じ拡張子の CRLF ファイルがあれば認める。ルート直下は認めない) も止めます。`agent-shared/skills` の形 (`tests/skill-lint.py`) と reviewer 定義の同期、操作の判定ルールの生成物とのずれも検査します。生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。hook は `git rev-parse --git-path hooks` の示すディレクトリ (既定は `.git/hooks`) へ写した版が動きます。`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
+`setup.sh` は、この checkout の通常の `git commit` に検査を登録します。pre-commit は可搬性・master 以外のブランチでの commit・競合マーカー・gitleaks による秘密情報を検査します。既存ファイルの改行コードの切り替えと、CRLF の新しいファイル (HEAD にある最も近い祖先のディレクトリの下に同じ拡張子の CRLF ファイルがあれば認める。ルート直下は認めない) も止めます。`agent-shared/skills` の形 (`tests/skill-lint.py`) と reviewer 定義の同期、操作の判定ルールの生成物とのずれも検査します。生成物は stage した内容の写しで検査するので、別セッションの未コミット変更では止まりません。hook の既定の配置先は Git の共通ディレクトリ内の `hooks` です。通常は `.git/hooks` です。`agent-shared/git-hooks/` を変えたら `bash agent-shared/bin/install-dotfiles-hooks.sh` を再実行します。
 
 エージェント (Claude Code・Codex・Antigravity) の commit は、どの repo でも個人の git 設定の hook が検査します。`.gitconfig.*` の `hook.agent-commit-msg` は、件名を Conventional Commit の形式と 50 字未満で検査します。`hook.agent-pre-commit` は、stage した Markdown の追加した行を writing-prose の日本語の表記で検査します。Cargo の repo に新しく追加した mod.rs と、ADR の置き換えで互いのリンクが無いことも止めます。Claude Code は `CLAUDECODE`、Codex は `CODEX_THREAD_ID` で判定します。Antigravity は `ANTIGRAVITY_AGENT` か `ANTIGRAVITY_CONVERSATION_ID` のどちらかに値があれば対象です。どの変数も空なら、人手の commit としてこれらの検査を省きます。エージェントの `!` によるシェル実行やエージェントが起動した端末はこの環境変数を引き継ぐので、そこでの commit も検査されます。個人記憶の repo と、merge・cherry-pick・revert の途中の commit は検査しません。設定による hook は Git 2.54 以降で動き、それより前の Git では検査されません。
-既存の `core.hooksPath` を尊重します。既存の pre-commit hook があれば保存し、検査に成功した後に呼び出します。
-共有の hooks ディレクトリを使う他のリポジトリでは、検査を有効にしません。
+作業ツリーやリポジトリで `core.hooksPath` を指定している場合は、その順で配置先を決めます。配置先に既存の pre-commit hook があれば保存し、検査に成功した後に呼び出します。
+グローバル設定やシステム設定だけで指定した共有ディレクトリには書き込みません。共有設定が有効な場合、セットアップはこのリポジトリだけに中継用の `core.hooksPath` を設定します。コミット時は dotfiles の検査が通った後に共有 hook を呼びます。中継用のファイルは `~/.local/share/dotfiles/git-hooks/` に置き、実行時に共有先を調べます。
+
+`setup.sh` は OS 別の Git 設定を `~/.gitconfig.dotfiles` にリンクし、`~/.gitconfig` から読み込みます。端末固有の設定は `~/.gitconfig` に残ります。`git config --global` で値を追加しても、リンク先のファイルは変わりません。
 
 検査対象は作業ツリーではなく stage 済みの内容です。追加・変更した symlink はリポジトリ内の
 追跡対象を相対パスで参照する必要があります。Claude Code・Codex・Antigravity の hook 設定に追加したコマンドの

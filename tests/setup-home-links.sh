@@ -124,10 +124,21 @@ cp "$REPO/agent-shared/git-hooks/"* "$DOTFILES/agent-shared/git-hooks/"
 printf 'runtime\n' >"$HOME_DIR/.claude/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.codex/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.agent-shared/skills/local.txt"
-# setup.sh が HOME の .gitconfig から張るリンク先。無いと Windows の git が設定を読めずに落ちる。
 for gitconfig in .gitconfig.mac .gitconfig.linux .gitconfig.win .gitignore.global; do
   printf '' >"$DOTFILES/$gitconfig"
 done
+case "$(uname -s)" in
+  Darwin) git_source="$DOTFILES/.gitconfig.mac" ;;
+  MINGW* | MSYS*) git_source="$DOTFILES/.gitconfig.win" ;;
+  *) git_source="$DOTFILES/.gitconfig.linux" ;;
+esac
+git config --file "$git_source" example.shared yes || exit 1
+if [ "${1:-}" = --memory ]; then
+  printf '\357\273\277[example]\n  private = existing\n' >"$HOME_DIR/.gitconfig"
+else
+  ln -s "$git_source" "$HOME_DIR/.gitconfig" || exit 1
+fi
+home_git() { HOME="$HOME_DIR" GIT_CONFIG_GLOBAL="$HOME_DIR/.gitconfig" git config --global --includes "$@"; }
 for dotfile in .vimrc .gvimrc .gemrc .rspec .pryrc .npmrc; do
   printf '' >"$DOTFILES/$dotfile"
 done
@@ -406,6 +417,8 @@ alias ln=false
 EOF
   run_setup "$MEMORY_DIR" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
   check_memory "$TMP/first"
+  test "$(home_git --get example.private)" = existing || exit 1
+  test "$(home_git --get-all example.shared)" = yes || exit 1
   git clone -q -b main "$state/pre-switch-$revision.bundle" "$TMP/restored" || exit 1
   test "$(git -C "$TMP/restored" rev-parse HEAD)" = "$revision" || exit 1
   check_documents "$TMP/restored" || exit 1
@@ -432,6 +445,8 @@ done
 reject_setup() { ! run_setup "$@" && ! grep -q 'please reload shell' "$TMP/setup.log"; }
 assert "setup reports missing Python" reject_setup
 assert "development containers can install without personal memory" run_setup "$MEMORY_DIR" true
+home_git example.private local || exit 1
+assert "global Git writes stay outside dotfiles" test -z "$(git config --file "$git_source" --get example.private)"
 assert "container setup skips migration" test ! -e "$HOME_DIR/.local/state/agent-memory/personal.active"
 assert "single-host managed copy moves out of the repo before sync" test ! -e "$DOTFILES/codex/skills/forksrc"
 assert "alias still reaches the migrated single-host skill" test "$HOME_DIR/.codex/skills/my-forksrc" -ef "$HOME_DIR/.codex/skills/forksrc"
@@ -455,6 +470,8 @@ assert "failed adoption retains links" resolves_to "$HOME_DIR/.agent-shared/memo
 assert "failure does not activate" test ! -e "$state/personal.active"
 rm "$MEMORY_DIR/local"
 assert "setup succeeds" run_setup
+assert "setup keeps private Git settings" test "$(home_git --get example.private)" = local
+assert "setup includes shared Git settings once" test "$(home_git --get-all example.shared)" = yes
 since() { HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" python3 "$DOTFILES/agent-shared/bin/memory-collector" status | jq -er 'select(.enabled and .failed==0) | .since'; }
 assert "setup calls the startup installer" grep -Fxq "$(uname -s)" "$HOME_DIR/registered"
 assert "personal SQLite is readable" memory_sql checkout "$TMP/readback"
