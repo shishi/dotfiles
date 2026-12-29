@@ -417,7 +417,7 @@ alias ln=false
 EOF
   run_setup "$MEMORY_DIR" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
   check_memory "$TMP/first"
-  mkdir -m 700 "$TMP/exchange" || exit 1
+  python3 -c 'import os, sys; os.mkdir(sys.argv[1], 0o700)' "$TMP/exchange" || exit 1
   check_sync() {
     HOME="$HOME_DIR" python3 "$HOME_DIR/.agent-shared/bin/memory-sqlite" sync-personal "$TMP/exchange" |
       jq -e --arg rev "$revision" --argjson published "$1" '.revision == $rev and .generation == 1 and .published == $published'
