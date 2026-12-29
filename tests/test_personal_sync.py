@@ -79,19 +79,18 @@ class PersonalSyncTest(unittest.TestCase):
         self.patch(self.b, {"late.md": "local"})
         for _ in range(2):
             result = self.sync(self.b, "--receive-only")
-            self.assertEqual(result["generation"], 2)
-            self.assertFalse(result["published"])
+            self.assertEqual(result, {"current": False})
         self.sql(self.b, "checkout", self.b / "copy")
         self.assertEqual((self.b / "copy/remote.md").read_text(), "shared")
         self.assertEqual((self.b / "copy/late.md").read_text(), "local")
-        self.assertTrue(self.sync(self.b)["published"])
-        self.assertEqual(self.sync(self.a, "--receive-only")["generation"], 3)
+        self.assertEqual(self.sync(self.b), {"current": True})
+        self.assertEqual(self.sync(self.a, "--receive-only"), {"current": True})
 
-    def test_folder_metadata_is_not_a_generation(self):
+    def test_folder_metadata_is_ignored(self):
         self.sync(self.a)
         (self.exchange / "personal/.DS_Store").write_bytes(b"metadata")
-        (self.exchange / "personal/._0000000000000001.zst").write_bytes(b"metadata")
-        self.assertFalse(self.sync(self.b)["published"])
+        (self.exchange / "personal/._latest.zst").write_bytes(b"metadata")
+        self.assertEqual(self.sync(self.b), {"current": True})
 
     def test_case_collision_cannot_break_checkout(self):
         self.patch(self.a, {"notes/Foo.md": "one"})
@@ -163,55 +162,37 @@ class PersonalSyncTest(unittest.TestCase):
         self.assertFalse((self.a / "copy/extra.md").exists())
         self.assertEqual((self.a / "copy/shell.md").read_text(), "other")
 
-    def interrupt_publication(self, phase):
-        script = """
-import os, runpy, sys
-phase, cli = sys.argv[1:3]
-sys.argv = sys.argv[2:]
-sys.path.insert(0, os.path.dirname(cli))
-link = os.link
-def interrupt(source, target):
-    if phase == "after":
-        link(source, target)
-    os._exit(42)
-os.link = interrupt
-runpy.run_path(cli, run_name="__main__")
-"""
-        result = self.run_cli(self.a, script, phase, SQLITE, "sync-personal", self.exchange, cli="-c")
-        self.assertEqual(result.returncode, 42, result.stderr)
-
-    def test_another_writers_identical_change_is_not_my_pending_publication(self):
-        self.sync(self.a)
-        self.sync(self.b)
-        original = self.sql(self.a, "status")["revision"]
+    def test_only_latest_survives_multiple_updates(self):
+        shown = self.sync(self.a, "--conflicts")
+        self.assertEqual(shown["conflicts"], {})
+        self.assertIn("base", shown)
+        self.assertFalse((self.exchange / "personal").exists())
+        self.assertEqual(self.sync(self.a), {"current": True})
         self.patch(self.a, {"shell.md": None})
-        self.interrupt_publication("before")
-        self.sql(self.a, "restore", original, "--base", self.sql(self.a, "status")["revision"])
-        self.assertFalse(self.sync(self.a)["published"])
-        self.patch(self.b, {"shell.md": None})
+        self.assertEqual(self.sync(self.a), {"current": True})
+        self.assertEqual(list((self.exchange / "personal").iterdir()), [self.exchange / "personal/latest.zst"])
         self.sync(self.b)
-        self.assertFalse(self.sync(self.a)["published"])
-        self.sql(self.a, "checkout", self.a / "copy")
-        self.assertFalse((self.a / "copy/shell.md").exists())
+        self.sql(self.b, "checkout", self.b / "copy")
+        self.assertFalse((self.b / "copy/shell.md").exists())
 
-    def test_retry_after_publication_respects_subsequent_deletion(self):
-        self.sync(self.a)
-        self.patch(self.a, {"new.md": "new"})
-        self.interrupt_publication("after")
-        self.sync(self.b)
-        self.patch(self.b, {"new.md": None})
-        self.sync(self.b)
-        self.sync(self.a)
-        self.sql(self.a, "checkout", self.a / "copy")
-        self.assertFalse((self.a / "copy/new.md").exists())
-
-    def test_interruption_before_publication_preserves_incoming_and_unsent_edits(self):
+    def test_failed_replace_keeps_both_edits_for_retry(self):
         self.patch(self.b, {"remote.md": "received"})
         self.sync(self.b)
         self.patch(self.a, {"local.md": "unsent"})
-        self.interrupt_publication("before")
-        self.sql(self.a, "checkout", self.a / "copy")
-        self.assertTrue((self.a / "copy/remote.md").is_file())
+        latest = self.exchange / "personal/latest.zst"
+        before = latest.read_bytes()
+        script = """
+import os, runpy, sys
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+def fail(source, target):
+    raise OSError("disk full")
+os.replace = fail
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        result = self.run_cli(self.a, script, SQLITE, "sync-personal", self.exchange, cli="-c")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(latest.read_bytes(), before)
         self.patch(self.b, {"remote.md": "updated"})
         self.sync(self.b)
         self.sync(self.a)
@@ -220,7 +201,7 @@ runpy.run_path(cli, run_name="__main__")
         self.assertEqual((self.b / "copy/local.md").read_text(), "unsent")
         self.assertEqual((self.b / "copy/remote.md").read_text(), "updated")
 
-    def test_concurrent_writers_can_retry_without_overwriting_a_generation(self):
+    def test_concurrent_writers_can_retry_without_losing_edits(self):
         self.patch(self.a, {"a.md": "first"})
         self.patch(self.b, {"b.md": "second"})
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -230,32 +211,31 @@ runpy.run_path(cli, run_name="__main__")
         for result in outcomes:
             if result.returncode:
                 self.assertIn("再実行", result.stderr)
-        first = min((self.exchange / "personal").glob("*.zst"))
-        original = first.read_bytes()
         self.sync(self.a)
         self.sync(self.b)
         self.sync(self.a)
-        self.assertEqual(first.read_bytes(), original)
         for home in (self.a, self.b):
             self.sql(home, "checkout", home / "copy")
             self.assertEqual((home / "copy/a.md").read_text(), "first")
             self.assertEqual((home / "copy/b.md").read_text(), "second")
 
-    def test_refuses_truncation_rollback_and_unrelated_history(self):
+    def test_refuses_truncation_missing_file_and_legacy_exchange(self):
+        self.failed_sync(self.a, "--receive-only")
         self.sync(self.a)
-        self.patch(self.a, {"new.md": "new"})
-        self.sync(self.a)
-        latest = max((self.exchange / "personal").glob("*.zst"))
+        latest = self.exchange / "personal/latest.zst"
         original = latest.read_bytes()
         latest.write_bytes(original[:-5])
-        self.assertIn("世代", self.failed_sync(self.b))
+        self.failed_sync(self.b)
+        self.assertEqual(latest.read_bytes(), original[:-5])
         latest.unlink()
         self.failed_sync(self.a)
-        self.patch(self.b, {"other.md": "other"})
-        self.sync(self.b)
-        self.failed_sync(self.a)
-        latest.write_bytes(original)
-        self.assertFalse(self.sync(self.a)["published"])
+        legacy = latest.with_name("0000000000000001.zst")
+        legacy.write_bytes(original)
+        legacy.chmod(0o600)
+        self.failed_sync(self.b)
+        self.assertFalse(latest.exists())
+        legacy.rename(latest)
+        self.assertEqual(self.sync(self.a), {"current": True})
 
     def test_destination_must_exist_and_be_private(self):
         self.exchange.rmdir()
@@ -284,7 +264,7 @@ runpy.run_path(cli, run_name="__main__")
         self.sync(self.b)
         self.assertEqual(self.sql(self.b, "status")["decisions"], 0)
         before = self.sql(self.b, "revisions")
-        self.assertFalse(self.sync(self.b)["published"])
+        self.assertEqual(self.sync(self.b), {"current": True})
         self.assertEqual(self.sql(self.b, "revisions"), before)
         self.assertFalse((self.b / ".local/state/agent-memory/history.sqlite3").exists())
 

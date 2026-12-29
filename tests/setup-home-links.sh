@@ -420,9 +420,9 @@ EOF
   python3 -c 'import os, sys; os.mkdir(sys.argv[1], 0o700)' "$TMP/exchange" || exit 1
   check_sync() {
     HOME="$HOME_DIR" python3 "$HOME_DIR/.agent-shared/bin/memory-sqlite" sync-personal "$TMP/exchange" |
-      jq -e --arg rev "$revision" --argjson published "$1" '.revision == $rev and .generation == 1 and .published == $published'
+      jq -e '. == {"current":true}'
   }
-  check_sync true || exit 1
+  check_sync || exit 1
   test "$(home_git --get example.private)" = existing || exit 1
   test "$(home_git --get-all example.shared)" = yes || exit 1
   git clone -q -b main "$state/pre-switch-$revision.bundle" "$TMP/restored" || exit 1
@@ -440,7 +440,7 @@ EOF
   run_setup "$TMP/retired" || { cat "$TMP/setup.log"; exit 1; }
   test ! -L "$HOME_DIR/.agent-shared/memory" || exit 1
   check_memory "$TMP/repeated"
-  check_sync false || exit 1
+  check_sync || exit 1
   exit 0
 fi
 

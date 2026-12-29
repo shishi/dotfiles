@@ -45,6 +45,7 @@ jobs:
       - run: bash tests/setup-emacs-clone.sh
       - run: bash tests/setup-home-links.sh --memory
       - run: bash tests/install-memory-collector.sh
+      - run: bash tests/setup-memory-sync.sh
       - run: bash tests/setup-home-links.sh
       - name: setup.ps1 と setup.sh の結果が同じことを確認する
         if: runner.os == 'Windows'

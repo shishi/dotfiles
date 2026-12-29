@@ -116,29 +116,36 @@ def unpack(path, project):
 def sync(db, project, folder):
     folder = folder / hashlib.sha256(project.encode()).hexdigest()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    packets = sorted(folder.glob("*.zst"))
-    generation = 0
+    latest = folder / "latest.zst"
     added = 0
-    with db:
+    with (folder / ".sync.lock").open("a+b") as lock, db:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        packets = [latest] if latest.exists() else sorted(
+            path for path in folder.iterdir() if path.suffix == ".zst")
         db.execute("BEGIN IMMEDIATE")
         db.execute("DROP TABLE IF EXISTS temp.shared")
         db.execute("CREATE TEMP TABLE shared(id TEXT PRIMARY KEY NOT NULL)")
         for path in packets:
-            generation = max(generation, int(path.stem.split("-", 1)[0]))
             for row in unpack(path, project):
                 if not isinstance(row, dict) or row.get("project") != project:
                     raise ValueError("共有先と記録のプロジェクトが違います。")
                 check_content(row)
                 added += store.put(db, row)
                 db.execute("INSERT OR IGNORE INTO shared VALUES (?)", (row["id"],))
-        with tempfile.TemporaryDirectory(dir=folder) as tmp:
-            pending = Path(tmp) / "pending"
-            rows = (row for row in store.records(db, project)
-                    if not db.execute("SELECT 1 FROM shared WHERE id=?", (row["id"],)).fetchone())
-            result = export(db, project, pending, rows)
-            if result["exported"]:
-                pending.rename(folder / f"{generation + 1:016d}-{uuid.uuid4().hex}.zst")
-    return dict(added=added, **result)
+        total = db.execute("SELECT count(*) FROM events WHERE project=?", (project,)).fetchone()[0]
+        exported = total - db.execute("SELECT count(*) FROM shared").fetchone()[0]
+        if exported or (packets and latest not in packets):
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                pending = Path(tmp) / "pending"
+                export(db, project, pending, store.records(db, project))
+                pending.replace(latest)
+    return dict(added=added, exported=exported)
 
 
 def decide(db, project, key, resolve):
@@ -474,7 +481,7 @@ def main():
     commands.add_parser("revisions")
     personal_sync = commands.add_parser("sync-personal")
     personal_sync.add_argument("path", type=Path)
-    personal_sync.add_argument("--receive-only", action="store_true", help="共有済みの世代を取り込み、端末の変更は送信しません")
+    personal_sync.add_argument("--receive-only", action="store_true", help="共有先の最新の記憶を取り込み、端末の変更は送信しません")
     resolution = personal_sync.add_mutually_exclusive_group()
     resolution.add_argument("--conflicts", action="store_true")
     resolution.add_argument("--resolve", type=Path)

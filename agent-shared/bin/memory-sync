@@ -1,0 +1,48 @@
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+from memory_sync_config import BIN, FLAGS, WORK
+
+os.umask(0o077)
+python = Path(sys.executable).with_name("python.exe") if os.name == "nt" else sys.executable
+log = logging.getLogger("sync")
+log.setLevel(logging.INFO)
+handler = RotatingFileHandler(WORK / "sync.log", maxBytes=1048576, backupCount=2, encoding="utf-8")
+handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+log.addHandler(handler)
+
+
+def run(name, script):
+    started = time.monotonic()
+    try:
+        result = subprocess.run([python, BIN / script], cwd=WORK,
+                                stdin=subprocess.DEVNULL, capture_output=True,
+                                creationflags=FLAGS)
+        entries = [json.loads(line) for line in result.stdout.splitlines()]
+        if not entries:
+            raise ValueError
+        for entry in entries:
+            if not isinstance(entry, dict) or not all(
+                re.fullmatch("[a-z_]{1,24}", key) and
+                (type(value) is int or isinstance(value, str) and re.fullmatch("[a-z_-]{1,60}", value))
+                for key, value in entry.items()
+            ):
+                raise ValueError
+        log.log(logging.ERROR if result.returncode else logging.INFO,
+                "%s exit=%d seconds=%.2f %s", name, result.returncode, time.monotonic()-started, json.dumps(entries))
+        return result.returncode
+    except Exception as error:
+        log.error("%s %s", name, type(error).__name__)
+        return 1
+
+log.info("start")
+personal = run("personal_sync_job", "memory_sync_personal.py")
+history = run("history_sync", "memory_sync_history.py")
+sys.exit(int(bool(personal or history)))

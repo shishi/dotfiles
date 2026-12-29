@@ -1123,6 +1123,9 @@ setup_memory() (
   python3 "$bin/memory-collector" enable
   python3 "$bin/memory-collector" once
   bash "$bin/install-memory-collector.sh" "$os_name"
+  if [ -f "$HOME/.config/agent-memory/sync.json" ]; then
+    bash "$bin/install-memory-sync.sh" "$os_name"
+  fi
 )
 
 if [ "${REMOTE_CONTAINERS:-}" = true ] || [ -d /.jbdevcontainer ]; then

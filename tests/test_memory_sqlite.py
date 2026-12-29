@@ -67,11 +67,52 @@ class MemoryCLI(unittest.TestCase):
         share = self.root / "transfer"
         self.cli("a", "ingest", "note", "a", a)
         self.cli("a", "decide", "private", text="共有対象外", project="local")
-        self.cli("a", "sync", share)
-        self.cli("b", "sync", share)
-        self.cli("b", "sync", share)
+        self.assertEqual(self.cli("a", "sync", share), {"added": 0, "exported": 1})
+        self.cli("b", "decide", "style", text="選択")
+        self.assertEqual(self.cli("b", "sync", share), {"added": 1, "exported": 1})
+        self.assertEqual([p.name for p in share.glob("*/*.zst")], ["latest.zst"])
+        latest = next(share.glob("*/latest.zst"))
+        modified = latest.stat().st_mtime_ns
+        self.assertEqual(self.cli("b", "sync", share), {"added": 0, "exported": 0})
+        self.assertEqual(latest.stat().st_mtime_ns, modified)
+        self.assertEqual(self.cli("c", "merge", latest)["added"], 2)
         self.assertEqual(len(self.cli("b", "search", "経緯")), 1)
         self.assertEqual(self.cli("b", "search", "共有対象外", project="local"), [])
+
+    def test_exchange_imports_legacy_packets_without_overwriting_them(self):
+        import hashlib
+        folder = self.root / hashlib.sha256(b"demo").hexdigest()
+        folder.mkdir()
+        old = folder / ("0000000000000001-" + "a" * 32 + ".zst")
+        self.cli("a", "decide", "style", text="選択")
+        self.cli("a", "export", old)
+        original = old.read_bytes()
+        self.assertEqual(self.cli("b", "sync", self.root), {"added": 1, "exported": 0})
+        latest = folder / "latest.zst"
+        self.assertTrue(latest.is_file())
+        self.assertEqual(old.read_bytes(), original)
+        self.assertEqual(self.cli("c", "merge", latest)["added"], 1)
+
+    def test_exchange_serializes_concurrent_publishers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        for name in ("a", "b"):
+            self.cli(name, "decide", "style", text=name)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda name: self.cli(name, "sync", self.root), ("a", "b")))
+        self.assertEqual(sorted(r["added"] for r in results), [0, 1])
+        self.assertEqual([p.name for p in self.root.glob("*/*.zst")], ["latest.zst"])
+        self.assertEqual(self.cli("c", "sync", self.root), {"added": 2, "exported": 0})
+
+    def test_exchange_rejects_truncated_snapshot_before_publishing(self):
+        self.cli("a", "decide", "style", text="選択")
+        self.cli("a", "sync", self.root)
+        packet = next(self.root.glob("*/*.zst"))
+        truncated = packet.read_bytes()[:-8]
+        packet.write_bytes(truncated)
+        self.cli("b", "decide", "color", text="藍")
+        self.cli("b", "sync", self.root, ok=False)
+        self.assertEqual(packet.read_bytes(), truncated)
+        self.assertEqual(self.cli("b", "heads", "style"), [])
 
     def test_migrate_main(self):
         folder = self.root / "repo"
