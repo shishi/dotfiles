@@ -271,10 +271,12 @@ def transcript(path, project, source, format, parse, *, automatic=False, cursor=
             else:
                 records = parse(record) if isinstance(record, dict) else [(1, "unknown", json_body(public_fields(record)))]
             for position, kind, body in records:
-                body.encode("utf-8")
+                raw_body = body.encode("utf-8")
                 location = f"{source}:{line_number}:{position}"
-                yield entry(project, kind, location, time, body,
-                            (format, source, line_number, position))
+                identity = (format, source, line_number, position)
+                if format == "kata":
+                    identity += (sha256(raw_body).hexdigest(),)
+                yield entry(project, kind, location, time, body, identity)
 
 
 def read(path: Path, project: str, source: str, format: str, *, automatic=False, cursor=None) -> Iterator[dict]:

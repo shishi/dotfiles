@@ -126,7 +126,7 @@ systemctl --user is-active memory-collector.service memory-collector.timer
 
 資料に問題があるときは `memory-collector pause-materials` で資料だけを止め、`memory-collector resume-materials` で再開します。会話とツール結果は収集を続けます。`status` の `materials` が `paused` の間は、未処理件数に資料を含みません。
 
-`agent-notes` は Markdown の冒頭の YAML または JSON の `cwd` に作業先の絶対パスを指定できます。同じ作業先で古い会話に追記があったときは、次の新しい親会話が始まるまで、会話 ID が分からない資料を除外します。古い会話のツールが実行中なら、終了後に始まる親会話から収集を再開します。独立したメモには対象の会話 ID を `session_id` で示すか、対象の作業先を指定します。その他の場所は `~/.config/agent-memory/materials.json` に `[{"cwd":"~/work/demo","path":"~/other/summary.md"}]` のように登録します。kata の実行記録は専用の検索 `python3 agent-shared/bin/memory-sqlite --project private-kata search --all 検索語` で参照できます。
+`agent-notes` は Markdown の冒頭の YAML または JSON の `cwd` に作業先の絶対パスを指定できます。同じ作業先で古い会話に追記があったときは、次の新しい親会話が始まるまで、会話 ID が分からない資料を除外します。古い会話のツールが実行中なら、終了後に始まる親会話から収集を再開します。独立したメモには対象の会話 ID を `session_id` で示すか、対象の作業先を指定します。その他の場所は `~/.config/agent-memory/materials.json` に `[{"cwd":"~/work/demo","path":"~/other/summary.md"}]` のように登録します。kata の実行記録は専用の検索 `python3 agent-shared/bin/memory-sqlite --project kata search --all 検索語` で参照できます。
 
 秘密情報の疑いがある記録は保存しません。非公開の推論、内部状態、添付バイナリも対象外です。秘密の検査は既知の形式に限られます。収集前に消えた記録や上書きされた内容は復元できません。
 
@@ -262,4 +262,4 @@ python3 agent-shared/bin/memory-sqlite backup ~/history-backup.sqlite3
 python3 agent-shared/bin/memory-sqlite --db ~/history-backup.sqlite3 --project demo search 記憶
 ```
 
-出力先には新しいローカルファイルを指定します。バックアップには端末限定の記録も含まれます。復旧時は収集と同期を止め、バックアップを新しいパスにコピーします。`--db` と `AGENT_HISTORY_DB` をそのパスに切り替え、復旧後の記録を確認してから収集を再開します。
+出力先には新しいローカルファイルを指定します。バックアップには全プロジェクトの履歴が含まれます。復旧時は収集と同期を止め、バックアップを新しいパスにコピーします。`--db` と `AGENT_HISTORY_DB` をそのパスに切り替え、復旧後の記録を確認してから収集を再開します。

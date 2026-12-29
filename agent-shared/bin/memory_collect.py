@@ -103,8 +103,8 @@ CREATE TABLE IF NOT EXISTS transcript_offsets (
 """
 
 
-def private_project(label):
-    return "private-" + sha256(os.fsencode(label)).hexdigest()
+def project_hash(label):
+    return sha256(os.fsencode(label)).hexdigest()
 
 
 def checkout(path):
@@ -121,7 +121,7 @@ def project_for(cwd: Path) -> str:
         slug = result.stdout.strip()
         if re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
             return slug
-    return private_project(cwd)
+    return project_hash(cwd)
 
 
 def directory(path, fmt, *, header_only=False):
@@ -703,7 +703,7 @@ def note(path, source, *, work, cwd=None, session=None, kind="note"):
         if (work.activity.get(material_id(root), 0) >= work.projects[root]
                 and not new_material(path, work.reopened.get(root, float("inf")))):
             return
-    project = project_for(cwd) if cwd else private_project(session)
+    project = project_for(cwd) if cwd else project_hash(session)
     if path.suffix in (".json", ".jsonl"):
         rows = text.splitlines() if path.suffix == ".jsonl" else [text]
         text = "\n".join(sources.json_body(sources.public_fields(obj)) for line in rows if line.strip()
@@ -800,7 +800,7 @@ def materials(work, previous):
             relative = path.relative_to(repo).as_posix()
             source = known.get((stamp(path), relative))
             if source is None:
-                project = private_project(repo) if work.status or binary_file(path) else project_for(repo)
+                project = project_hash(repo) if work.status or binary_file(path) else project_for(repo)
                 source = f"work/{project}/{relative}"
             yield source, path, partial(note, cwd=repo, work=work)
 
@@ -857,12 +857,12 @@ def ingest(db, source, path, reader, current, counts, since, excluded):
     cwd = cursor = None
     if isinstance(reader, str):
         if reader == "kata":
-            project = "private-kata"
+            project = "kata"
         else:
             cwd = directory(path, reader)
             if cwd:
                 store.check_content({"cwd": str(cwd)})
-            project = project_for(cwd) if cwd else private_project(source)
+            project = project_for(cwd) if cwd else project_hash(source)
         store.check_content({"project": project})
         if path.suffix != ".zst":
             prior = db.execute("""

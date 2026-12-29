@@ -599,6 +599,8 @@ class Collector(Fixture):
         self.assertEqual(self.collect("once")["added"], 5)
         events = {body: (project, kind) for project, kind, body in self.events()}
         self.assertEqual(len(events), 5)
+        for project, _ in events.values():
+            self.assertRegex(project, r"^[0-9a-f]{64}$")
         self.assertEqual(events["依頼"][0], events["選択理由"][0])
         self.assertNotEqual(events["依頼"][0], events["子の回答"][0])
         self.assertEqual(events["子の回答"][1], "assistant")
@@ -773,11 +775,27 @@ class Collector(Fixture):
         self.write(state / "checks.jsonl", {"run_id": "example", "acceptance": "pass"})
         self.assertEqual(self.collect("once")["added"], 1)
         self.assertEqual(self.collect("once")["added"], 0)
-        self.assertEqual({(p, k) for p, k, _ in self.events()}, {("private-kata", "unknown")})
+        self.assertEqual({(p, k) for p, k, _ in self.events()}, {("kata", "unknown")})
         self.assertNotIn("thinking", str(self.events()))
         output = subprocess.check_output([sys.executable, BIN / "memory-sqlite", "--project",
-                                          "private-kata", "search", "smoke"], env=self.env)
+                                          "kata", "search", "smoke"], env=self.env)
         self.assertEqual(json.loads(output), [])
+
+    def test_kata_sync_preserves_distinct_runs_at_the_same_log_position(self):
+        other = Fixture()
+        other.setUp()
+        self.addCleanup(other.doCleanups)
+        other.collect("enable")
+        sync = [sys.executable, BIN / "memory-sqlite", "--project", "kata", "sync", self.home / "exchange"]
+        for fixture, run in ((self, "first"), (other, "second")):
+            fixture.write(fixture.home / ".local/state/kata/events.jsonl", {"run_id": run})
+            self.assertEqual(fixture.collect("once")["added"], 1)
+            result = subprocess.run(sync, env=fixture.env, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        subprocess.run(sync, env=self.env, capture_output=True, check=True)
+        for fixture in (self, other):
+            self.assertCountEqual([json.loads(body)["run_id"] for _, _, body in fixture.events()],
+                                  ["first", "second"])
 
     def test_agent_notes_are_matched_by_explicit_working_directory(self):
         self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}},
