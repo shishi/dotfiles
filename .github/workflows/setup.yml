@@ -28,6 +28,7 @@ jobs:
           PersonalMemoryTest.test_migration_reads_all_committed_files_without_checkout
           PersonalMemoryTest.test_backup_includes_pinned_body_after_later_edits
       - run: python -B tests/codex-hooks-order.py
+      - run: python -B tests/test_personal_sync.py
       - run: bash tests/codex-config-filter.sh
       - name: スキルの同期試験が呼び出し元の設定を変更しないことを確認する
         run: |

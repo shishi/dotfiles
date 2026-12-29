@@ -48,7 +48,7 @@ case "$(uname -s)" in
 esac
 mkdir -p "$DOTFILES/agent-shared/hooks/lib"
 cp "$REPO/agent-shared/bin/"{memory-sqlite,memory-collector,memory-write-lock.sh,memory_*.py} "$DOTFILES/agent-shared/bin/"
-cp "$REPO/agent-shared/hooks/lib/"{personal_memory.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
+cp "$REPO/agent-shared/hooks/lib/"{personal_memory.py,personal_sync.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
 cat >"$DOTFILES/agent-shared/bin/install-memory-collector.sh" <<'EOF'
 test -f "$HOME/.local/state/agent-memory/personal.active" || exit 1
 test -f "$HOME/.local/state/agent-memory/history.sqlite3" || exit 1
@@ -347,6 +347,12 @@ alias ln=false
 EOF
   run_setup "$MEMORY_DIR" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
   check_memory "$TMP/first"
+  mkdir -m 700 "$TMP/exchange" || exit 1
+  check_sync() {
+    HOME="$HOME_DIR" python3 "$HOME_DIR/.agent-shared/bin/memory-sqlite" sync-personal "$TMP/exchange" |
+      jq -e --arg rev "$revision" --argjson published "$1" '.revision == $rev and .generation == 1 and .published == $published'
+  }
+  check_sync true || exit 1
   test "$(home_git --get example.private)" = existing || exit 1
   test "$(home_git --get-all example.shared)" = yes || exit 1
   git clone -q -b main "$state/pre-switch-$revision.bundle" "$TMP/restored" || exit 1
@@ -364,6 +370,7 @@ EOF
   run_setup "$TMP/retired" || { cat "$TMP/setup.log"; exit 1; }
   test ! -L "$HOME_DIR/.agent-shared/memory" || exit 1
   check_memory "$TMP/repeated"
+  check_sync false || exit 1
   exit 0
 fi
 

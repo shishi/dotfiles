@@ -242,6 +242,9 @@ def adopt(repo, expected):
 
 def primary_command(args):
     match args.command:
+        case "sync-personal":
+            import personal_sync
+            return personal_sync.sync(args.path, args.conflicts, args.resolve)
         case "checkout":
             return primary.checkout(args.path, args.revision)
         case "diff":
@@ -468,6 +471,11 @@ def main():
             sub.add_argument("--expected")
     commands.add_parser("status").add_argument("repo", type=Path, nargs="?")
     commands.add_parser("revisions")
+    personal_sync = commands.add_parser("sync-personal")
+    personal_sync.add_argument("path", type=Path)
+    resolution = personal_sync.add_mutually_exclusive_group()
+    resolution.add_argument("--conflicts", action="store_true")
+    resolution.add_argument("--resolve", type=Path)
     checkout = commands.add_parser("checkout")
     checkout.add_argument("path", type=Path)
     checkout.add_argument("--revision")
@@ -503,7 +511,7 @@ def main():
     update.add_argument("key")
     update.add_argument("--resolve", nargs="+")
     args = parser.parse_args()
-    if args.command in (*lifecycle, "status", "revisions", "checkout", "diff", "patch", "restore"):
+    if args.command in (*lifecycle, "status", "revisions", "checkout", "diff", "patch", "restore", "sync-personal"):
         if args.db != DEFAULT_DB or args.project is not None:
             parser.error("個人記憶の切り替えには --db と --project を指定できません。")
         return primary_command(args)
