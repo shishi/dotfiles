@@ -154,6 +154,7 @@ def staged():
 
 
 def main():
+    sys.stderr.reconfigure(encoding="utf-8")
     if sys.argv[1:2] == ["--all"]:
         problems = []
         for path in sys.argv[2:]:

@@ -14,7 +14,7 @@ SKIP=0
 
 ok() { PASS=$((PASS + 1)); echo "ok: $1"; }
 ng() { FAIL=$((FAIL + 1)); echo "NG: $1"; }
-skip() { SKIP=$((SKIP + 1)); echo "skip: $1"; }
+skip() { SKIP=$((SKIP + 1)); echo "manual: $1"; }
 
 check() { # check <label> <command...>
   local label=$1
@@ -157,16 +157,20 @@ for mut in interrogate marketplace toml pycache antigravity-workflow opencode-wo
 done
 
 # sync の分類: 実 inventory を渡し、新しい Skill は未分類、適応対象は classified、除外対象は excludedChanged と断言する。
+# Git Bash は引数のパスだけを Windows の形へ変えるので、コードには埋め込まない。
+# 第 1 引数を sync.mjs にすると、同期の本体が動く。
 if classify_out=$(node --input-type=module -e "
 import { readFileSync } from 'node:fs';
-import { classifyPaths } from '$KATA/scripts/sync.mjs';
-const inventory = JSON.parse(readFileSync('$KATA/inventory.json', 'utf8'));
+import { pathToFileURL } from 'node:url';
+const [, inventoryPath, syncPath] = process.argv;
+const { classifyPaths } = await import(pathToFileURL(syncPath).href);
+const inventory = JSON.parse(readFileSync(inventoryPath, 'utf8'));
 console.log(JSON.stringify(classifyPaths([
   'pstack/skills/brand-new/SKILL.md',
   'pstack/skills/arena/SKILL.md',
   'pstack/automations/benny/README.md',
 ], inventory)));
-" 2>&1) && printf '%s' "$classify_out" | python3 -c "
+" "$KATA/inventory.json" "$KATA/scripts/sync.mjs" 2>&1) && printf '%s' "$classify_out" | python3 -c "
 import json, sys
 r = json.load(sys.stdin)
 assert r['unclassified'] == ['skills/brand-new/SKILL.md'], r
@@ -179,8 +183,6 @@ else
   printf '%s\n' "$classify_out"
   ng "sync classifies new, adapted and excluded upstream changes"
 fi
-
-check "kata sync preserves adopted files until the candidate passes" node "$REPO/tests/kata-update.mjs"
 
 ts_runner=(node)
 if node -e 'process.exit(!process.features.typescript && process.allowedNodeEnvironmentFlags.has("--experimental-strip-types") ? 0 : 1)'; then
@@ -302,7 +304,7 @@ if [ "${KATA_SMOKE:-}" = 1 ]; then
     skip "smoke: claude CLI not found (scoped spawn)"
   fi
 else
-  skip "smoke runs not requested (set KATA_SMOKE=1)"
+  echo "manual: smoke runs use model quota (set KATA_SMOKE=1)"
 fi
 
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"

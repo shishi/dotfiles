@@ -4,15 +4,17 @@ set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
-# macOS の標準 Bash では ps -E が環境変数を隠すため、識別できない場合も子の監視は試す。
+# macOS の標準 Bash では ps -E が環境変数を隠す。別の Bash で全検査を行い、標準の Bash でも子の監視を試す。
 os=$(uname -s)
 if [ "$os" = Darwin ] && [ "$BASH" -ef /bin/bash ]; then
   while IFS= read -r candidate; do
     if [ -x "$candidate" ] && [ ! "$candidate" -ef /bin/bash ]; then
-      exec "$candidate" "$0" "$@"
+      "$candidate" "$0" "$@"
+      os=restricted
+      break
     fi
   done < <(type -aP bash; printf '%s\n' /run/current-system/sw/bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash)
-  echo "skip: macOS の標準 Bash ではコマンドの環境変数を識別できません"
+  [ "$os" = restricted ] || echo "skip: 標準以外の Bash が無く、コマンドの環境変数を識別できません"
   os=restricted
 fi
 
@@ -45,14 +47,16 @@ live() { CODEX_TOOL_CALL_ID=$1 "$BASH" -c 'sleep 600 & wait' & pids+=($!); }
 
 run pre-bash '{tool_use_id:"t1", tool_input:{command:"ls"}}'
 run post-bash '{tool_use_id:"t1", tool_response:"ok"}'
-[ -z "$(stop)" ] || fail "終わったコマンドで止めた"
+out=$(stop)
+[ -z "$out" ] || fail "終わったコマンドで止めた"
 ok "組が閉じたコマンドでは止めない"
 
 mkdir -p "$KATA_STATE_DIR/codex/s1" && : > "$KATA_STATE_DIR/codex/s1/plan"
 run subagent-start '{agent_id:"a1"}'
 out=$(stop); has "$out" "子エージェント: a1" "旧計画の記録があるセッションの Stop"
 run subagent-stop '{agent_id:"a1"}'
-[ -z "$(stop)" ] || fail "子が終了しても親を待たせた"
+out=$(stop)
+[ -z "$out" ] || fail "子が終了しても親を待たせた"
 ok "旧計画の記録が残っていても、Stop が子の終了まで監視する"
 
 # PreToolUse の別の hook や承認で止められたコマンドは実行されず、PostToolUse も来ない。
@@ -61,7 +65,8 @@ case $os in Linux | Darwin)
   # 同時に動く別の hook (呼出し ID を持たない) が、環境変数を読めないコマンドを起動している場合も含めて確かめる
   env -u CODEX_TOOL_CALL_ID "$BASH" -c 'env -i "$1" 600 & wait' _ "$(command -v sleep)" & pids+=($!)
   run pre-bash '{tool_use_id:"blocked", tool_input:{command:"cat SKILL.md"}}'
-  [ -z "$(stop)" ] || fail "実行されなかったコマンドで止めた"
+  out=$(stop)
+  [ -z "$out" ] || fail "実行されなかったコマンドで止めた"
   [ "$(running)" = 0 ] || fail "実行されなかったコマンドの記録が残る"
   stop_pids
   ok "実行されなかったコマンドでは止めず、記録を消す"
@@ -70,7 +75,8 @@ case $os in Linux | Darwin)
   # 終わったコマンドを待たせると、終わったものを「まだ終わっていない」と指示することになる
   printf '%s\n' '{"type":"event_msg","payload":{"type":"item_completed","thread_id":"s1","turn_id":"u1","item":{"type":"CommandExecution","id":"finished","process_id":"4242","command":["bash","-lc","npm test"],"cwd":"file:///repo","source":"unified_exec_startup","status":"completed","exit_code":0,"aggregated_output":"ok"}}}' >> "$R"
   run pre-bash '{tool_use_id:"finished", tool_input:{command:"npm test"}}'
-  [ -z "$(stop)" ] || fail "終わったコマンドを待たせた"
+  out=$(stop)
+  [ -z "$out" ] || fail "終わったコマンドを待たせた"
   ok "終わったコマンドは、結果を読んでいなくても待たせない"
 
   live running
@@ -91,7 +97,8 @@ case $os in Linux | Darwin)
   for word in 'yield_time_ms' 'まだ終わっていない' 'npm test' 'denied before startup'; do
     ! grep -qF "$word" <<<"$out" || fail "照合できないときの誤案内: $out"
   done
-  [ -z "$(stop)" ] || fail "同じ記録の確認を繰り返した"
+  out=$(stop)
+  [ -z "$out" ] || fail "同じ記録の確認を繰り返した"
   stop_pids; prompt
   ok "プロセスを識別できないときは拒否・完了済みを除き、残った呼び出しの結果確認を一度だけ促す"
 ;; esac
@@ -108,7 +115,8 @@ case $os in
     fi
     run pre-bash '{tool_use_id:"unknown", tool_input:{command:"unidentified"}}'
     out=$(stop); has "$out" "unidentified" "起動結果の確認"
-    [ -z "$(stop)" ] || fail "状態を確認できないコマンドを待ち続けた"
+    out=$(stop)
+    [ -z "$out" ] || fail "状態を確認できないコマンドを待ち続けた"
     run subagent-start '{agent_id:"initial-child"}'
     wait_target='initial-child' ;;
 esac
@@ -176,7 +184,8 @@ toolcall; stop >/dev/null
 o1=$(stop); o2=$(stop); o3=$(stop)
 for o in "$o1" "$o2"; do has "$o" "yield_time_ms" "無視されている間"; done
 has "$o3" "報告" "解放"; [ "$(running)" = 0 ] || fail "解放後に記録が残る"
-[ -z "$(stop)" ] || fail "解放後も止める"
+out=$(stop)
+[ -z "$out" ] || fail "解放後も止める"
 ok "見に行かないまま 3 回終えたら解放し、残った記録を消す"
 
 w >/dev/null; w >/dev/null

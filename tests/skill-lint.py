@@ -96,7 +96,7 @@ def frontmatter(path):
 errors = []
 files = tracked("agent-shared/skills", "claude/skills", "codex/skills")
 for path in files:
-    rel = path.relative_to(ROOT)
+    rel = path.relative_to(ROOT).as_posix()
     if path.name == "SKILL.md":
         try:
             fields = frontmatter(path)
@@ -120,7 +120,7 @@ for path in files:
                         linked.add((path.parent / unquote(target.partition("#")[0])).resolve())
             for reference in sorted((path.parent / "references").rglob("*")):
                 if reference.is_file() and reference.resolve() not in linked:
-                    errors.append(f"{rel}: {reference.relative_to(path.parent)} is not linked from SKILL.md")
+                    errors.append(f"{rel}: {reference.relative_to(path.parent).as_posix()} is not linked from SKILL.md")
             description = fields.get("description", "")
             if not description or description == "|" or description == ">":
                 errors.append(f"{rel}: description is missing")
@@ -154,7 +154,7 @@ agents = tracked("claude/agents")
 for path in agents:
     if path.suffix != ".md":
         continue
-    rel = path.relative_to(ROOT)
+    rel = path.relative_to(ROOT).as_posix()
     try:
         fields = frontmatter(path)
     except ValueError as error:
@@ -171,6 +171,7 @@ for path in agents:
         errors.append(f"{rel}: model {fields['model']!r} is not an alias (opus, sonnet, haiku, fable, inherit) or a claude-* model ID")
 files = files + agents
 
+sys.stdout.reconfigure(encoding="utf-8")
 for error in errors:
     print("NG:", error)
 print(f"checked {len(files)} files, {len(errors)} problems")

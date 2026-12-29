@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -eu
+case "$(uname -s)" in
+  MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;
+esac
 # 使い捨ての repo には端末の署名設定とエージェント用の hook を引き継がない。
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 
@@ -102,11 +105,13 @@ git -C "$TMP/repo" add codex/config.toml
 git -C "$TMP/repo" show :codex/config.toml >"$TMP/staged.toml"
 cmp "$TMP/expected.toml" "$TMP/staged.toml"
 cmp "$TMP/input.toml" "$TMP/repo/codex/config.toml"
-sed -e 's/"gpt-6.1-sol" = 4/"gpt-6.1-sol" = 5/' -e 's/model = "gpt-5.6-sol"/model = "gpt-6-astra"/' "$TMP/input.toml" >"$TMP/updated.toml"
-sed 's/model = "gpt-5.6-sol"/model = "gpt-6-astra"/' "$TMP/expected.toml" >"$TMP/updated-expected.toml"
+sed -e 's/"gpt-6.1-sol" = 4/"gpt-6.1-sol" = 5/' -e 's/model = "gpt-5.6-sol"/model = "gpt-6-astra"/' \
+  -e 's/MCP_TOOL_TIMEOUT = "120000"/MCP_TOOL_TIMEOUT = "90000"/' "$TMP/input.toml" >"$TMP/updated.toml"
+sed 's/MCP_TOOL_TIMEOUT = "120000"/MCP_TOOL_TIMEOUT = "90000"/' "$TMP/expected.toml" >"$TMP/updated-expected.toml"
 cp "$TMP/updated.toml" "$TMP/repo/codex/config.toml"
 git -C "$TMP/repo" add codex/config.toml
 git -C "$TMP/repo" show :codex/config.toml >"$TMP/staged.toml"
+grep -Fxq 'MCP_TOOL_TIMEOUT = "90000"' "$TMP/staged.toml"
 cmp "$TMP/updated-expected.toml" "$TMP/staged.toml"
 cmp "$TMP/updated.toml" "$TMP/repo/codex/config.toml"
 echo "ok: git add excludes counters, stages settings, and preserves local state"
@@ -209,6 +214,9 @@ rm -rf "$XDG_STATE_HOME/codex-config"
 export CODEX_HOME="$TMP/live/codex"
 git -C "$TMP/live" checkout -q -B main HEAD~1
 [ ! -e "$XDG_STATE_HOME/codex-config/trust.toml" ]
+export CODEX_HOME="$TMP/profile"
+mkdir -p "$CODEX_HOME"
+ln -s "$TMP/live/codex/config.toml" "$CODEX_HOME/config.toml"
 git -C "$TMP/live" merge -q --ff-only origin/HEAD
 [ "$(grep -cF "[projects.'c:\users\example\work']" "$TMP/live/codex/config.toml")" = 1 ]
 [ "$(grep -cF '[hooks.state.' "$TMP/live/codex/config.toml")" = 1 ]

@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 import personal_memory as personal
+from git_bash import tool
 from memory_snapshot import file_scope, git, pinned_command, read_bodies, visible_body
 
 
@@ -341,7 +342,7 @@ def main():
 
     # Scan whole documents before giving out an excerpt or a pinned read command.
     for path, body in [("MEMORY.md", index_content), *((path, body) for path, body, _, _ in selected), *oversized]:
-        result = subprocess.run(["grep", "-Eiq", "--", secret_pattern], input=body.encode(),
+        result = subprocess.run([tool("grep"), "-Eiq", "--", secret_pattern], input=body.encode(),
                                 env={**os.environ, "LC_ALL": "C"})
         if result.returncode != 1:
             raise ValueError(f"秘密情報の可能性または検査失敗: {path}。本文は出力していません")

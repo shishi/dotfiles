@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # 外部 skill の導入・同期・fork の契約を共有プール (agent-shared/skills) で検証し、管理外の skill を壊さない。
 set -u
+unset CLAUDE_CONFIG_DIR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_PARAMETERS
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0
 # Git Bash の ln -s は既定で複製を作るので、setup.sh と同じく Windows の symlink を作らせる。
 case "$(uname -s)" in
   MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;;

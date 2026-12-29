@@ -10,15 +10,21 @@ set -eu
 store="${XDG_STATE_HOME:-$HOME/.local/state}/codex-config/trust.toml"
 # 稼働中の設定 (CODEX_HOME か ~/.codex の config.toml がこの checkout を指すとき) だけ控える。
 # 個別リンク配備では ~/.codex 自体は実ディレクトリのため、ファイルの実パスで判定する。
-live_config=
-if command -v python3 >/dev/null 2>&1; then
-  live_config=$(python3 -c 'import os,sys; print(os.path.realpath(os.path.join(sys.argv[1], "config.toml")))' "${CODEX_HOME:-$HOME/.codex}")
-else
-  live_dir=$(cd "${CODEX_HOME:-$HOME/.codex}" 2>/dev/null && pwd -P) || live_dir=
-  [ -n "$live_dir" ] && live_config="$live_dir/config.toml"
-fi
+live_dir="${CODEX_HOME:-$HOME/.codex}"
+is_live_config() {
+  local target
+  [ "$live_dir" -ef codex ] && return 0
+  [ "$live_dir/config.toml" -ef codex/config.toml ] && return 0
+  [ -L "$live_dir/config.toml" ] || return 1
+  target=$(readlink "$live_dir/config.toml") || return 1
+  case "$target" in
+    /* | ?:/*) ;;
+    *) target="$live_dir/$target" ;;
+  esac
+  [ "${target##*/}" = config.toml ] && [ "${target%/*}" -ef codex ]
+}
 snapshot=
-if [ -n "$live_config" ] && [ "$live_config" = "$(pwd -P)/codex/config.toml" ]; then
+if is_live_config; then
   mkdir -p "${store%/*}"
   snapshot=$(mktemp "$store.XXXXXX")
   trap 'rm -f "$snapshot"' EXIT

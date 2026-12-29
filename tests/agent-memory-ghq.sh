@@ -16,7 +16,7 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 HOME_DIR="$TMP/home"
 GIT_CONFIG="$TMP/gitconfig"
 mkdir -p "$HOME_DIR"
-printf '' >"$GIT_CONFIG"
+printf '[ghq]\n\troot = %s\n' "$TMP/config-root" >"$GIT_CONFIG"
 
 run_resolver() {
   HOME="$HOME_DIR" GIT_CONFIG_GLOBAL="$GIT_CONFIG" GIT_CONFIG_SYSTEM=/dev/null \
@@ -33,7 +33,6 @@ expect "GHQ_ROOT wins over git config" "$(run_resolver)" \
   "$TMP/env-root/github.com/shishi/agent-memory"
 unset GHQ_ROOT
 
-printf '[ghq]\n\troot = %s\n' "$TMP/config-root" >"$GIT_CONFIG"
 expect "global ghq.root is used" "$(run_resolver)" \
   "$TMP/config-root/github.com/shishi/agent-memory"
 

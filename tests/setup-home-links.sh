@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # setup.sh が端末の状態を保持し、管理対象への link を張る契約を検証する。
-set -u
+set -uo pipefail
 # 実行したエージェントの印を消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
 unset AGENT_HISTORY_DB CLAUDE_CONFIG_DIR AGENT_RECOVERY_FILE CLAUDECODE CODEX_THREAD_ID ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
 
@@ -20,6 +20,8 @@ assert() { local description="$1"; shift; if "$@"; then ok "$description"; else 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/setup-home-links.XXXXXX")" || exit 1
 TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+unset GIT_CONFIG_PARAMETERS GIT_SSH_COMMAND GIT_SSH
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_COUNT=0
 
 DOTFILES="$TMP/dotfiles"
 HOME_DIR="$TMP/home"
@@ -42,11 +44,15 @@ printf '#!/usr/bin/env bash\n' >"$DOTFILES/claude/statusline.sh"
 cp "$SETUP" "$DOTFILES/setup.sh"
 export USERPROFILE="$HOME_DIR"
 case "$(uname -s)" in
-  MINGW* | MSYS*) USERPROFILE=$(cygpath -w "$HOME_DIR") || exit 1 ;;
+  MINGW* | MSYS*)
+    USERPROFILE=$(cygpath -w "$HOME_DIR") || exit 1
+    # Windows PowerShell は、これが無いと作業フォルダーへキャッシュを書く。
+    mkdir -p "$HOME_DIR/AppData/Local"
+    ;;
 esac
 mkdir -p "$DOTFILES/agent-shared/hooks/lib"
 cp "$REPO/agent-shared/bin/"{memory-sqlite,memory-collector,memory-write-lock.sh,memory_*.py} "$DOTFILES/agent-shared/bin/"
-cp "$REPO/agent-shared/hooks/lib/"{personal_memory.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
+cp "$REPO/agent-shared/hooks/lib/"{git_bash.py,personal_memory.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
 cat >"$DOTFILES/agent-shared/bin/install-memory-collector.sh" <<'EOF'
 test -f "$HOME/.local/state/agent-memory/personal.active" || exit 1
 test -f "$HOME/.local/state/agent-memory/history.sqlite3" || exit 1
@@ -118,10 +124,21 @@ cp "$REPO/agent-shared/git-hooks/"* "$DOTFILES/agent-shared/git-hooks/"
 printf 'runtime\n' >"$HOME_DIR/.claude/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.codex/history.jsonl"
 printf 'runtime\n' >"$HOME_DIR/.agent-shared/skills/local.txt"
-# setup.sh が HOME の .gitconfig から張るリンク先。無いと Windows の git が設定を読めずに落ちる。
 for gitconfig in .gitconfig.mac .gitconfig.linux .gitconfig.win .gitignore.global; do
   printf '' >"$DOTFILES/$gitconfig"
 done
+case "$(uname -s)" in
+  Darwin) git_source="$DOTFILES/.gitconfig.mac" ;;
+  MINGW* | MSYS*) git_source="$DOTFILES/.gitconfig.win" ;;
+  *) git_source="$DOTFILES/.gitconfig.linux" ;;
+esac
+git config --file "$git_source" example.shared yes || exit 1
+if [ "${1:-}" = --memory ]; then
+  printf '\357\273\277[example]\n  private = existing\n' >"$HOME_DIR/.gitconfig"
+else
+  ln -s "$git_source" "$HOME_DIR/.gitconfig" || exit 1
+fi
+home_git() { HOME="$HOME_DIR" GIT_CONFIG_GLOBAL="$HOME_DIR/.gitconfig" git config --global --includes "$@"; }
 for dotfile in .vimrc .gvimrc .gemrc .rspec .pryrc .npmrc; do
   printf '' >"$DOTFILES/$dotfile"
 done
@@ -159,7 +176,19 @@ cat >"$TMP/bin/fixture-ssh" <<'EOF'
 exec git-upload-pack "$FIXTURE_REMOTE"
 EOF
 chmod +x "$TMP/bin/fixture-ssh"
-export GIT_SSH_COMMAND=fixture-ssh GIT_SSH_VARIANT=ssh GIT_ALLOW_PROTOCOL=file:ssh
+if [ "${1:-}" = --memory ]; then
+  git -C "$MEMORY_DIR" config core.sshCommand fixture-ssh || exit 1
+  printf '#!/usr/bin/env bash\necho "setup.sh が core.sshCommand を無視しました。" >&2\nexit 1\n' >"$TMP/bin/ssh"
+else
+  cat >"$TMP/bin/ssh" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == -o && "$2" == StrictHostKeyChecking=accept-new ]] || exit 1
+exec fixture-ssh "$@"
+EOF
+fi
+chmod +x "$TMP/bin/ssh"
+. "$REPO/tests/setup-ssh-fixture.sh" || exit 1
+export GIT_SSH_VARIANT=ssh GIT_ALLOW_PROTOCOL=file:ssh
 for home in .claude .codex .agent-shared; do
   ln -s "$MEMORY_DIR" "$HOME_DIR/$home/memory"
 done
@@ -278,11 +307,12 @@ case "$(uname -s)" in
 esac
 HERDR_APP_SETTINGS_SOURCE="$DOTFILES/herdr-app/settings.${HERDR_APP_KEYS_SOURCE##*/keys.}"
 
+local_app_data="$TMP/localappdata"
 run_setup() {
   HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$CONFIG_DIR" XDG_STATE_HOME="$TMP/state" APPDATA="$TMP/appdata" \
-    HERDR_APP_HOME="$app_home" LOCALAPPDATA="$TMP/localappdata" \
+    HERDR_APP_HOME="$app_home" LOCALAPPDATA="$local_app_data" \
     REMOTE_CONTAINERS="${2:-false}" AGENT_MEMORY_DIR="${1:-$MEMORY_DIR}" \
-    BASH_ENV="$TMP/hide-optional.sh" bash "$DOTFILES/setup.sh" \
+    BASH_ENV="$TMP/hide-optional.sh" bash "${@:3}" "$DOTFILES/setup.sh" \
     >"$TMP/setup.log" 2>&1
 }
 
@@ -299,16 +329,112 @@ directly_links_to() {
   [ "$(readlink "$1")" = "$2" ]
 }
 
+memory_sql() { HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" "$@"; }
+if [ "${1:-}" = --entries ]; then
+  # Git の bin/bash.exe は自分の基本コマンドを PATH の先頭へ足すので、足場の代役を先頭へ戻す。
+  printf 'PATH="%s:$PATH"\n' "$TMP/bin" >>"$TMP/hide-optional.sh"
+  record() {
+    # 移行した記憶は、データベースから取り出した本文で比べる。
+    memory_sql checkout "$TMP/documents" >/dev/null || exit 1
+    python3 - "$TMP" <<'PY'
+import hashlib, os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+for folder, dirs, files in os.walk(root):
+    for name in sorted(dirs + files):
+        path = Path(folder, name)
+        relative = path.relative_to(root).as_posix()
+        # PowerShell が起動しただけで書く自分のキャッシュ
+        if f"{relative}/".startswith("home/AppData/Local/Microsoft/"):
+            continue
+        if path.is_symlink():
+            print("link", relative, os.readlink(path))
+        elif path.is_dir():
+            print("directory", relative)
+        elif "/.git/objects/" in f"/{relative}" or relative in ("setup.log", "gh-calls"):
+            continue
+        # 実行のたびに時刻が変わる Git の内部と記憶の保存先は、有無だけを比べる。Git の設定と hook は中身も比べる。
+        elif "/agent-memory/" in relative or "/.git/" in f"/{relative}" and not (
+                relative.endswith("/.git/config") or "/.git/hooks/" in relative):
+            print("file", relative)
+        else:
+            print("file", relative, hashlib.sha256(path.read_bytes()).hexdigest())
+PY
+  }
+  # PowerShell は起動しただけで、このフォルダーをホームに作る。
+  mkdir -p "$HOME_DIR/AppData/Roaming"
+  initial=$(mktemp -d) || exit 1
+  trap 'rm -rf "$TMP" "$initial"' EXIT HUP INT TERM
+  cp "$REPO/setup.ps1" "$DOTFILES/setup.ps1"
+  # ログインシェルにも代役のコマンドを使わせる。ほかの入口はこのファイルを読まない。
+  printf 'PATH="%s:$PATH"\n. "$BASH_ENV"\nunset HISTFILE\n' "$TMP/bin" >"$HOME_DIR/.bash_profile"
+  cp -a "$TMP/." "$initial/before" || exit 1
+  run_entry() { # $1=記録の名前 $2...=bash のオプション
+    local name=$1
+    shift
+    find "$TMP" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    cp -a "$initial/before/." "$TMP/" || exit 1
+    run_setup "$MEMORY_DIR" false "$@" || { cat "$TMP/setup.log"; exit 1; }
+    cp "$TMP/setup.log" "$initial/$name.log"
+    record >"$initial/listed" || exit 1
+    LC_ALL=C sort "$initial/listed" >"$initial/$name"
+  }
+  run_entry bash
+  # git-bash.exe は端末のウィンドウを開くため、同じオプションの Bash で代える。
+  run_entry interactive --login -i
+  # WSL の bash.exe がある System32 を先頭に置き、普段の PowerShell と同じ順にする。
+  bash() { PATH="$(cygpath -S):$PATH" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$DOTFILES/setup.ps1")"; }
+  run_entry powershell
+  assert "bash setup links the agent instructions" grep -q '^link home/.claude/CLAUDE.md ' "$initial/bash"
+  assert "bash setup migrates memory" grep -q '^file documents/CORE.md ' "$initial/bash"
+  assert "bash setup registers the startup task" grep -q '^file home/registered ' "$initial/bash"
+  same() { diff "$initial/bash" "$initial/$1" || { diff "$initial/bash.log" "$initial/$1.log"; return 1; }; }
+  assert "interactive bash and bash leave the same files" same interactive
+  assert "setup.ps1 and setup.sh leave the same files" same powershell
+  echo "PASS=$PASS FAIL=$FAIL"
+  [ "$FAIL" -eq 0 ]
+  exit
+fi
+
+state="$HOME_DIR/.local/state/agent-memory"
 if [ "${1:-}" = --memory ]; then
-  run_setup || { cat "$TMP/setup.log"; exit 1; }
-  test -f "$HOME_DIR/registered" || exit 1
-  HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" checkout "$TMP/first" || exit 1
-  cmp "$TMP/first/CORE.md" "$FIXTURE_REMOTE/CORE.md" || exit 1
+  revision=$(git -C "$FIXTURE_REMOTE" rev-parse HEAD) || exit 1
+  os_name=$(uname -s) || exit 1
+  check_documents() {
+    cmp "$1/CORE.md" "$FIXTURE_REMOTE/CORE.md" &&
+      cmp "$1/MEMORY.md" "$FIXTURE_REMOTE/MEMORY.md"
+  }
+  check_memory() {
+    grep -Fxq "$os_name" "$HOME_DIR/registered" || exit 1
+    rm "$HOME_DIR/registered" || exit 1
+    memory_sql status | jq -e --arg rev "$revision" '.primary == true and .revision == $rev' || exit 1
+    memory_sql checkout "$1" || exit 1
+    check_documents "$1" || exit 1
+  }
+  cat >"$TMP/setup.bashrc" <<'EOF'
+. "$BASH_ENV"
+alias ln=false
+EOF
+  run_setup "$MEMORY_DIR" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
+  check_memory "$TMP/first"
+  test "$(home_git --get example.private)" = existing || exit 1
+  test "$(home_git --get-all example.shared)" = yes || exit 1
+  git clone -q -b main "$state/pre-switch-$revision.bundle" "$TMP/restored" || exit 1
+  test "$(git -C "$TMP/restored" rev-parse HEAD)" = "$revision" || exit 1
+  check_documents "$TMP/restored" || exit 1
   mv "$MEMORY_DIR" "$TMP/retired" || exit 1
+  # 起動時の再実行を一度だけ止め、本文も履歴展開が有効な Bash で検査する。
+  cat >"$TMP/setup.bashrc" <<'EOF'
+. "$BASH_ENV"
+exec() { unset -f exec; }
+EOF
+  LC_ALL=C HISTSIZE=0 run_setup "$TMP/retired" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
+  if grep -F 'event not found' "$TMP/setup.log" >&2; then exit 1; fi
+  check_memory "$TMP/interactive"
   run_setup "$TMP/retired" || { cat "$TMP/setup.log"; exit 1; }
   test ! -L "$HOME_DIR/.agent-shared/memory" || exit 1
-  HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" status | jq -e '.primary'
-  exit $?
+  check_memory "$TMP/repeated"
+  exit 0
 fi
 
 memory_path=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().as_posix())' "$MEMORY_DIR")
@@ -319,6 +445,8 @@ done
 reject_setup() { ! run_setup "$@" && ! grep -q 'please reload shell' "$TMP/setup.log"; }
 assert "setup reports missing Python" reject_setup
 assert "development containers can install without personal memory" run_setup "$MEMORY_DIR" true
+home_git example.private local || exit 1
+assert "global Git writes stay outside dotfiles" test -z "$(git config --file "$git_source" --get example.private)"
 assert "container setup skips migration" test ! -e "$HOME_DIR/.local/state/agent-memory/personal.active"
 assert "single-host managed copy moves out of the repo before sync" test ! -e "$DOTFILES/codex/skills/forksrc"
 assert "alias still reaches the migrated single-host skill" test "$HOME_DIR/.codex/skills/my-forksrc" -ef "$HOME_DIR/.codex/skills/forksrc"
@@ -327,7 +455,6 @@ assert "Python-free setup keeps the original hooks in place" grep -qx original "
 assert "Python-free setup leaves the hooks backup untouched" test ! -e "$agy_config/hooks.json.back.1"
 assert "Python-free setup leaves the new filter optional" test -z "$(git -C "$DOTFILES" config filter.antigravity-settings.required)"
 rm "$TMP/bin/python3" "$TMP/bin/python"
-state="$HOME_DIR/.local/state/agent-memory"
 other="$TMP/unrelated"
 git clone -q "$MEMORY_DIR" "$other" || exit 1
 git -C "$other" remote set-url origin https://github.com/example/agent-memory.git
@@ -343,7 +470,8 @@ assert "failed adoption retains links" resolves_to "$HOME_DIR/.agent-shared/memo
 assert "failure does not activate" test ! -e "$state/personal.active"
 rm "$MEMORY_DIR/local"
 assert "setup succeeds" run_setup
-memory_sql() { HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" "$@"; }
+assert "setup keeps private Git settings" test "$(home_git --get example.private)" = local
+assert "setup includes shared Git settings once" test "$(home_git --get-all example.shared)" = yes
 since() { HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" python3 "$DOTFILES/agent-shared/bin/memory-collector" status | jq -er 'select(.enabled and .failed==0) | .since'; }
 assert "setup calls the startup installer" grep -Fxq "$(uname -s)" "$HOME_DIR/registered"
 assert "personal SQLite is readable" memory_sql checkout "$TMP/readback"
@@ -421,12 +549,15 @@ assert "skills installed by sync reach Codex on the first setup" test -f "$HOME_
 assert "setup never installs Codex builtins" test ! -e "$HOME_DIR/.codex/skills/.system"
 assert "original builtins remain with the old directory" grep -qx 'system marker' "$TMP/old-codex-skills/.system/marker.txt"
 assert "no unused Codex backup directory" test ! -e "$HOME_DIR/.codex/skills.back.d"
-ln -s "$DOTFILES/agent-shared/skills/review-gate" "$HOME_DIR/.claude/skills/my-review"
-ln -s "$DOTFILES/agent-shared/skills/agent-delegation/references" "$HOME_DIR/.claude/skills/references"
+pool="$DOTFILES/agent-shared/skills"
+farm="$HOME_DIR/.claude/skills"
+mkdir -p "$pool/agent-delegation/references" || exit 1
+ln -s "$pool/review-gate" "$farm/my-review" || exit 1
+ln -s "$pool/agent-delegation/references" "$farm/references" || exit 1
 assert "setup rerun keeps a user alias link in the farm" run_setup
-assert "user alias link in the farm is preserved" test -L "$HOME_DIR/.claude/skills/my-review"
-assert "user subdir link in the farm is preserved" test -L "$HOME_DIR/.claude/skills/references"
-ln -s "$DOTFILES/agent-shared/skills/gone-skill" "$HOME_DIR/.claude/skills/gone-skill"
+assert "user alias link in the farm is preserved" directly_links_to "$farm/my-review" "$pool/review-gate"
+assert "user subdir link in the farm is preserved" directly_links_to "$farm/references" "$pool/agent-delegation/references"
+ln -s "$pool/gone-skill" "$farm/gone-skill" || exit 1
 # gh skill --help を失敗させ、managed 同期の掃除に頼らず setup 自身の掃除で消えることを確かめる。
 mv "$TMP/bin/gh" "$TMP/bin/gh.real"
 printf '#!/usr/bin/env bash\nexit 1\n' >"$TMP/bin/gh"
@@ -440,14 +571,15 @@ ln -s "$DOTFILES/codex/skills/adr" "$HOME_DIR/.claude/skills/adr"
 assert "setup rerun runs over a dangling legacy farm link" run_setup
 assert "dangling legacy farm link is replaced with the pool link" \
   bash -c '[ "$(readlink "$1")" = "$2" ]' bash "$HOME_DIR/.claude/skills/adr" "$DOTFILES/agent-shared/skills/adr"
-mkdir -p "$TMP/exttb/terminal-browser"
-ln -s "$TMP/exttb/terminal-browser" "$DOTFILES/agent-shared/skills/terminal-browser"
-ln -s "$DOTFILES/agent-shared/skills/terminal-browser/../gone-skill" "$HOME_DIR/.claude/skills/gone-skill"
+mkdir -p "$TMP/exttb/parent" || exit 1
+ln -s "$TMP/exttb/parent" "$pool/linked-parent" || exit 1
+ln -s "$pool/linked-parent/../gone-skill" "$farm/gone-skill" || exit 1
+user_target=$(readlink "$farm/gone-skill") || exit 1
 assert "setup rerun runs over a user link through a pool symlink parent" run_setup
-assert "user link through a pool symlink parent is preserved" test -L "$HOME_DIR/.claude/skills/gone-skill"
-rm "$DOTFILES/agent-shared/skills/terminal-browser"
+assert "user link through a pool symlink parent is preserved" directly_links_to "$farm/gone-skill" "$user_target"
+unlink "$pool/linked-parent" || exit 1
 assert "setup rerun runs after the intermediate pool link is removed" run_setup
-assert "user link through a removed pool symlink parent is preserved" test -L "$HOME_DIR/.claude/skills/gone-skill"
+assert "user link through a removed pool symlink parent is preserved" directly_links_to "$farm/gone-skill" "$user_target"
 assert "Claude runtime stays in the real home directory" test -f "$HOME_DIR/.claude/history.jsonl"
 assert "Codex runtime stays in the real home directory" test -f "$HOME_DIR/.codex/history.jsonl"
 assert "personal skill runtime is preserved in backup" test -f "$HOME_DIR/.agent-shared/skills.back/local.txt"
@@ -725,10 +857,13 @@ assert "Codex uses the checkout config after migrating the old link" resolves_to
 if [ -n "$persist_home" ]; then
   app_home="$TMP/previous-herdr-home"
   echo previous >"$app_home"
-  echo previous >"$TMP/localappdata/noctty"
+  local_app_data="$TMP/previous-localappdata"
+  mkdir "$local_app_data" || exit 1
+  echo previous >"$local_app_data/noctty" || exit 1
   assert "normal Windows setup handles files at the Noctty and Herdr homes" run_setup "$MEMORY_DIR" false
-  assert "Noctty's previous home is backed up" grep -qx previous "$TMP/localappdata/noctty.back"
-  assert "Noctty can read the Windows configuration" resolves_to "$TMP/localappdata/noctty/config.ghostty" "$DOTFILES/ghostty/config.windows.ghostty"
+  assert "Noctty's previous home is backed up" grep -qx previous "$local_app_data/noctty.back"
+  assert "Noctty can read the Windows configuration" resolves_to "$local_app_data/noctty/config.ghostty" "$DOTFILES/ghostty/config.windows.ghostty"
+  local_app_data="$TMP/localappdata"
   assert "Herdr's previous home is backed up" grep -qx previous "$app_home.back"
   assert "Herdr can read the Windows keymap" resolves_to "$app_home/keys.json" "$HERDR_APP_KEYS_SOURCE"
   assert "Herdr can read the Windows settings" resolves_to "$app_home/settings.json" "$HERDR_APP_SETTINGS_SOURCE"
@@ -765,7 +900,23 @@ if [ -n "$persist_home" ]; then
   ln -s "$TMP/outside/mods" "$TMP/outside/app/mods"
   ln -s "$TMP/outside/launcher" "$TMP/outside/mods/launch-codex"
 fi
-cp -a "$TMP/outside" "$TMP/untouched"
+outside_snapshot() {
+  python3 - "$TMP/outside" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+for item in sorted(root.rglob("*")):
+    if item.is_symlink():
+        value = ("link", str(item.readlink()))
+    elif item.is_dir():
+        value = ("directory",)
+    else:
+        value = ("file", item.read_bytes())
+    print(ascii((str(item.relative_to(root)), value)))
+PY
+}
+outside_snapshot >"$TMP/before" || exit 1
 assert "setup repairs misdirected parents" run_setup
 assert "Herdr retains the previous link" resolves_to "$app_home.back" "$TMP/outside/app"
 assert "Herdr retains its layout" grep -qx state "$app_home/layout"
@@ -781,7 +932,8 @@ if [ -n "$persist_home" ]; then
 fi
 assert "setup can repeat the repair" run_setup
 assert "no new parent backup" test ! -L "$app_home.back.1"
-assert "outside directories are untouched" diff -r "$TMP/untouched" "$TMP/outside"
+outside_snapshot >"$TMP/after" || exit 1
+assert "outside directories are untouched" diff "$TMP/before" "$TMP/after"
 
 mkdir "$TMP/ancestor"
 app_home="$TMP/ancestor/herdr-without-defaults"

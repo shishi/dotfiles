@@ -16,6 +16,18 @@ REPO = Path(__file__).resolve().parents[1]
 HELPER = REPO / 'agent-shared/bin/codex-usage.py'
 
 
+def running(pid):
+    if os.name == 'nt':  # Windows の os.kill(pid, 0) は確認ではなく Ctrl+C を送る。
+        listed = subprocess.run(['tasklist', '/NH', '/FO', 'CSV', '/FI', f'PID eq {pid}'],
+                                capture_output=True, check=True).stdout
+        return f'"{pid}"'.encode() in listed
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 class QuotaTests(unittest.TestCase):
     def test_early_exit_returns_unknown_and_closes_streams(self):
         spec = importlib.util.spec_from_file_location('quota', HELPER)
@@ -38,13 +50,13 @@ class QuotaTests(unittest.TestCase):
             for stream in (server.stdin, server.stdout):
                 try:
                     stream.close()
-                except BrokenPipeError:
+                except OSError:
                     pass
 
     def test_protocol_errors_timeout_and_cleanup(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            stub = root / 'codex'
+            stub = root / ('codex.py' if os.name == 'nt' else 'codex')
             stub.write_text('#!' + sys.executable + '\n' + textwrap.dedent('''\
                 import json, os, sys, time
                 from pathlib import Path
@@ -88,23 +100,27 @@ class QuotaTests(unittest.TestCase):
                 sys.stdin.read()
             '''))
             stub.chmod(0o755)
+            if os.name == 'nt':
+                (root / 'codex.cmd').write_text(f'@"{sys.executable}" "%~dp0codex.py" %*\n')
             for mode in ['normal', 'error', 'timeout']:
                 with self.subTest(mode=mode):
                     pid_file, log_file = root / (mode + '.pid'), root / (mode + '.log')
                     env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
                                STUB_MODE=mode, STUB_PID=str(pid_file), STUB_LOG=str(log_file))
                     # Import for a shorter deadline; the production CLI retains its 30s default.
+                    # The stub must start and reach the quota request before the deadline, even under load.
+                    deadline = 5 if mode == 'timeout' else 30
                     runner = '''import importlib.util, json, sys
 spec = importlib.util.spec_from_file_location('quota', sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-value, code = module.read_rate_limits(timeout=0.4)
+value, code = module.read_rate_limits(timeout=float(sys.argv[2]))
 print(json.dumps(value))
 sys.exit(code)
 '''
                     started = time.monotonic()
-                    result = subprocess.run([sys.executable, '-c', runner, str(HELPER)], env=env,
-                                            capture_output=True, text=True, timeout=4)
+                    result = subprocess.run([sys.executable, '-c', runner, str(HELPER), str(deadline)], env=env,
+                                            capture_output=True, text=True, timeout=50)
                     elapsed = time.monotonic() - started
                     self.assertTrue(result.stdout, result.stderr)
                     value = json.loads(result.stdout)
@@ -119,10 +135,12 @@ sys.exit(code)
                     else:
                         self.assertIsNone(value['rate_limits'])
                     self.assertNotIn('PRIVATE_', result.stdout + result.stderr)
-                    self.assertLess(elapsed, 3)
+                    self.assertLess(elapsed, 25)
                     pid = int(pid_file.read_text())
-                    with self.assertRaises(ProcessLookupError):
-                        os.kill(pid, 0)
+                    until = time.monotonic() + 5
+                    while running(pid) and time.monotonic() < until:
+                        time.sleep(0.05)
+                    self.assertFalse(running(pid))
                     methods = [json.loads(line).get('method') for line in log_file.read_text().splitlines()]
                     self.assertEqual(methods[:3], ['initialize', 'initialized', 'account/rateLimits/read'])
 

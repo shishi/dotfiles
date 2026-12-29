@@ -22,7 +22,8 @@ def is_absolute(path):
 
 
 def main():
-    data = json.loads(sys.stdin.read())
+    # Windows の標準入出力は文字コードと改行を変えることがあるため、バイト列のまま扱う。
+    data = json.loads(sys.stdin.buffer.read())
     config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     live = (config_dir / "settings.json").resolve() == (REPO_ROOT / "claude" / "settings.json").resolve()
     if live:
@@ -37,7 +38,7 @@ def main():
         source = entry.get("source") or {}
         if source.get("source") == "directory" and is_absolute(source.get("path") or ""):
             source["path"] = Path(os.path.relpath(os.path.realpath(source["path"]), base)).as_posix()
-    sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    sys.stdout.buffer.write((json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
     return 0
 
 

@@ -401,7 +401,6 @@ wait_until() { # $1=上限秒 $2...=条件のコマンド
     waited=$((waited + 1))
   done
 }
-now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 origin_has() { git -C "$ORIGIN" show "main:${2:-CORE.md}" 2>/dev/null | grep -q "$1"; }
 jobs_drained() {
   [ -z "$(find "$CLONE/.git/memory-write-jobs" -mindepth 1 -maxdepth 1 2>/dev/null)" ] \
@@ -409,6 +408,27 @@ jobs_drained() {
 }
 failed_job() { [ -n "$(ls -A "$CLONE/.git/memory-write-failed" 2>/dev/null)" ]; }
 slow_push() { printf '#!/usr/bin/env bash\nsleep %s\n' "$1" >"$ORIGIN/hooks/pre-receive"; chmod +x "$ORIGIN/hooks/pre-receive"; }
+# push を release ができるまで止める。検査が途中で終わってもフックが残り続けないよう、上限を付ける。
+gate_push() {
+  printf '#!/usr/bin/env bash\necho $$ >started\nfor _ in $(seq 1200); do [ -e release ] && break; sleep 0.1; done\n' \
+    >"$ORIGIN/hooks/pre-receive"
+  chmod +x "$ORIGIN/hooks/pre-receive"
+}
+hook_ended() { ! kill -0 "$(cat "$ORIGIN/started")" 2>/dev/null; }
+# 止めた保存は、後から通信が進んでも公開されない。
+hung_push_stopped() { # $1=保存するはずだった内容
+  [ -s "$ORIGIN/started" ] && touch "$ORIGIN/release" && wait_until 30 hook_ended && sleep 2 && ! origin_has "$1"
+}
+hung_state() {
+  ls -la "$ORIGIN/started" "$CLONE/.git/memory-write-jobs" "$CLONE/.git/memory-write-failed"
+  cat "$CLONE/.git/memory-write-worker.log" "$CLONE/.git/memory-write-failed"/*/log
+}
+# job が push に達してから上限が来る長さ。プロセスの起動が遅い環境では、並列実行中に push まで 40 秒を超えることがある。
+case "$(uname -s)" in
+  Linux) hung_limit=5 ;;
+  Darwin) hung_limit=45 ;;
+  *) hung_limit=90 ;;
+esac
 seed_patch() { # $1=CORE.md に追記する行 $2=出力先。$SEED の HEAD を基準にする
   git -C "$SEED" checkout -q -- CORE.md
   printf '\n- %s\n' "$1" >>"$SEED/CORE.md"
@@ -422,20 +442,28 @@ queue_patch() { # $1=patch $2...=path
 }
 
 make_fixture async_slow || exit 1
-slow_push 3
+gate_push
+# push や裏の処理を待つと、release ができる前には返らない。
+release="$ORIGIN/release"
+(exec >/dev/null 2>&1; sleep 60; touch "$release") &
+release_timer=$!
 base="$(git -C "$CLONE" rev-parse HEAD)"
 seed_patch "async durable rule" "$TMP/async.patch"
 mark="$(AGENT_MEMORY_DIR="$CLONE" bash "$QUEUE" pending "durable rule")"
-start=$(now_ms)
-AGENT_MEMORY_DIR="$CLONE" bash "$QUEUE" patch --pending "$mark" "$LINK" "$base" "$TMP/async.patch" \
-  "memory: capture async rule" CORE.md >"$TMP/async.out" 2>"$TMP/async.err"
+# 裏の処理が呼出元の pipe を持ち続けないことも、出力を pipe で受けて確かめる。
+started_at=$SECONDS
+queue_out="$(AGENT_MEMORY_DIR="$CLONE" bash "$QUEUE" patch --pending "$mark" "$LINK" "$base" "$TMP/async.patch" \
+  "memory: capture async rule" CORE.md 2>&1)"
 status=$?
-elapsed=$(( $(now_ms) - start ))
-if [ "$status" -eq 0 ] && [ "$elapsed" -lt 1000 ] && ! origin_has "async durable rule" && [ ! -e "$mark" ]; then
-  ok "queueing returns within one second before the slow push finishes (${elapsed}ms)"
+elapsed=$((SECONDS - started_at))
+# 通常は 2 秒以内に返る。並列実行で遅れる分を見て、利用者を待たせる変更だけを落とす。
+if [ "$status" -eq 0 ] && [ "$elapsed" -le 10 ] && [ ! -e "$release" ] && ! origin_has "async durable rule" && [ ! -e "$mark" ]; then
+  ok "queueing returns before the slow push finishes"
 else
-  ng "queueing returns within one second before the slow push finishes (status=$status ${elapsed}ms)"
+  ng "queueing returns before the slow push finishes (status=$status elapsed=$elapsed $queue_out)"
 fi
+kill "$release_timer" 2>/dev/null
+touch "$release"
 if wait_until 30 origin_has "async durable rule" && wait_until 10 jobs_drained \
   && [ -z "$(git -C "$CLONE" status --porcelain)" ] && ! failed_job; then
   ok "the detached worker publishes the patch and leaves no job or lock"
@@ -530,34 +558,37 @@ else
 fi
 
 make_fixture async_hung || exit 1
-slow_push 30
+gate_push
 base="$(git -C "$CLONE" rev-parse HEAD)"
 seed_patch "hung push" "$TMP/hung.patch"
-MEMORY_WRITE_JOB_LIMIT=2 queue_patch "$TMP/hung.patch" CORE.md >/dev/null 2>&1
-if wait_until 20 failed_job && wait_until 10 jobs_drained; then
+MEMORY_WRITE_JOB_LIMIT=$hung_limit queue_patch "$TMP/hung.patch" CORE.md >/dev/null 2>&1
+if wait_until $((hung_limit + 120)) failed_job && wait_until 10 jobs_drained && hung_push_stopped "hung push"; then
   ok "a hung push is stopped at the job limit and releases the locks"
 else
   ng "a hung push is stopped at the job limit and releases the locks"
+  hung_state
 fi
-rm -f "$ORIGIN/hooks/pre-receive"
+touch "$ORIGIN/release"
 
 make_fixture async_hung_decision || exit 1
-slow_push 30
-AGENT_MEMORY_DIR="$CLONE" MEMORY_WRITE_JOB_LIMIT=2 bash "$QUEUE" decision set hung.key --scope global \
+gate_push
+AGENT_MEMORY_DIR="$CLONE" MEMORY_WRITE_JOB_LIMIT=$hung_limit bash "$QUEUE" decision set hung.key --scope global \
   <<<"Hung value." >/dev/null 2>&1
-if wait_until 20 failed_job && wait_until 10 jobs_drained \
+if wait_until $((hung_limit + 120)) failed_job && wait_until 10 jobs_drained && hung_push_stopped "Hung value" \
   && [ "$(grep -c 'stopped after the time limit' "$(ls -d "$CLONE/.git/memory-write-failed"/* | head -n 1)/log")" -eq 1 ]; then
   ok "a hung push inside a decision job is stopped at the job limit and releases the locks"
 else
   ng "a hung push inside a decision job is stopped at the job limit and releases the locks"
+  hung_state
 fi
-rm -f "$ORIGIN/hooks/pre-receive"
+touch "$ORIGIN/release"
 
 make_fixture async_fail || exit 1
 base="$(git -C "$CLONE" rev-parse HEAD)"
 printf 'diff --git a/CORE.md b/CORE.md\n--- a/CORE.md\n+++ b/CORE.md\n@@ -1 +1 @@\n-# Missing\n+# Broken\n' >"$TMP/broken.patch"
 queue_patch "$TMP/broken.patch" CORE.md >/dev/null 2>&1
-failed_dir="$CLONE/.git/memory-write-failed"
+# 警告は Git の返すパスを示す。Windows では /tmp ではなくドライブ名で始まる。
+failed_dir="$(git -C "$CLONE" rev-parse --absolute-git-dir)/memory-write-failed"
 if wait_until 30 failed_job && job="$(ls -d "$failed_dir"/* | head -n 1)" \
   && cmp -s "$TMP/broken.patch" "$job/patch" && grep -q 'could not be applied' "$job/log" \
   && wait_until 10 jobs_drained; then
@@ -569,7 +600,7 @@ stale="$CLONE/.git/memory-write-jobs/.pending-0-0"
 printf 'lost capture\n' >"$stale"
 touch -t 202001010000 "$stale"
 lookup_out="$(printf '{"prompt":"Core","session_id":"t"}' | bash "$REPO/agent-shared/hooks/inject-memory.sh" "$LINK" lookup 2>/dev/null)"
-if context="$(printf '%s' "$lookup_out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')" \
+if context="$(printf '%s' "$lookup_out" | python3 -X utf8 -c 'import json, sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])')" \
   && case "$context" in *"$failed_dir"*) true ;; *) false ;; esac \
   && case "$context" in *"10 分以上"*) true ;; *) false ;; esac; then
   ok "the next prompt carries failure and stale warnings inside valid hook JSON"

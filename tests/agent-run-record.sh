@@ -89,12 +89,14 @@ import pathlib
 import stat
 import sys
 root = pathlib.Path(sys.argv[1])
-assert stat.S_IMODE(root.stat().st_mode) == 0o700
+# Windows は POSIX の権限を持たず、利用者のフォルダーから引き継ぐ ACL で守る
+posix = os.name == 'posix'
+assert not posix or stat.S_IMODE(root.stat().st_mode) == 0o700
 assert len(list(root.glob('run-*'))) == 9
 for name in sys.argv[2:]:
     path = pathlib.Path(name)
     assert path.is_absolute() and path.parent == root
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not posix or stat.S_IMODE(path.stat().st_mode) == 0o600
     lines = path.read_text().splitlines()
     assert len(lines) == 1
     value = json.loads(lines[0])

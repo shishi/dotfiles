@@ -6,6 +6,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 hook="$here/kata-entry.sh"
 root="$(cd "$here/../.." && pwd -P)"
 unset AGENT_DELEGATED_SESSION T3CODE_THREAD_ID
+# Git Bash の ln -s は既定ではコピーになる
+case "$(uname -s)" in MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;; esac
 fail=0
 check() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "NG: $1 (want=$2 got=$3)"; fail=1; fi; }
 # タグで囲まれた本文だけを取り出す
@@ -41,6 +43,10 @@ mkdir "$tmp/bin"; printf '#!/bin/sh\necho "C:/converted"\n' >"$tmp/bin/cygpath";
 check "cygpath があれば変換したパスを渡す" 1 "$(PATH="$tmp/bin:$PATH" bash "$hook" codex </dev/null | grep -c '基準: C:/converted$')"
 mkdir "$tmp/home"; ln -s "$here" "$tmp/home/hooks"
 check "配備先の symlink から呼んでも本文が届く" 1 "$(bash "$tmp/home/hooks/kata-entry.sh" codex </dev/null | grep -c '^</kata-mode>')"
+if command -v cygpath >/dev/null 2>&1; then
+  check "C:/ 形式の symlink のパスから呼んでも本文が届く" 1 \
+    "$(bash "$(cygpath -m "$tmp/home/hooks")/kata-entry.sh" codex </dev/null | grep -c '^</kata-mode>')"
+fi
 mkdir "$tmp/hooks"; cp "$hook" "$tmp/hooks/"
 out=$(bash "$tmp/hooks/kata-entry.sh" claude 1 </dev/null); status=$?
 check "本文を読めなくても起動を止めない" 0 "$status"

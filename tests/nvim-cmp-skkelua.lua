@@ -1,3 +1,4 @@
+-- test-support: tests/nvim-config.sh がプラグインを導入してから実行する
 -- Run from the repository root:
 -- SKKELUA_RUNTIME=/path/to/skkelua CMP_RUNTIME=/path/to/nvim-cmp \
 --   nvim --headless -u NONE -n -i NONE -c 'luafile tests/nvim-cmp-skkelua.lua' -c 'qa!'

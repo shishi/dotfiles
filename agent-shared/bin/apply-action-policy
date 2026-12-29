@@ -35,9 +35,15 @@ CLAUDE_SETTINGS = ROOT / "claude/settings.json"
 CODEX_CONFIG = ROOT / "codex/config.toml"
 
 
+def cli_json(name, *args):
+    # Windows の subprocess は名前だけでは .cmd (npm で入れた CLI) を見つけないため、which で探してから渡す。
+    # 出力は UTF-8。Windows の既定のコードページで文字列にすると読めないので、バイト列のまま JSON として読む。
+    command = shutil.which(name) or name
+    return json.loads(subprocess.run([command, *args], check=True, capture_output=True).stdout)
+
+
 def claude_defaults():
-    out = subprocess.run(["claude", "auto-mode", "defaults"], check=True, capture_output=True, text=True).stdout
-    return json.loads(out)
+    return cli_json("claude", "auto-mode", "defaults")
 
 
 def rule_texts(policy, section, target):
@@ -65,9 +71,8 @@ def claude_auto_mode(policy, defaults):
 
 
 def codex_builtin_policy():
-    # 一覧は UTF-8。Windows の既定のコードページで文字列にすると読めないので、バイト列のまま JSON として読む。
-    out = subprocess.run(["codex", "debug", "models"], check=True, capture_output=True).stdout
-    reviews = ((m.get("model_messages") or {}).get("auto_review") or {} for m in json.loads(out)["models"])
+    models = cli_json("codex", "debug", "models")["models"]
+    reviews = ((m.get("model_messages") or {}).get("auto_review") or {} for m in models)
     found = {review["policy"] for review in reviews if review.get("policy")}
     if len(found) != 1:
         sys.exit(f"apply-action-policy: Codex の組み込みの方針が {len(found)} 種類ある (1 種類を前提にしている)")

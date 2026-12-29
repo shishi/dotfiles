@@ -19,6 +19,7 @@ BIN = Path(__file__).resolve().parent
 LIB = BIN.parent / "hooks/lib"
 sys.path.insert(0, str(LIB))
 import personal_memory as personal
+from git_bash import tool
 from memory_snapshot import FENCE, revision, block_end, git, marker_lines, read_bodies, resolve_repo
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "agent-memory-cases"
@@ -53,7 +54,7 @@ def screen(value, flags):
     pattern = (LIB / "memory-secret-pattern.ere").read_text().strip()
     if not pattern:
         raise ValueError("Missing secret screening pattern")
-    result = subprocess.run(["grep", flags, "--", pattern], input=value.encode(), stdout=subprocess.PIPE,
+    result = subprocess.run([tool("grep"), flags, "--", pattern], input=value.encode(), stdout=subprocess.PIPE,
                             env={**os.environ, "LC_ALL": "C"})
     if result.returncode not in (0, 1):
         raise ValueError("Secret screening failed")
@@ -235,6 +236,8 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     try:
         main()
     except (ValueError, OSError, ImportError, sqlite3.Error, subprocess.CalledProcessError) as error:

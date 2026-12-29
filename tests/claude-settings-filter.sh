@@ -6,9 +6,16 @@ set -eu
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-filter.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+case "$(uname -s)" in
+  # Claude Code が設定に書くのは C:/ 形式のパス。Git Bash の ln -s は既定ではコピーになる
+  MINGW* | MSYS*) TMP=$(cygpath -m "$TMP"); export MSYS=winsymlinks:nativestrict ;;
+esac
 export XDG_STATE_HOME="$TMP/state"
 export CLAUDE_CONFIG_DIR="$TMP/repo/claude"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+
+# 既定が UTF-8 でない Windows の Python (3.14 以前) と同じ条件にする
+export PYTHONUTF8=0
 
 mkdir -p "$TMP/repo/claude" "$TMP/repo/agent-shared/bin" "$TMP/repo/agent-shared/kata/dist/claude"
 cp "$REPO/agent-shared/bin/clean-claude-settings.py" "$REPO/agent-shared/bin/smudge-claude-settings.py" "$TMP/repo/agent-shared/bin/"
@@ -32,19 +39,21 @@ cat >"$TMP/repo/claude/settings.json" <<EOF
       }
     }
   },
-  "language": "ja"
+  "language": "これは日本語の設定"
 }
 EOF
 git -C "$TMP/repo" add claude/settings.json
 git -C "$TMP/repo" show :claude/settings.json >"$TMP/staged.json"
 python3 - "$TMP/staged.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1]))
+d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert "model" not in d, d
 path = d["extraKnownMarketplaces"]["kata-local"]["source"]["path"]
 assert not path.startswith("/"), path
 assert path == "../agent-shared/kata/dist/claude", path
 PY
+grep -q '"language": "これは日本語の設定"' "$TMP/staged.json"
+[ "$(tr -cd '\r' <"$TMP/staged.json" | wc -c)" -eq 0 ] || { echo "NG: 改行が CRLF に変わった"; exit 1; }
 grep -q '"model": "opus"' "$TMP/repo/claude/settings.json"
 echo "ok: clean drops model and relativizes marketplace paths"
 
@@ -53,25 +62,27 @@ rm "$TMP/repo/claude/settings.json"
 git -C "$TMP/repo" checkout -- claude/settings.json
 python3 - "$TMP/repo/claude/settings.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1]))
+d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d.get("model") == "opus", d
 path = d["extraKnownMarketplaces"]["kata-local"]["source"]["path"]
 assert path == "../agent-shared/kata/dist/claude", path
 PY
+grep -q '"language": "これは日本語の設定"' "$TMP/repo/claude/settings.json"
+[ "$(tr -cd '\r' <"$TMP/repo/claude/settings.json" | wc -c)" -eq 0 ] || { echo "NG: 改行が CRLF に変わった"; exit 1; }
 echo "ok: checkout restores the model from the local snapshot"
 
 python3 - "$TMP/repo/claude/settings.json" <<'PY'
 import json, sys
 p = sys.argv[1]
-d = json.load(open(p))
+d = json.load(open(p, encoding="utf-8"))
 d["model"] = "sonnet"
-open(p, "w").write(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
+open(p, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
 PY
 git -C "$TMP/repo" add claude/settings.json
 git -C "$TMP/repo" show :claude/settings.json >"$TMP/staged2.json"
 python3 - "$TMP/staged2.json" <<'PY'
 import json, sys
-assert "model" not in json.load(open(sys.argv[1]))
+assert "model" not in json.load(open(sys.argv[1], encoding="utf-8"))
 PY
 rm "$TMP/repo/claude/settings.json"
 git -C "$TMP/repo" checkout -- claude/settings.json
@@ -89,7 +100,7 @@ rm "$TMP/repo/claude/settings.json"
 git -C "$TMP/repo" checkout -- claude/settings.json
 python3 - "$TMP/repo/claude/settings.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1]))
+d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d.get("model") == "sonnet", d
 PY
 [ "$(grep -c '"model":' "$TMP/repo/claude/settings.json")" = 1 ]
@@ -99,10 +110,10 @@ echo "ok: checkout of a version that still tracks model does not duplicate it"
 mkdir -p "$TMP/linkhome/.claude"
 ln -s "$TMP/repo/claude/settings.json" "$TMP/linkhome/.claude/settings.json"
 rm -rf "$XDG_STATE_HOME/claude-settings"
-(cd "$TMP/repo" && env -u CLAUDE_CONFIG_DIR HOME="$TMP/linkhome" git add claude/settings.json)
+(cd "$TMP/repo" && env -u CLAUDE_CONFIG_DIR HOME="$TMP/linkhome" USERPROFILE="$TMP/linkhome" git add claude/settings.json)
 python3 - "$XDG_STATE_HOME/claude-settings/model.json" <<'PY'
 import json, sys
-d = json.load(open(sys.argv[1]))
+d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d.get("model") == "sonnet", d
 PY
 echo "ok: per-entry link home snapshots the model without CLAUDE_CONFIG_DIR"

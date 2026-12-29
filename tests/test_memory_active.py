@@ -25,24 +25,23 @@ class ActiveMemoryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
-    @unittest.skipIf(os.name == "nt", "PATH fixture uses a POSIX executable")
     def test_hooks_and_decisions_use_sqlite_for_document_content(self):
         memory = self.memory
+        trace = Path(memory.env["HOME"]) / "git-trace"
+        memory.env["GIT_TRACE"] = trace.as_posix()
+        document_reads = r"cat-file --batch(\s|$)|\bshow\b.*:"
+        self.assertEqual(memory.cli("get", decisions.KEY), "Use A.\n")
+        self.assertRegex(trace.read_text(encoding="utf-8"), document_reads)
         self.sqlite("activate")
-        home = Path(memory.env["HOME"])
-        wrapper = home / "git"
-        wrapper.write_text(
-            "#!/usr/bin/env bash\n"
-            'case " $* " in *" cat-file --batch "*|*" show "*:*) exit 92 ;; esac\n'
-            f'exec {shlex.quote(shutil.which("git"))} "$@"\n')
-        wrapper.chmod(0o700)
-        memory.env["PATH"] = str(home) + os.pathsep + memory.env["PATH"]
+        trace.unlink()
         self.assertEqual(memory.cli("get", decisions.KEY), "Use A.\n")
         hook = decisions.CLI.parents[1] / "hooks/inject-memory.sh"
         for mode in (["core"], ["lookup", "CORE.md"]):
             output = subprocess.check_output(
                 [decisions.BASH, hook, memory.repo, *mode], env=memory.env, input=b"{}")
             self.assertIn(b"Use A.", output)
+        if trace.exists():
+            self.assertNotRegex(trace.read_text(encoding="utf-8"), document_reads)
 
     def test_rejected_revision_does_not_repeat_import_on_every_read(self):
         memory = self.memory

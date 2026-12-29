@@ -14,6 +14,8 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
+from git_bash import bash
 import memory_extra
 import memory_sources as sources
 import memory_store as store
@@ -29,6 +31,8 @@ NOTE_ROOTS = (("agent-notes", STATE / "agent-notes"), ("claude/plans", CLAUDE / 
               ("codex/plans", CODEX / "plans"), ("kata-research", STATE / "kata-research"))
 ERRORS = (ValueError, OSError, EOFError, sqlite3.Error, zstd.ZstdError, subprocess.SubprocessError,
           KeyError, TypeError, OverflowError, RuntimeError)
+# pythonw.exe から起動した子は、指定しないと毎回ウィンドウを開く。
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS collection_start (
     slot INTEGER PRIMARY KEY NOT NULL CHECK(slot=1),
@@ -111,8 +115,8 @@ def checkout(path):
 @cache
 def project_for(cwd: Path) -> str:
     if cwd.is_absolute() and cwd.is_dir() and any(checkout(root) for root in (cwd, *cwd.parents)):
-        result = subprocess.run([shutil.which("bash") or "bash", HOOK, MEMORY, "slug"], input=json.dumps({"cwd": str(cwd)}),
-                                cwd=cwd,
+        result = subprocess.run([bash(), HOOK, MEMORY, "slug"], input=json.dumps({"cwd": str(cwd)}),
+                                cwd=cwd, creationflags=NO_WINDOW,
                                 capture_output=True, encoding="utf-8", check=True)
         slug = result.stdout.strip()
         if re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
@@ -431,7 +435,7 @@ def initial_workspaces(db):
     root = os.getenv("GHQ_ROOT")
     if not root:
         result = subprocess.run(["git", "config", "--global", "--path", "--get", "ghq.root"],
-                                capture_output=True, encoding="utf-8")
+                                capture_output=True, encoding="utf-8", creationflags=NO_WINDOW)
         root = result.stdout.strip() or HOME / "dev/src"
     repos = set()
     for cwd in (Path.cwd(), *(Path(c) for c, in db.execute("SELECT cwd FROM session_workspaces"))):
@@ -661,7 +665,9 @@ class Workspaces:
 
 
 def note(path, source, *, work, cwd=None, session=None, kind="note"):
-    errors = "backslashreplace" if path.suffix in (".diff", ".patch", ".interdiff") else "strict"
+    # ツールの出力は、文字の途中で切れて保存されることがある。
+    lossy = kind == "tool" or path.suffix in (".diff", ".patch", ".interdiff")
+    errors = "backslashreplace" if lossy else "strict"
     text = path.read_bytes().decode("utf-8", errors)
     metadata = {}
     if path.suffix == ".json":
@@ -892,6 +898,7 @@ def ingest(db, source, path, reader, current, counts, since, excluded):
 
 
 def collect(db, since, *, status=False):
+    bash.cache_clear()
     project_for.cache_clear()
     mode = material_state(db)
     previous = dict(db.execute("SELECT source,stamp FROM collected_files"))

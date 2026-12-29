@@ -1,0 +1,52 @@
+name: セットアップ
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-26, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: >-
+          python -B tests/test_personal_memory.py
+          PersonalMemoryTest.test_setup_adopts_only_the_backed_up_clean_revision
+          PersonalMemoryTest.test_migration_reads_all_committed_files_without_checkout
+          PersonalMemoryTest.test_backup_includes_pinned_body_after_later_edits
+      - run: python -B tests/codex-hooks-order.py
+      - run: bash tests/codex-config-filter.sh
+      - name: スキルの同期試験が呼び出し元の設定を変更しないことを確認する
+        run: |
+          export CLAUDE_CONFIG_DIR="$(mktemp -d)"
+          skill="$CLAUDE_CONFIG_DIR/skills/outside"
+          mkdir -p "$skill"
+          touch "$skill/.dotfiles-managed-skill"
+          echo keep > "$skill/SKILL.md"
+          bash tests/managed-skills.sh
+          grep -Fxq keep "$skill/SKILL.md"
+          test -f "$skill/.dotfiles-managed-skill"
+      - run: python -B tests/memory-cases.py
+      - run: bash tests/setup-emacs-clone.sh
+      - run: bash tests/setup-home-links.sh --memory
+      - run: bash tests/install-memory-collector.sh
+      - run: bash tests/setup-home-links.sh
+      - name: setup.ps1 と setup.sh の結果が同じことを確認する
+        if: runner.os == 'Windows'
+        run: bash tests/setup-entries.sh
+      - run: bash tests/skill-sources-git-hooks.sh
+      - run: python -X utf8 -B tests/test_dotfiles_portability.py

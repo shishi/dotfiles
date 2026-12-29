@@ -13,15 +13,18 @@ stop() {
 }
 record '{"harness":"codex","session_id":"test","run_id":"switch","playbook":"feature","status":"running","required_checks":["startup","collect"]}'
 record '{"session_id":"other","run_id":"question","playbook":"investigation","status":"running"}'
-test -z "$(stop codex other)"
+out=$(stop codex other)
+test -z "$out"
 recoverable() { python3 "$root/agent-shared/kata/scripts/kata-record.py" --recoverable "$1"; }
 recoverable other | jq -es '.[0].run_id=="question"'
 record '{"run_id":"question","status":"blocked"}'
-test -z "$(recoverable other)"
+out=$(recoverable other)
+test -z "$out"
 record '{"session_id":"other","run_id":"question-child","parent_run_id":"question","status":"running"}'
-test -z "$(recoverable other)"
+out=$(recoverable other)
+test -z "$out"
 recoverable test | jq -es '.[0].run_id=="switch"'
-mkdir -m 700 "$work/agent-recover-test"
+(umask 077; mkdir "$work/agent-recover-test")
 export AGENT_RECOVERY_HOME="$HOME"
 export AGENT_RECOVERY_FILE="$work/agent-recover-test/session"
 for cli in claude codex antigravity opencode; do
@@ -39,7 +42,8 @@ unset AGENT_RECOVERY_FILE AGENT_RECOVERY_HOME
 record '{"session_id":"waiting","harness":"codex","run_id":"waiting","status":"running","required_checks":["input"]}'
 record '{"run_id":"waiting","status":"blocked"}'
 stop codex waiting | jq -es '.[0].decision=="block"'
-test -z "$(stop codex waiting)"
+out=$(stop codex waiting)
+test -z "$out"
 echo '{"session_id":"waiting"}' | bash "$root/agent-shared/hooks/skill-check-note.sh" codex >/dev/null
 stop codex waiting | jq -es '.[0].decision=="block"'
 stop codex test | jq -e -s 'length==1 and .[0].decision=="block" and (.[0].reason | contains("collect"))'
@@ -62,7 +66,10 @@ for item in startup collect; do
   jq -cn --arg item "$item" '{type:"event_msg",timestamp:now,payload:{type:"item_completed",item:{type:"CommandExecution",status:"completed",exit_code:0,command:[$item],aggregated_output:"verified"}}}' >> "$log"
 done
 record "$(jq -c --arg file "$log" --arg t "$work/collect" '.checks.startup={status:"pass",line:2,evidence:$file,targets:[.checks.startup.evidence]} | .checks.collect={status:"pass",line:3,evidence:$file,targets:[$t]}' <<<"$event")"
-test -z "$(stop codex test)"
-test -z "$(stop claude test)"
-test -z "$(recoverable test)"
+out=$(stop codex test)
+test -z "$out"
+out=$(stop claude test)
+test -z "$out"
+out=$(recoverable test)
+test -z "$out"
 echo "PASS"

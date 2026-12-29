@@ -1,8 +1,5 @@
+* text=auto eol=lf
 claude/settings.json filter=claude-settings
 codex/config.toml filter=codex-config
-herdr-app/settings.*.json filter=herdr-settings text eol=lf
+herdr-app/settings.*.json filter=herdr-settings
 antigravity/settings.json filter=antigravity-settings
-agent-shared/pstack/** text=auto eol=lf
-agent-shared/pstack-antigravity/** text=auto eol=lf
-# hook は sh が直接読むので、Windows の checkout でも LF で展開する
-agent-shared/git-hooks/* text eol=lf

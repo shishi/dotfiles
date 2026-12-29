@@ -4,9 +4,11 @@ import datetime
 from decimal import Decimal, InvalidOperation
 import json
 import os
+import queue
 import re
-import selectors
+import shutil
 import subprocess
+import threading
 import time
 
 
@@ -40,18 +42,46 @@ def quota_snapshot(value):
     return result if any(result.get(key) for key in ('primary', 'secondary', 'credits')) else None
 
 
+def stop(process, timeout):
+    if process.poll() is None:
+        if os.name == 'nt':
+            # npm の codex.cmd では cmd.exe の子がサーバーなので、terminate では残る。
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(process.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            process.terminate()
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 def read_rate_limits(timeout=30):
     """Return sanitized observation and exit code; reap the server on every path."""
     observed = {'observed_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 'status': 'unknown', 'rate_limits': None}
-    process = None
-    selector = selectors.DefaultSelector()
+    process = reader = None
+    chunks = queue.SimpleQueue()
     deadline = time.monotonic() + timeout
     pending = b''
     try:
-        process = subprocess.Popen(['codex', 'app-server'], stdin=subprocess.PIPE,
+        # Windows の CreateProcess は codex.cmd を見つけないため、PATH の解決を先に済ませる。
+        process = subprocess.Popen([shutil.which('codex') or 'codex', 'app-server'], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        selector.register(process.stdout, selectors.EVENT_READ)
+
+        def receive():
+            chunk = True
+            while chunk:
+                try:
+                    chunk = os.read(process.stdout.fileno(), 65536)
+                except OSError:
+                    chunk = b''
+                chunks.put(chunk)
+
+        # Windows の select は pipe を待てないため、別スレッドで読む。
+        reader = threading.Thread(target=receive, daemon=True)
+        reader.start()
 
         def send(message):
             process.stdin.write((json.dumps(message) + '\n').encode())
@@ -75,9 +105,12 @@ def read_rate_limits(timeout=30):
                             raise ValueError('RPC failed')
                         return message['result']
                 remaining = deadline - time.monotonic()
-                if remaining <= 0 or not selector.select(remaining):
+                if remaining <= 0:
                     raise TimeoutError
-                chunk = os.read(process.stdout.fileno(), 65536)
+                try:
+                    chunk = chunks.get(timeout=remaining)
+                except queue.Empty:
+                    raise TimeoutError from None
                 if not chunk:
                     raise EOFError
                 pending += chunk
@@ -108,20 +141,16 @@ def read_rate_limits(timeout=30):
     except (OSError, ValueError, TimeoutError, EOFError):
         pass
     finally:
-        selector.close()
         if process is not None:
-            if process.poll() is None:
-                process.terminate()
-            try:
-                process.wait(timeout=max(0, min(0.2, deadline - time.monotonic())))
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            stop(process, max(0, min(0.2, deadline - time.monotonic())))
             try:
                 process.stdin.close()
-            except BrokenPipeError:
+            except OSError:  # 終了済みの相手への flush は、Windows では BrokenPipeError にならない。
                 pass
-            finally:
+            if reader is not None:
+                reader.join(1)
+            # 読み取り中の fd を閉じると Windows では止まるため、別のプロセスが pipe を持つ場合は閉じない。
+            if reader is None or not reader.is_alive():
                 process.stdout.close()
     return observed, 0 if observed['status'] == 'ok' else 1
 

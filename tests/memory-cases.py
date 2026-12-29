@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -38,9 +39,9 @@ class CaseAuditTest(unittest.TestCase):
         (self.repo / "projects").mkdir()
         (self.repo / "MEMORY.md").write_text("# Index\n")
         (self.repo / "projects/k.md").write_text("<!-- decision: sample -->\n故障時の備えを定期的に点検する。\n\n"
-                                                  "大切な写真を失った。予備の複製から元に戻せた。")
-        (self.repo / "z.md").write_text("満開の桜が川沿いに続き、花見客が昼食を楽しんだ。")
-        (self.repo / "a.md").write_text("中古の自転車を買い、坂道に備えてブレーキを交換した。")
+                                                  "大切な写真を失った。予備の複製から元に戻せた。", encoding="utf-8")
+        (self.repo / "z.md").write_text("満開の桜が川沿いに続き、花見客が昼食を楽しんだ。", encoding="utf-8")
+        (self.repo / "a.md").write_text("中古の自転車を買い、坂道に備えてブレーキを交換した。", encoding="utf-8")
         self.commit(self.repo)
 
     def commit(self, repo):
@@ -51,8 +52,8 @@ class CaseAuditTest(unittest.TestCase):
     def call(self, *args, ok=True):
         env = dict(os.environ, HOME=str(self.work), USERPROFILE=str(self.work), XDG_CACHE_HOME=str(self.work / "cache"), TMPDIR=str(self.work))
         env["XDG_DATA_HOME"] = str(self.work / "empty-data")
-        result = subprocess.run([CLI, "--repo", self.repo, "--guidance-repo", self.guide, *args],
-                                env=env, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, CLI, "--repo", self.repo, "--guidance-repo", self.guide, *args],
+                                env=env, capture_output=True, encoding="utf-8")
         if ok:
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
@@ -67,8 +68,8 @@ class CaseAuditTest(unittest.TestCase):
         self.assertEqual(self.call("ack", report["fingerprint"]), {"acknowledged": report["fingerprint"]})
         self.assertEqual(self.call("audit")["status"], "unchanged")
         self.assertEqual(self.call("audit", "--full")["catalog"], report["catalog"])
-        (self.repo / "a.md").write_text("事故で消した画像をバックアップから復元した。")
-        (self.repo / "new.md").write_text("保存していた画像の控えで失われたデータを取り戻せた。")
+        (self.repo / "a.md").write_text("事故で消した画像をバックアップから復元した。", encoding="utf-8")
+        (self.repo / "new.md").write_text("保存していた画像の控えで失われたデータを取り戻せた。", encoding="utf-8")
         self.commit(self.repo)
         self.assertIn("stale", self.call("ack", report["fingerprint"], ok=False))
         update = self.call("audit")

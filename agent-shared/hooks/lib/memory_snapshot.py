@@ -2,15 +2,16 @@
 
 from dataclasses import dataclass
 import hashlib
+from functools import cache
 import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 
 import personal_memory as personal
+from git_bash import bash, tool
 
 LIB = Path(__file__).resolve().parent
 KEY = r"[a-z0-9][a-z0-9._-]*"
@@ -19,8 +20,6 @@ SCOPE = rf"(?:global|env:{NAME}|project:{NAME}(?:/env:{NAME})?)"
 MARK = re.compile(rf"<!-- decision: ({KEY})(?: scope=({SCOPE}))? -->")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
-# Windows の CreateProcess は PATH より System32 の bash.exe(WSL)を先に選ぶ。
-BASH = shutil.which("bash") or "bash"
 
 
 def block_end(lines, start):
@@ -110,7 +109,7 @@ def scan(body):
     pattern = (LIB / "memory-secret-pattern.ere").read_text().rstrip("\n")
     if not pattern:
         raise ValueError("秘密情報を検査する設定が空です")
-    result = subprocess.run(["grep", "-Eiq", "--", pattern], input=body.encode(),
+    result = subprocess.run([tool("grep"), "-Eiq", "--", pattern], input=body.encode(),
                             env={**os.environ, "LC_ALL": "C"})
     if result.returncode != 1:
         raise ValueError("秘密情報の可能性または検査失敗のため、本文を出力・保存できません")
@@ -134,9 +133,9 @@ def resolve_repo():
     if personal.active():
         return str(personal.DATABASE)
     resolver = Path(__file__).resolve().parents[2] / "bin/resolve-memory-dir.sh"
-    repo = subprocess.check_output([BASH, resolver], encoding="utf-8").rstrip("\r\n")
+    repo = subprocess.check_output([bash(), resolver], encoding="utf-8").rstrip("\r\n")
     if os.name == "nt":
-        repo = subprocess.check_output(["cygpath", "-am", repo], encoding="utf-8").rstrip("\r\n")
+        repo = subprocess.check_output([tool("cygpath"), "-am", repo], encoding="utf-8").rstrip("\r\n")
     return repo
 
 

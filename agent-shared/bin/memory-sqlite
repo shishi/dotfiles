@@ -30,7 +30,8 @@ from memory_store import SECRET, SensitiveRecord, check_content
 BIN = Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent / "hooks/lib"))
 import personal_memory as primary
-from memory_snapshot import BASH, STATE, active_paths, decision_paths, decisions, git, git_bodies, resolve_repo
+from git_bash import bash
+from memory_snapshot import STATE, active_paths, decision_paths, decisions, git, git_bodies, resolve_repo
 
 DEFAULT_DB = STATE / "history.sqlite3"
 
@@ -190,7 +191,7 @@ def legacy(repo, project, rev=None):
 @contextlib.contextmanager
 def migration_lock(repo):
     if os.name != "nt":
-        lock = [BASH, BIN / "memory-write-lock.sh"]
+        lock = [bash(), BIN / "memory-write-lock.sh"]
         handle = subprocess.check_output([*lock, "acquire", repo], encoding="utf-8").strip()
         try:
             yield

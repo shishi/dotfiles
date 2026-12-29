@@ -106,6 +106,12 @@ def encode(settings):
     return (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
+def location(path):
+    # Windows では、リンク先のファイルが無い間 (checkout 中) は短縮名が残る。フォルダーを展開して比べる。
+    path = path.resolve()
+    return path.parent.resolve() / path.name
+
+
 def install(memory, state, live_checkout):
     current = read(WORKTREE)
     managed = current
@@ -117,8 +123,8 @@ def install(memory, state, live_checkout):
         elif "public" in state:
             managed = state["public"]
     saved = current if live_checkout or not state else state["settings"]
-    live_path = LIVE.resolve().as_posix()
-    worktree_path = WORKTREE.resolve().as_posix()
+    live_path = location(LIVE).as_posix()
+    worktree_path = location(WORKTREE).as_posix()
     managed_paths = state.get("managedPaths", {state.get("managedPath"): state.get("memoryRule")})
     grants = {}
     old_rule = state.get("memoryRule")
@@ -149,7 +155,7 @@ def install(memory, state, live_checkout):
 
 def main():
     mode = sys.argv[1]
-    live_checkout = LIVE.resolve() == WORKTREE.resolve()
+    live_checkout = location(LIVE) == location(WORKTREE)
     state = read(STATE) if (live_checkout or mode == "install") and STATE.exists() else {}
     if mode == "install":
         install(sys.argv[2], state, live_checkout)

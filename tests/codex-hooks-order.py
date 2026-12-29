@@ -39,7 +39,9 @@ detail = {event: [(group.get("matcher"), [[h.get("command"), h.get("commandWindo
                   for group in groups]
           for event, groups in hooks.items()}
 snapshot = Path(__file__).with_suffix(".snapshot.json")
-if snapshot.exists() and json.loads(snapshot.read_text(encoding="utf-8")) != json.loads(json.dumps(detail)):
+if not snapshot.is_file():
+    sys.exit(f"NG: missing hook command and matcher snapshot: {snapshot.name}")
+if json.loads(snapshot.read_text(encoding="utf-8")) != json.loads(json.dumps(detail)):
     print("NG: a hook command or matcher changed at some position; compare with", snapshot.name)
     print("hook positions changed; Codex users must re-trust the moved hooks in /hooks. Update the snapshot only on purpose.")
     sys.exit(1)
