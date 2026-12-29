@@ -13,7 +13,8 @@ BIN = Path(__file__).resolve().parent
 LIB = BIN.parent / "hooks" / "lib"
 sys.path.insert(0, str(LIB))
 import personal_memory as personal
-from memory_snapshot import (BASH, KEY, SCOPE, block_end, decision_paths, decisions, file_scope,
+from git_bash import bash
+from memory_snapshot import (KEY, SCOPE, block_end, decision_paths, decisions, file_scope,
                              git, read_bodies, resolve_repo, revision, scan, scope_order)
 
 
@@ -59,7 +60,7 @@ def publish(repo, snapshot, path, before, after):
                                     cwd=draft, stdout=output)
         if result.returncode != 1:
             raise ValueError("記憶の変更差分を生成できません")
-        subprocess.run([BASH, BIN / "memory-write-finish.sh", "--patch", repo, snapshot, patch,
+        subprocess.run([bash(), BIN / "memory-write-finish.sh", "--patch", repo, snapshot, patch,
                         "memory: update scoped decision", path], check=True)
 
 
@@ -88,12 +89,12 @@ def main():
     git_write = args.command in ("set", "unset") and not personal.active()
     if git_write and not args.wait:
         value = sys.stdin.buffer.read() if args.command == "set" else b""
-        subprocess.run([BASH, BIN / "memory-write-queue.sh", "decision", *sys.argv[1:]],
+        subprocess.run([bash(), BIN / "memory-write-queue.sh", "decision", *sys.argv[1:]],
                        input=value, stdout=subprocess.DEVNULL, check=True)
         return
     if git_write:
-        subprocess.run([BASH, BIN / "memory-write-queue.sh", "wait-idle"], check=True)
-        subprocess.run([BASH, BIN / "memory-write-preflight.sh", repo, "--read-sync"],
+        subprocess.run([bash(), BIN / "memory-write-queue.sh", "wait-idle"], check=True)
+        subprocess.run([bash(), BIN / "memory-write-preflight.sh", repo, "--read-sync"],
                        stdout=subprocess.DEVNULL, check=True)
     snapshot = revision(repo)
     if args.command == "audit":

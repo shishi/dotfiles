@@ -55,7 +55,10 @@ check() { # name want got
   if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want=$2 got=$3"; fail=1; fi
 }
 
-for shell in bash zsh; do
+# Windows に zsh は無い。
+shells="bash zsh"
+case "$(uname -s)" in MINGW* | MSYS*) shells=bash ;; esac
+for shell in $shells; do
   command -v "$shell" > /dev/null || { echo "skip $shell が無い"; continue; }
   check "$shell: codex が成功したら 0 で終わる" 0 "$(run "$shell" 0)"
   check "$shell: 成功の終了コードを記録する" 0 "$(cat "$tmp/last")"

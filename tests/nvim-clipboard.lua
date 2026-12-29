@@ -2,11 +2,21 @@
 vim.opt.runtimepath:prepend(vim.fn.getcwd() .. '/nvim')
 vim.env.SSH_CONNECTION = 'clipboard-test'
 local writes = {}
+local queried = false
+local function reject_query()
+  queried = true
+  error('paste must not query the terminal clipboard')
+end
 vim.api.nvim_ui_send = function(data)
+  -- Neovim の版により、端末への問い合わせは ui_send か vim.tty.request を通る。
+  if data:find('\27]52;[^;]*;%?') then
+    reject_query()
+  end
   writes[#writes + 1] = data
 end
-vim.tty.request = function()
-  error('paste must not query the terminal clipboard')
+local has_tty, tty = pcall(require, 'vim.tty')
+if has_tty then
+  tty.request = reject_query
 end
 require('core')
 
@@ -26,4 +36,5 @@ assert(vim.api.nvim_get_current_line() == 'xかな', 'explicit + paste must reta
 vim.fn.setreg('+', { 'ab', 'cd' }, '\22' .. '2')
 assert(vim.fn.getregtype('+') == '\22' .. '2', 'block width must survive the clipboard provider')
 assert(vim.deep_equal(vim.fn.getreg('+', 1, true), { 'ab', 'cd' }))
+assert(not queried, 'paste must not query the terminal clipboard')
 print('Neovim clipboard: PASS')

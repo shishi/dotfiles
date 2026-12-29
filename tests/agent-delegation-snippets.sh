@@ -30,9 +30,12 @@ printf '#!/usr/bin/env bash\n[ "$1" = --files-only ] && [ "$2" = "$TEST_WORK/pro
   > "$home/.agent-shared/bin/scan-agent-secrets.sh"
 cp "$root/agent-shared/skills/agent-delegation/schema.json" "$home/.agent-shared/skills/agent-delegation/schema.json"
 # 必要なコマンドが無ければ起動しない (jq だけを PATH から外した入れ物で確かめる)
+# Windows の実行ファイルは隣の DLL を読むので、symlink では起動できない
 mkdir -p "$tmp/nojq"
 for tool in bash cat mkdir rmdir cp date dirname head tail printf tr sed awk grep env mktemp rm; do
-  found=$(command -v "$tool") && ln -sf "$found" "$tmp/nojq/$tool"
+  found=$(type -P "$tool") || { echo "FAIL $tool が PATH に無い"; exit 1; }
+  printf '#!%s\nexec "%s" "$@"\n' "$BASH" "$found" > "$tmp/nojq/$tool"
+  chmod +x "$tmp/nojq/$tool"
 done
 # 偽の codex: 起動の印を残し、-o の後ろへ STUB_OUT を書き、STUB_RC で終わる。
 cat > "$tmp/bin/codex" <<'STUB'
@@ -72,7 +75,9 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 [ "${sandbox:-}" = 1 ] || exit 4
-jq -jes 'select(length == 1) | .[0] | select(.event == "user") | .message.content' > "$TEST_WORK/received" || exit 3
+# Windows の jq は出力の改行を CRLF に変えるので、base64 で受け渡す
+jq -jes 'select(length == 1) | .[0] | select(.event == "user") | .message.content | @base64' > "$TEST_WORK/received.b64" || exit 3
+base64 --decode < "$TEST_WORK/received.b64" > "$TEST_WORK/received" || exit 3
 : > "$TEST_WORK/started"
 echo '{"event":"init"}'
 jq -cn --argjson result "$STUB_OUT" '{event:"result",result:$result}'
@@ -82,6 +87,8 @@ chmod +x "$tmp/bin/agy"
 if command -v agy >/dev/null 2>&1; then
   export AGY_HELP_FILE="$tmp/agy-help"
   agy --help >"$AGY_HELP_FILE" 2>&1 || exit 1
+else
+  echo "manual: agy 自体の動作は、導入済みの端末でだけ確かめる"
 fi
 
 run() { # snippet workname [prompt] → 終了コードを出し、標準出力を $tmp/stdout、作業ディレクトリを $tmp/last に残す

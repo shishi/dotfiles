@@ -52,6 +52,7 @@ node agent-shared/kata/scripts/build.mjs          # 4 版を生成する
 node agent-shared/kata/scripts/build.mjs --check  # 生成物が原典と設定から再現できるか確かめる
 node agent-shared/kata/scripts/validate.mjs       # 棚卸し・参照・残存名・設定を検証する
 bash tests/kata.sh                                # 決定的生成・計測・実 CLI 検証を含む一式
+node tests/kata-update.mjs                        # 候補が検証を通るまで、採用済みの写しを保つこと
 bash tests/kata-opencode.sh                        # OpenCode の配備と agent の読み込みを確かめる
 bash tests/kata-antigravity.sh                     # Antigravity のプラグインと skill の読み込みを確かめる
 ```

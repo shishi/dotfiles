@@ -4,15 +4,17 @@ set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
-# macOS の標準 Bash では ps -E が環境変数を隠すため、識別できない場合も子の監視は試す。
+# macOS の標準 Bash では ps -E が環境変数を隠す。別の Bash で全検査を行い、標準の Bash でも子の監視を試す。
 os=$(uname -s)
 if [ "$os" = Darwin ] && [ "$BASH" -ef /bin/bash ]; then
   while IFS= read -r candidate; do
     if [ -x "$candidate" ] && [ ! "$candidate" -ef /bin/bash ]; then
-      exec "$candidate" "$0" "$@"
+      "$candidate" "$0" "$@"
+      os=restricted
+      break
     fi
   done < <(type -aP bash; printf '%s\n' /run/current-system/sw/bin/bash /opt/homebrew/bin/bash /usr/local/bin/bash)
-  echo "skip: macOS の標準 Bash ではコマンドの環境変数を識別できません"
+  [ "$os" = restricted ] || echo "skip: 標準以外の Bash が無く、コマンドの環境変数を識別できません"
   os=restricted
 fi
 

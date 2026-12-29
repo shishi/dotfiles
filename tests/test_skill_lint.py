@@ -15,7 +15,7 @@ class SkillLintTest(unittest.TestCase):
                 target = root / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text, encoding="utf-8")
-            return subprocess.run([sys.executable, LINT, root], capture_output=True, text=True)
+            return subprocess.run([sys.executable, LINT, root], capture_output=True, encoding="utf-8")
 
     def skill(self, name, body="", description="Use when testing."):
         return f"---\nname: {name}\ndescription: {description}\n---\n# Title\n\n## 由来と編集先\n\n{body}\n"

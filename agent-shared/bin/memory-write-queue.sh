@@ -76,7 +76,8 @@ os.dup2(fd, 2)
 os.execvp("bash", ["bash", sys.argv[1], "drain"])' "$BIN_DIR/memory-write-queue.sh" "$gitdir/memory-write-worker.log"
   else
     # fork・setsid の無い Windows の Python では nohup で切り離す。
-    (cd / && nohup bash "$BIN_DIR/memory-write-queue.sh" drain </dev/null >>"$gitdir/memory-write-worker.log" 2>&1 &)
+    # nohup を待つ subshell も呼出元の pipe を開いたままにしないよう、起動前に出力を切り替える。
+    (exec </dev/null >>"$gitdir/memory-write-worker.log" 2>&1; cd / && nohup bash "$BIN_DIR/memory-write-queue.sh" drain &)
   fi
 }
 
@@ -107,11 +108,31 @@ wait_writer_idle() {
 # 1 件の上限。通信が止まった push で後続の job まで止めないよう、通常の数秒に十分な余裕を取って 15 分。
 JOB_LIMIT=${MEMORY_WRITE_JOB_LIMIT:-900}
 
+# Windows の Python を挟むとプロセスグループが切れるため、子孫を調べて止める。
+# Git Bash の子孫は TERM の trap で lock を外すので、終わるまで待つ。
+stop_windows_tree() { # $1=PID
+  local listed shell_pids=$1 windows_pids="" pid waited=0
+  if listed="$(ps -el | python3 "$BIN_DIR/../hooks/lib/process_tree.py" "$1" | tr -d '\r')" && [ -n "$listed" ]; then
+    { read -r shell_pids; read -r windows_pids; } <<<"$listed"
+  fi
+  for pid in $shell_pids; do kill -TERM "$pid" 2>/dev/null; done
+  for pid in $windows_pids; do MSYS2_ARG_CONV_EXCL='*' taskkill /F /PID "$pid" >/dev/null 2>&1; done
+  for pid in $shell_pids; do
+    while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 30 ]; do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    # 残ると、呼出元の wait が終わらず後続の job も止まる。
+    kill -KILL "$pid" 2>/dev/null
+  done
+}
+
 run_with_limit() { # $1=job $2...=コマンド。上限を過ぎたら、通信中の git を含むプロセスグループごと TERM で止める
-  local job=$1
+  local job=$1 grouped=false watcher status
   shift
   if python3 -c 'import os; os.setpgrp' 2>/dev/null; then
     python3 -c 'import os, sys; os.setpgrp(); os.execvp(sys.argv[1], sys.argv[1:])' "$@" &
+    grouped=true
   else
     "$@" &
   fi
@@ -123,14 +144,23 @@ run_with_limit() { # $1=job $2...=コマンド。上限を過ぎたら、通信�
     while kill -0 "$pid" 2>/dev/null; do
       if [ "$waited" -ge "$JOB_LIMIT" ]; then
         : >"$job/stopped"
-        kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
+        if [ "$grouped" = true ]; then
+          kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
+        else
+          stop_windows_tree "$pid"
+        fi
         exit 0
       fi
       sleep 1
       waited=$((waited + 1))
     done
   ) &
+  watcher=$!
   wait "$pid"
+  status=$?
+  # 止めた job の後始末が終わるまで、次の job に進まない。
+  [ ! -e "$job/stopped" ] || wait "$watcher"
+  return "$status"
 }
 
 attempt_job() { # $1=job。成功したら job が作った commit (無ければ空) を $job/result に書く

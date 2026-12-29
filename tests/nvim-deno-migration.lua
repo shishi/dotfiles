@@ -1,8 +1,9 @@
+-- test-support: tests/nvim-config.sh がプラグインを導入してから実行する
 -- Load the configuration with isolated XDG data/state, installed plugins, and
 -- prettier available before running this integration check.
 local function check()
   assert(
-    vim.wait(3000, function()
+    vim.wait(60000, function()
       return vim.fn.exists(':Format') == 2
     end),
     'configuration did not finish loading'
@@ -42,7 +43,7 @@ local function check()
     completed = true
   end)
   assert(
-    vim.wait(3000, function()
+    vim.wait(60000, function()
       return completed and picker.manager and picker.manager:num_results() == 2
     end),
     'Telescope must return both Japanese lines'
@@ -52,7 +53,7 @@ local function check()
   assert(refine, 'Telescope fuzzy refine mapping is missing')
   refine()
   picker:set_prompt('日本語 beta')
-  local refined = vim.wait(3000, function()
+  local refined = vim.wait(60000, function()
     return picker.manager and picker.manager:num_results() == 1
   end)
   assert(refined, 'fuzzy refinement failed: ' .. vim.inspect({
@@ -87,6 +88,12 @@ local function check()
     html = '<div   class="x"><p>hi</p></div>',
     md = '-  item',
   }
+  -- 整形の内容を確かめる。初回の prettier の起動が遅い環境でも、保存時の上限で省かせない。
+  local conform = require('conform')
+  local format = conform.format
+  conform.format = function(opts, callback)
+    return format(vim.tbl_extend('force', opts or {}, { timeout_ms = 60000 }), callback)
+  end
   for extension, input in pairs(samples) do
     local path = dir .. '/format.' .. extension
     vim.cmd.edit(path)
@@ -98,6 +105,26 @@ local function check()
     vim.cmd('write!')
     assert(vim.fn.readfile(path)[1] == input, ':w! must skip formatting')
   end
+  conform.format = format
+  -- 保存時の上限は本番の設定のまま。間に合えば整形し、返らない整形では元の内容を保存する。
+  local reply = true
+  conform.formatters.stand_in = {
+    format = function(_, _, _, callback)
+      if reply then callback(nil, { 'formatted' }) end
+    end,
+  }
+  vim.cmd.edit(dir .. '/limit.json')
+  conform.formatters_by_ft[vim.bo.filetype] = { 'stand_in' }
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'typed' })
+  vim.cmd.write()
+  assert(vim.fn.readfile(dir .. '/limit.json')[1] == 'formatted',
+    'save must format within the configured limit: ' .. vim.inspect(conform.list_formatters_to_run(0)))
+  reply = false
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'typed' })
+  local started = vim.uv.hrtime()
+  vim.cmd.write()
+  assert(vim.fn.readfile(dir .. '/limit.json')[1] == 'typed', 'a formatter that never replies must not lose the text')
+  assert((vim.uv.hrtime() - started) / 1e9 < 10, 'a formatter that never replies must not block the save')
   vim.cmd.edit(dir .. '/sample.lock')
   vim.bo.filetype = 'json'
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { '{"x":1}' })

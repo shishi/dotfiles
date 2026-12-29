@@ -210,13 +210,17 @@ monitor_claude() {
     done
     check_teammates
     summary=
-    for row in $(jq -r '.[] | @base64' <<<"$tasks"); do
+    # Windows の jq は改行を CRLF で出す
+    for row in $(jq -r '.[] | @base64' <<<"$tasks" | tr -d '\r'); do
       task=$(base64 -d <<<"$row")
       id=$(jq -r .id <<<"$task")
       desc=$(jq -r '.description + " :: " + (.command // .agent_type // "")' <<<"$task")
+      type=$(jq -r .type <<<"$task")
       out="$tasks_dir/$id.output"
+      # Windows では、子の出力ファイルが会話記録へのリンクでなく空のファイルになる
+      [ "$type" != subagent ] || [ -s "$out" ] || out="$team_dir/agent-$id.jsonl"
       if [ -e "$out" ]; then
-        if [ "$(jq -r .type <<<"$task")" = subagent ]; then cur=$(tm_excerpt "$out") act=; else cur=$(tail -c 3000 "$out") act=$(tm_activity "$out" "$helper_dir"); fi
+        if [ "$type" = subagent ]; then cur=$(tm_excerpt "$out") act=; else cur=$(tail -c 3000 "$out") act=$(tm_activity "$out" "$helper_dir"); fi
         prev=$(cat "$state/prev-$id" 2>/dev/null || echo "(first check)")
         prev_act=$(cat "$state/prev-act-$id" 2>/dev/null || echo "(first check)")
         now=$(date +%s)

@@ -44,11 +44,15 @@ printf '#!/usr/bin/env bash\n' >"$DOTFILES/claude/statusline.sh"
 cp "$SETUP" "$DOTFILES/setup.sh"
 export USERPROFILE="$HOME_DIR"
 case "$(uname -s)" in
-  MINGW* | MSYS*) USERPROFILE=$(cygpath -w "$HOME_DIR") || exit 1 ;;
+  MINGW* | MSYS*)
+    USERPROFILE=$(cygpath -w "$HOME_DIR") || exit 1
+    # Windows PowerShell は、これが無いと作業フォルダーへキャッシュを書く。
+    mkdir -p "$HOME_DIR/AppData/Local"
+    ;;
 esac
 mkdir -p "$DOTFILES/agent-shared/hooks/lib"
 cp "$REPO/agent-shared/bin/"{memory-sqlite,memory-collector,memory-write-lock.sh,memory_*.py} "$DOTFILES/agent-shared/bin/"
-cp "$REPO/agent-shared/hooks/lib/"{personal_memory.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
+cp "$REPO/agent-shared/hooks/lib/"{git_bash.py,personal_memory.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
 cat >"$DOTFILES/agent-shared/bin/install-memory-collector.sh" <<'EOF'
 test -f "$HOME/.local/state/agent-memory/personal.active" || exit 1
 test -f "$HOME/.local/state/agent-memory/history.sqlite3" || exit 1
@@ -315,6 +319,72 @@ directly_links_to() {
 }
 
 memory_sql() { HOME="$HOME_DIR" python3 "$DOTFILES/agent-shared/bin/memory-sqlite" "$@"; }
+if [ "${1:-}" = --entries ]; then
+  # Git の bin/bash.exe は自分の基本コマンドを PATH の先頭へ足すので、足場の代役を先頭へ戻す。
+  printf 'PATH="%s:$PATH"\n' "$TMP/bin" >>"$TMP/hide-optional.sh"
+  record() {
+    # 移行した記憶は、データベースから取り出した本文で比べる。
+    memory_sql checkout "$TMP/documents" >/dev/null || exit 1
+    python3 - "$TMP" <<'PY'
+import hashlib, os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+for folder, dirs, files in os.walk(root):
+    for name in sorted(dirs + files):
+        path = Path(folder, name)
+        relative = path.relative_to(root).as_posix()
+        # PowerShell が起動しただけで書く自分のキャッシュ
+        if f"{relative}/".startswith("home/AppData/Local/Microsoft/"):
+            continue
+        if path.is_symlink():
+            print("link", relative, os.readlink(path))
+        elif path.is_dir():
+            print("directory", relative)
+        elif "/.git/objects/" in f"/{relative}" or relative in ("setup.log", "gh-calls"):
+            continue
+        # 実行のたびに時刻が変わる Git の内部と記憶の保存先は、有無だけを比べる。Git の設定と hook は中身も比べる。
+        elif "/agent-memory/" in relative or "/.git/" in f"/{relative}" and not (
+                relative.endswith("/.git/config") or "/.git/hooks/" in relative):
+            print("file", relative)
+        else:
+            print("file", relative, hashlib.sha256(path.read_bytes()).hexdigest())
+PY
+  }
+  # PowerShell は起動しただけで、このフォルダーをホームに作る。
+  mkdir -p "$HOME_DIR/AppData/Roaming"
+  initial=$(mktemp -d) || exit 1
+  trap 'rm -rf "$TMP" "$initial"' EXIT HUP INT TERM
+  cp "$REPO/setup.ps1" "$DOTFILES/setup.ps1"
+  # ログインシェルにも代役のコマンドを使わせる。ほかの入口はこのファイルを読まない。
+  printf 'PATH="%s:$PATH"\n. "$BASH_ENV"\nunset HISTFILE\n' "$TMP/bin" >"$HOME_DIR/.bash_profile"
+  cp -a "$TMP/." "$initial/before" || exit 1
+  run_entry() { # $1=記録の名前 $2...=bash のオプション
+    local name=$1
+    shift
+    find "$TMP" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    cp -a "$initial/before/." "$TMP/" || exit 1
+    run_setup "$MEMORY_DIR" false "$@" || { cat "$TMP/setup.log"; exit 1; }
+    cp "$TMP/setup.log" "$initial/$name.log"
+    record >"$initial/listed" || exit 1
+    LC_ALL=C sort "$initial/listed" >"$initial/$name"
+  }
+  run_entry bash
+  # git-bash.exe は端末のウィンドウを開くため、同じオプションの Bash で代える。
+  run_entry interactive --login -i
+  # WSL の bash.exe がある System32 を先頭に置き、普段の PowerShell と同じ順にする。
+  bash() { PATH="$(cygpath -S):$PATH" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$DOTFILES/setup.ps1")"; }
+  run_entry powershell
+  assert "bash setup links the agent instructions" grep -q '^link home/.claude/CLAUDE.md ' "$initial/bash"
+  assert "bash setup migrates memory" grep -q '^file documents/CORE.md ' "$initial/bash"
+  assert "bash setup registers the startup task" grep -q '^file home/registered ' "$initial/bash"
+  same() { diff "$initial/bash" "$initial/$1" || { diff "$initial/bash.log" "$initial/$1.log"; return 1; }; }
+  assert "interactive bash and bash leave the same files" same interactive
+  assert "setup.ps1 and setup.sh leave the same files" same powershell
+  echo "PASS=$PASS FAIL=$FAIL"
+  [ "$FAIL" -eq 0 ]
+  exit
+fi
+
 state="$HOME_DIR/.local/state/agent-memory"
 if [ "${1:-}" = --memory ]; then
   revision=$(git -C "$FIXTURE_REMOTE" rev-parse HEAD) || exit 1

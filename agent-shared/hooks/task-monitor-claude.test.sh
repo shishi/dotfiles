@@ -4,6 +4,7 @@ set -eu
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 HOOK="$HOOK_DIR/task-monitor.sh"
+HELPERS="$HOOK_DIR/../../claude/hooks/lib"
 work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor claude.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export TASK_MONITOR_STATE_DIR="$work/state" TASK_MONITOR_TASKS_DIR="$work/tasks" TASK_MONITOR_MINUTE=0
@@ -76,6 +77,20 @@ has "$(cat "$work/judge.in")" "[tool] Grep" "子エージェントの判定入�
 [ "$(grep -c '^---$' "$work/judge.in")" = 1 ] || fail "monitor のタスクは判定しない"
 ok "子エージェントは会話記録の抜粋で判定し、ほかの種類は見ない"
 
+# Windows の Claude Code は、子の出力ファイルを会話記録へのリンクでなく空のファイルにする
+mkdir -p "$work/sproj/s6/subagents"
+cp "$work/sub.jsonl" "$work/sproj/s6/subagents/agent-a2.jsonl"; : > "$work/tasks/a2.output"
+answers progressing stalled
+set +e
+out=$(jq -cn --arg p "$work/sproj/s6.jsonl" '{session_id:"s6", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p,
+    background_tasks:[{id:"a2",type:"subagent",status:"running",description:"調査",agent_type:"Explore"}]}' |
+  bash "$HOOK" claude 2>&1 >/dev/null); rc=$?
+set -e
+[ $rc = 2 ] || fail "空の出力ファイルの子: rc=$rc out=$out"
+has "$(cat "$work/judge.in")" "[tool] Grep" "空の出力ファイルの子の判定入力"
+case $out in *base64:*) fail "タスクの一覧を読めていない: $out" ;; esac
+ok "子の出力ファイルが空なら、会話記録を読んで判定する"
+
 answers progressing progressing progressing
 set +e
 s=$(date +%s)
@@ -119,7 +134,7 @@ noted() { jq -cn --arg ts "$(at "$1")" '{type:"user", timestamp:$ts, isMeta:true
 # ターンを終えた後に追記される、背景の作業の知らせ
 pinged() { jq -cn --arg ts "$(at "$1")" '{type:"attachment", timestamp:$ts, attachment:{type:"queued_command", origin:{kind:"task-notification"}, prompt:"<task-notification>"}}'; }
 stop_long() { jq -cn --arg p "$lproj/s4.jsonl" '{session_id:"s4", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p, background_tasks:[]}'; }
-run_long() { set +e; out=$(stop_long | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?; set -e; }
+run_long() { set +e; out=$(stop_long | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HELPERS" 2>&1 >/dev/null); rc=$?; set -e; }
 
 # 要約で会話が続いた記録・注記・道具の結果は、新しい指示として数えない。
 # 待ち時間を短くするため、始まりを 190 秒前にして、次の確かめまでは 240 秒に届かないようにする
@@ -181,7 +196,7 @@ notified() { jq -cn --arg i "$1" '{type:"attachment", timestamp:"2026-01-01T00:0
 
 teammate integrate in_process_teammate "$(started t1)" "$(ended)"
 set +e
-out=$(stop_team | bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
+out=$(stop_team | bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HELPERS" 2>&1 >/dev/null); rc=$?
 set -e
 [ $rc = 2 ] || fail "終わった作業を待つ担当: rc=$rc out=$out"
 has "$out" "integrate" "担当の起床文"; has "$out" "SendMessage" "担当の起床文"; has "$out" "t1" "担当の起床文"
@@ -190,7 +205,7 @@ jq -cn '{name:"nopath", taskKind:"in_process_teammate"}' > "$proj/s3/subagents/a
 echo done > "$work/tasks/t7.output"
 { jq -cn '{type:"user", timestamp:"2026-01-01T00:00:00.000Z", toolUseResult:{backgroundTaskId:"t7"}, message:{content:[]}}'; ended; } > "$proj/s3/subagents/agent-anopath.jsonl"
 set +e
-out=$(stop_team | bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
+out=$(stop_team | bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HELPERS" 2>&1 >/dev/null); rc=$?
 set -e
 [ $rc = 2 ] || fail "出力の場所が記録に無い作業: rc=$rc out=$out"; has "$out" "t7" "出力の場所が無い作業"
 ok "担当が待っている背景の作業が終わっていれば、実行中のタスクが無くても起こす"
@@ -203,36 +218,38 @@ teammate running in_process_teammate "$(started t6)" "$(ended)"
 sleep 30 > "$work/tasks/t6.output" &
 alive=$!
 set +e
-out=$(stop_team | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1); rc=$?
+out=$(stop_team | TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$HOOK" claude stop "$HELPERS" 2>&1); rc=$?
 set -e
 kill $alive 2>/dev/null || :
 [ $rc = 0 ] && [ -z "$out" ] || fail "起こさない担当: rc=$rc out=$out"
 ok "同じ作業では 2 度起こさず、知らせを受けた・動いている・先に終わったと知っている・作業がまだ動いている担当と、チーム以外の子は起こさない"
 
 # 走査の途中で新しい Stop が来たら、知らせも印も残さない。印だけが残ると、新しい監視がその知らせを飛ばす。
-# 2 人の担当に終わった作業を待たせ、会話記録を FIFO にする。2 人目の記録が初めて読まれる時 (1 人目の
-# 知らせを見つけた後) に世代を書き換える
-rproj="$work/rproj"; mkdir -p "$rproj/s5/subagents" "$work/state/claude/s5"
+# 2 人の担当に終わった作業を待たせ、2 人目の会話記録が初めて読まれる時 (1 人目の知らせを見つけた後) に
+# 世代を書き換える。読まれた時は jq の代役で知る (Windows の jq は Git Bash の FIFO を開けない)
+rproj="$work/rproj"; mkdir -p "$rproj/s5/subagents" "$work/state/claude/s5" "$work/racebin"
 T0=$(date +%s)
-writers=
 for n in racer1 racer2; do
   jq -cn --arg n "$n" '{name:$n, taskKind:"in_process_teammate"}' > "$rproj/s5/subagents/agent-a$n.meta.json"
-  f="$rproj/s5/subagents/agent-a$n.jsonl"
-  mkfifo "$f"
-  recs=$(printf '%s\n' "$(started "t-$n")" "$(said 0)")
-  ( { if [ -e "$work/racer.seen" ]; then echo other > "$work/state/claude/s5/gen"; else : > "$work/racer.seen"; fi
-      printf '%s\n' "$recs"; } > "$f"
-    # すぐ開き直すと、1 度目に読んでいる側へ 2 度目の分も流れ込むので、読み終わるのを待つ
-    sleep 1
-    printf '%s\n' "$recs" > "$f" ) &
-  writers="$writers $!"
+  printf '%s\n' "$(started "t-$n")" "$(said 0)" > "$rproj/s5/subagents/agent-a$n.jsonl"
 done
+cat > "$work/racebin/jq" <<'J'
+#!/usr/bin/env bash
+for last; do :; done
+case $last in
+  */agent-aracer?.jsonl)
+    if [ ! -e "$RACE_SEEN" ]; then printf '%s\n' "$last" > "$RACE_SEEN"
+    elif [ "$(cat "$RACE_SEEN")" != "$last" ]; then echo other > "$RACE_GEN"; fi ;;
+esac
+exec "$RACE_JQ" "$@"
+J
+chmod +x "$work/racebin/jq"
 set +e
 out=$(jq -cn --arg p "$rproj/s5.jsonl" '{session_id:"s5", cwd:"/tmp", hook_event_name:"Stop", transcript_path:$p, background_tasks:[]}' |
-  TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HOOK_DIR/lib" 2>&1 >/dev/null); rc=$?
+  RACE_JQ="$(command -v jq)" RACE_SEEN="$work/racer.seen" RACE_GEN="$work/state/claude/s5/gen" PATH="$work/racebin:$PATH" \
+  TASK_MONITOR_MINUTE=1 TASK_MONITOR_BUDGET_MIN=15 bash "$TIMEOUT" 60 bash "$HOOK" claude stop "$HELPERS" 2>&1 >/dev/null); rc=$?
 set -e
-kill $writers 2>/dev/null || :
-[ -e "$work/racer.seen" ] || fail "走査中の新しい Stop: 担当の記録が読まれていない"
+[ "$(cat "$work/state/claude/s5/gen")" = other ] || fail "走査中の新しい Stop: 2 人目の記録が読まれていない"
 [ $rc = 0 ] && [ -z "$out" ] || fail "走査中の新しい Stop: rc=$rc out=$out"
 marks=$(ls "$work/state/claude/s5" | grep '^woke-' || :)
 [ -z "$marks" ] || fail "走査中に新しい Stop が来たのに印が残っている: $marks"

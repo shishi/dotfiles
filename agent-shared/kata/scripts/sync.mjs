@@ -78,13 +78,20 @@ function extractArchive(cache, commit, destParent, label) {
   mkdirSync(destParent, { recursive: true });
   const fd = openSync(tarPath, "w");
   try {
-    execFileSync("git", ["-C", cache, "archive", commit, "pstack"], { stdio: ["ignore", fd, "inherit"] });
+    // 利用者の改行設定で変換されると、採用済みの写しと一致しなくなる。
+    execFileSync("git", ["-C", cache, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", commit, "pstack"], { stdio: ["ignore", fd, "inherit"] });
   } finally {
     closeSync(fd);
   }
   const dest = join(destParent, label);
   mkdirSync(dest, { recursive: true });
-  execFileSync("tar", ["-xf", tarPath, "-C", dest]);
+  // GNU tar は「C:」をホスト名と解釈するので、パスを引数に渡さない。
+  const input = openSync(tarPath, "r");
+  try {
+    execFileSync("tar", ["-xf", "-"], { cwd: dest, stdio: [input, "inherit", "inherit"] });
+  } finally {
+    closeSync(input);
+  }
   rmSync(tarPath, { force: true });
   return join(dest, "pstack");
 }

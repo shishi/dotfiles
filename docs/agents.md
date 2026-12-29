@@ -6,6 +6,8 @@ Claude Code・Codex・Antigravity CLI・OpenCode は [共通指示](../agent-sha
 bash setup.sh
 ```
 
+Windows の PowerShell から実行する場合は[設定を配備する](setup.md)のコマンドを使います。
+
 旧配置から更新した端末でも `bash setup.sh` を再実行してください。`~/.claude/CLAUDE.md`・`~/.codex/AGENTS.md`・`~/.gemini/config/AGENTS.md`・`$XDG_CONFIG_HOME/opencode/AGENTS.md` はすべて `agent-shared/AGENTS.md` を直接指します。OpenCode の既定の設定先は `~/.config/opencode/` です。リンクを通常ファイルで置き換えないよう、共通指示は `agent-shared/AGENTS.md` を直接編集してください。Claude Code だけに適用する指示は `claude/rules/` に置きます。
 
 リンク先が異なる既存のエージェント用ディレクトリは `.back` に退避します。マウントされた `~/.claude` は保持します。fish・nvim・helix・Emacs・wezterm・ghostty をリンクする場合、既存の設定ディレクトリを `.back` に退避します。退避先がある場合は `.back.1` から順に空いている名前を使います。ghostty のリンクは macOS と Linux が対象です。

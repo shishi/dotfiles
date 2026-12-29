@@ -5,6 +5,7 @@ set -eu
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 work=$(mktemp -d "${TMPDIR:-/tmp}/task-monitor-common-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+HELPERS="$HOOK_DIR/../../claude/hooks/lib"
 export TASK_MONITOR_STATE_DIR="$work/state"
 . "$HOOK_DIR/lib/task-monitor-common.sh"
 
@@ -58,7 +59,8 @@ if [ -d /proc/self/fd ]; then
   bash -c 'printf started; sleep 30; :' > "$work/task.output" 2>&1 &
   task=$!
   sleep 1
-  out=$(tm_activity "$work/task.output" 2>"$work/activity.err")
+  out=$(tm_activity "$work/task.output" "$HELPERS" 2>"$work/activity.err")
+  fallback=$(tm_activity "$work/task.output" 2>>"$work/activity.err")
   for c in /proc/[0-9]*; do read -r l 2>/dev/null < "$c/stat" || continue; set -- ${l##*) }
     [ "$2" != "$task" ] || kill "${c#/proc/}" 2>/dev/null || true; done
   kill $task 2>/dev/null || true; wait $task 2>/dev/null || true
@@ -66,7 +68,8 @@ if [ -d /proc/self/fd ]; then
   has "$out" "output: 7 bytes" "動作状況の出力ファイル"
   has "$out" "processes: 2 alive" "動作状況のプロセス"
   has "$out" "sleep" "動作状況のプロセス名"
-  out=$(tm_activity "$work/task.output" 2>>"$work/activity.err")
+  has "$fallback" "processes: 2 alive" "補助ファイルを渡されないときの動作状況"
+  out=$(tm_activity "$work/task.output" "$HELPERS" 2>>"$work/activity.err")
   has "$out" "processes: none" "終わったタスクの動作状況"
   ok "出力ファイルに書いているプロセスと子孫の生死・CPU を報告する"
 else

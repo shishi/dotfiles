@@ -5,7 +5,9 @@ helper=$(cd "$(dirname "$0")" && pwd -P)/agent-evals/lib/timeout.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
-ln -s "$(command -v sleep)" "$work/bin/sleep"
+# Windows の実行ファイルは隣の DLL を読むので、symlink では起動できない
+printf '#!%s\nexec "%s" "$@"\n' "$BASH" "$(command -v sleep)" >"$work/bin/sleep"
+chmod +x "$work/bin/sleep"
 
 run() { PATH="$work/bin" "$BASH" "$helper" "$@"; }
 

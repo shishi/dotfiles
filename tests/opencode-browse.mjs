@@ -1,3 +1,4 @@
+// test-manual: 本人のブラウザーに OpenCode Browse 拡張機能を接続して確かめる
 import { spawnSync } from "node:child_process"
 
 function browse(...args) {

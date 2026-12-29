@@ -43,12 +43,19 @@ cat >"$tmp/catalog.json" <<'EOF'
   {"slug": "other", "model_messages": {"auto_review": null}}
 ]}
 EOF
+# Windows の Python は拡張子の無いスクリプトを起動できないため、npm の CLI と同じ .cmd の入口を添える
+fake_command() {
+  chmod +x "$tmp/fakebin/$1"
+  case "$(uname -s)" in
+    MINGW* | MSYS*) printf '@"%s" "%%~dp0%s" %%*\r\n' "$(cygpath -w "$BASH")" "$1" >"$tmp/fakebin/$1.cmd" ;;
+  esac
+}
 cat >"$tmp/fakebin/codex" <<'EOF'
 #!/usr/bin/env bash
 [ "$*" = "debug models" ] && [ -f "$FAKE_CATALOG" ] && exec cat "$FAKE_CATALOG"
 exit 1
 EOF
-chmod +x "$tmp/fakebin/codex"
+fake_command codex
 
 run_codex() {
   PATH="$tmp/fakebin:$PATH" FAKE_CATALOG="$1" \
@@ -141,7 +148,7 @@ cat >"$tmp/fakebin/claude" <<'EOF'
 #!/usr/bin/env bash
 exit 1
 EOF
-chmod +x "$tmp/fakebin/claude"
+fake_command claude
 
 printf '%s\n' '{"autoMode":{"allow":["Extra rule"]},"permissions":{"defaultMode":"auto"}}' >"$work/claude/settings.json"
 cp "$tmp/config.with-policy" "$work/codex/config.toml"
