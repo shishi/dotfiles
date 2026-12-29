@@ -407,6 +407,8 @@ def check_result(value, runs, root, key):
         run = runs[source]
         if source != root and run.get('parent_run_id') != root:
             return unavailable
+        if key in runs[root].get('independent_checks', ()) and run.get('session_id') == runs[root]['session_id']:
+            return unavailable
         observed = command_result(value, run)
         if not observed:
             return unavailable
@@ -467,6 +469,8 @@ def change_runs(path):
             run.setdefault('targets', set()).update(event['review_target_ids'])
         if review := event.get('review_gate'):
             run.setdefault('reviews', {})[review.get('target_id')] = (review, event.get('recorded_at', 0))
+        if 'verified_checks' in event:
+            run.setdefault('verified', {}).update(event['verified_checks'])
         if event.get('status') == 'running' and 'recorded_at' in event:
             run['resumed_at'] = event['recorded_at']
         if 'required_checks' not in run and event.get('parent_run_id'):
@@ -476,8 +480,15 @@ def change_runs(path):
                 run['status'] = event['status']
             continue
         run.setdefault('required_checks', set()).update(event['required_checks'])
+        registered = run.setdefault('registered', {})
         for key in event['required_checks']:
-            run.setdefault('registered', {}).setdefault(key, event['recorded_at'])
+            registered.setdefault(key, event['recorded_at'])
+        independent = run.setdefault('independent_checks', set())
+        for key in (set(event.get('independent_checks', ())) - independent) | set(event.get('reopened_checks', ())):
+            independent.add(key)
+            run.get('checks', {}).pop(key, None)
+            run.get('verified', {}).pop(key, None)
+            registered[key] = event['recorded_at']
         if 'status' in event:
             run['status'] = event['status']
             run['decision_at'] = event['recorded_at']
@@ -496,27 +507,61 @@ def outstanding(required, checks):
 def reconcile_checks(path, event, raw):
     closing = event.get('status') in STATES - {'unknown', 'running'}
     starting = event.get('status') == 'running'
-    if not (starting or closing or 'checks' in raw or 'required_checks' in raw):
+    if not (starting or closing or 'checks' in raw or 'required_checks' in raw or 'independent_checks' in raw or 'verified_checks' in raw):
         return
     runs = change_runs(path)
     prior = runs.get(event['run_id'], {})
+    if 'independent_checks' in raw and prior.get('task_id') and not prior.get('parent_run_id'):
+        for run_id, run in reversed(runs.items()):
+            if run.get('task_id') == prior['task_id'] and 'required_checks' in run and not run.get('parent_run_id'):
+                if run_id != event['run_id']:
+                    if closing or 'checks' in raw or 'verified_checks' in raw:
+                        raise ValueError('register findings separately on the current run')
+                    event['run_id'], prior = run_id, run
+                break
+    if 'verified_checks' in raw:
+        proofs = raw['verified_checks']
+        if not isinstance(proofs, dict) or not proofs or raw.keys() - {'run_id', 'verified_checks', 'kata_version', 'upstream_commit'}:
+            raise ValueError('expected a separate verification event')
+        verified = {}
+        for key, proof in proofs.items():
+            result = check_result(proof, runs, event['run_id'], key)
+            source = runs.get(result.get('source_run_id'), {})
+            session = os.environ.get(SESSION_ENV.get(source.get('harness'), ''))
+            if (key not in prior.get('independent_checks', ()) or result['status'] != 'pass'
+                    or not session or session != source.get('session_id')):
+                raise ValueError('expected evidence from the verifying session')
+            verified[key] = fingerprint(result)
+        event['verified_checks'] = verified
+        return
     if prior.get('parent_run_id') or (event.get('parent_run_id') and 'required_checks' not in prior):
         return
     if event.get('parent_run_id'):
         raise ValueError('cannot change the owner of a checklist')
     change = event.get('playbook', prior.get('playbook')) in CHANGE_PLAYBOOKS or 'required_checks' in prior
     before = set(prior.get('required_checks', ()))
+    independent = set(prior.get('independent_checks', ()))
     task = prior.get('task_id', event.get('task_id'))
     if task and not prior.get('required_checks'):
         for run in runs.values():
             if run.get('task_id') == task and not run.get('parent_run_id'):
                 before.update(run.get('required_checks', ()))
+                independent.update(run.get('independent_checks', ()))
     required = before.copy()
-    if 'required_checks' in raw:
-        additions = raw['required_checks']
+    for field, destination in (('required_checks', required), ('independent_checks', independent)):
+        if field not in raw:
+            continue
+        additions = raw[field]
         if not isinstance(additions, list) or not additions or not all(map(identifier, additions)):
             raise ValueError('expected check identifiers')
-        required.update(additions)
+        destination.update(additions)
+    if independent:
+        event['independent_checks'] = sorted(independent)
+        required.update(independent)
+        reopened = set(raw.get('independent_checks', ())) & prior.get('independent_checks', set())
+        if reopened:
+            event['reopened_checks'] = sorted(reopened)
+        before.difference_update(reopened | (independent - prior.get('independent_checks', set())))
     if not required and not change and 'checks' not in raw:
         return
     session = prior.get('session_id') or event.get('session_id')
@@ -526,7 +571,7 @@ def reconcile_checks(path, event, raw):
     event['required_checks'] = sorted(required)
     if pause := pause_record(raw.get('pause'), event.get('status'), prior):
         event['pause'] = pause
-    if not closing and prior.get('status') in STATES - {'unknown', 'running'} and (
+    if not closing and not prior.get('pause') and prior.get('status') in STATES - {'unknown', 'running'} and (
             required != before or 'checks' in raw):
         event.update(status='running', acceptance='unavailable')
     if not closing and 'checks' not in raw:
@@ -539,6 +584,9 @@ def reconcile_checks(path, event, raw):
     executions = {}
     for key, result in results.items():
         if result['status'] == 'pass':
+            if key in independent and prior.get('verified', {}).get(key) != fingerprint(result):
+                results[key] = {'status': 'unavailable'}
+                continue
             identity = result['execution_sha256'], result['observed_at']
             executions.setdefault(identity, []).append(key)
     for keys in executions.values():
@@ -625,11 +673,16 @@ def append_event(path, event, now, checks_only=False):
     if not event.get('run_id'):
         raise ValueError('run_id is required')
     if checks_only:
-        keys = {'task_id', 'run_id', 'session_id', 'parent_run_id', 'harness', 'status', 'playbook', 'acceptance', 'tests'}
+        keys = {'task_id', 'run_id', 'session_id', 'parent_run_id', 'parent_session_id', 'harness',
+                'status', 'playbook', 'acceptance', 'tests'}
         event = {key: value for key, value in event.items() if key in keys}
     reconcile_checks(path, event, raw)
-    if checks_only and 'required_checks' not in event:
-        return
+    if checks_only and 'required_checks' not in event and 'verified_checks' not in event:
+        parent = event.get('parent_run_id')
+        if not parent or 'required_checks' not in change_runs(path).get(parent, {}):
+            return
+        event = {key: event[key] for key in ('run_id', 'session_id', 'parent_run_id', 'parent_session_id', 'harness')
+                 if key in event}
     if event.get('status') == 'running':
         event.setdefault('started_at', now)
     elif event.get('status') in STATES - {'unknown'} and not event.get('observation'):
@@ -639,13 +692,13 @@ def append_event(path, event, now, checks_only=False):
         if duration >= 0:
             event.setdefault('duration_seconds', duration)
     event['recorded_at'] = now
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     line = (json.dumps(event, ensure_ascii=False, sort_keys=True, allow_nan=False) + '\n').encode()
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, 'wb') as stream:
         stream.write(line)
     if 'required_checks' in event:
-        print(json.dumps({key: event[key] for key in ('session_id', 'status', 'required_checks', 'outstanding', 'issues', 'pause')
+        print(json.dumps({key: event[key] for key in ('run_id', 'session_id', 'status', 'required_checks', 'independent_checks',
+                                                      'outstanding', 'issues', 'pause')
                           if key in event}))
 
 
@@ -681,7 +734,18 @@ def main():
         if args.hook:
             event = hook_event(args.hook, event, path, now)
         if event is not None:
-            append_event(path, event, now, checks_only)
+            if checks_only and not (event.get('parent_run_id') or event.get('status')
+                                    or event.keys() & {'required_checks', 'independent_checks', 'checks', 'verified_checks'}):
+                return 0
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with path.with_name(path.name + '.lock').open('a+b') as lock:
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                append_event(path, event, time.time(), checks_only)
     except (OSError, TypeError, ValueError):
         print('kata-record: measurement event could not be recorded.', file=sys.stderr)
         return 0 if args.hook else 2

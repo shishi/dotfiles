@@ -70,6 +70,62 @@ class MeasurementTest(unittest.TestCase):
         self.record(**close, checks={'release':updated})
         self.assertIn('review_outdated', self.pending()[0]['issues'])
 
+    def verify(self, key, proof, session='w', root='r'):
+        result = self.invoke(RECORD, ['--file', self.events], {
+            'run_id': root, 'verified_checks': {key: proof}}, {'CODEX_THREAD_ID': session})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_promoting_a_check_reopens_it_until_a_child_verifies_it_again(self):
+        self.record(run_id='r', harness='codex', session_id='s', required_checks=['save'])
+        self.record(run_id='worker', harness='codex', session_id='w', parent_run_id='r')
+        close = dict(run_id='r', status='done', tests={'status': 'pass'}, acceptance='pass')
+        old = dict(self.command(session='w'), source_run_id='worker')
+        self.record(**close, checks={'save': old})
+        self.assertFalse(self.pending())
+        self.record(run_id='r', independent_checks=['save'])
+        self.assertEqual([p['outstanding'] for p in self.pending()], [{'save': 'missing'}])
+        self.record(**close, checks={'save': old})
+        self.assertTrue(self.pending())
+        proof = dict(self.command(session='w'), source_run_id='worker')
+        self.record(**close, checks={'save': proof})
+        self.assertTrue(self.pending())
+        self.verify('save', proof)
+        self.record(**close, checks={'save': proof})
+        self.assertFalse(self.pending())
+        self.record(run_id='r', independent_checks=['save'])
+        self.assertEqual(self.pending()[0]['outstanding'], {'save': 'missing'})
+        self.record(**close, checks={'save': proof})
+        self.assertTrue(self.pending())
+        proof = dict(self.command(session='w'), source_run_id='worker')
+        self.verify('save', proof)
+        self.record(**close, checks={'save': proof})
+        self.assertFalse(self.pending())
+
+    def test_retry_requires_separate_child_evidence_for_each_independent_check(self):
+        self.record(run_id='first', task_id='t', session_id='s', required_checks=['save'])
+        self.record(run_id='first', independent_checks=['save'])
+        self.record(run_id='r', task_id='t', session_id='s', harness='codex', required_checks=['save'])
+        self.record(run_id='first', independent_checks=['restore'])
+        self.assertEqual(self.pending()[0]['outstanding'], {'save': 'missing', 'restore': 'missing'})
+        self.record(run_id='alias', harness='codex', session_id='s', parent_run_id='r')
+        self.record(run_id='worker', harness='codex', session_id='w', parent_run_id='r')
+        self.record(run_id='other', harness='codex', session_id='o', parent_run_id='r')
+        restore = dict(self.command(session='w'), source_run_id='worker')
+        self.verify('restore', restore)
+        close = dict(run_id='r', status='done', tests={'status': 'pass'}, acceptance='pass')
+        for source in ('r', 'alias'):
+            self.record(**close, checks={'save': dict(self.command(), source_run_id=source), 'restore': restore})
+            self.assertEqual(self.pending()[0]['outstanding'], {'save': 'unavailable'})
+        save = dict(self.command(session='o'), source_run_id='other')
+        denied = self.invoke(RECORD, ['--file', self.events], {
+            'run_id': 'r', 'verified_checks': {'save': save}}, {'CODEX_THREAD_ID': 's'})
+        self.assertNotEqual(denied.returncode, 0)
+        self.verify('save', save, 'o')
+        self.record(**close, checks={'save': restore, 'restore': save})
+        self.assertTrue(self.pending())
+        self.record(**close, checks={'save': save, 'restore': restore})
+        self.assertFalse(self.pending())
+
     def test_one_execution_cannot_replace_multiple_required_checks(self):
         self.record(run_id='r', harness='codex', session_id='s', status='running', required_checks=['a','b'])
         proof = self.command()
@@ -239,6 +295,8 @@ class MeasurementTest(unittest.TestCase):
                 pause = {'reason': reason, 'evidence': str(log), 'line': line}
                 self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': status, 'pause': pause}, home)
                 self.assertEqual(not self.pending(), allowed)
+        self.record(run_id='r', independent_checks=['save'])
+        self.assertFalse(self.pending())
         self.assertNotIn('private', self.events.read_text())
         self.assertNotIn(str(log), self.events.read_text())
         self.record(run_id='r', status='running')
@@ -597,6 +655,15 @@ class MeasurementTest(unittest.TestCase):
         self.invoke(script, [], {'run_id': 'r2', 'status': 'done', 'acceptance': 'pass'}, home)
         pending = self.invoke(script, ['--pending', 's'], env=home)
         self.assertEqual(json.loads(pending.stdout)['outstanding'], {'deploy': 'missing'})
+        self.invoke(script, [], {'run_id': 'worker', 'parent_run_id': 'r2', 'session_id': 'w',
+                                 'harness': 'codex', 'usage': {'total_tokens': 55}}, home)
+        self.invoke(script, [], {'run_id': 'r2', 'independent_checks': ['deploy']}, home)
+        proof = dict(self.command(session='w'), source_run_id='worker')
+        self.invoke(script, [], {'run_id': 'r2', 'verified_checks': {'deploy': proof}},
+                    {**home, 'CODEX_THREAD_ID': 'w'})
+        finish = self.invoke(script, [], {'run_id': 'r2', 'status': 'done', 'acceptance': 'pass',
+                                         'tests': {'status': 'pass'}, 'checks': {'deploy': proof}}, home)
+        self.assertEqual(json.loads(finish.stdout)['status'], 'done')
         self.assertNotIn('usage', scratch.read_text())
         self.assertEqual(self.events.read_text(encoding='utf-8'), raw)
 
