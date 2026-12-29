@@ -13,10 +13,12 @@ while IFS=$'\t' read -r scope path; do
   case "$scope" in
     system|global) shared="$path" ;;
     worktree|local)
-      case "$path" in
-        "$dispatch_root") managed="$path" ;;
-        *) hook_dir="$path"; shared=; managed= ;;
-      esac ;;
+      # Windows の Git は C:/ で始まるパスを返すので、文字列ではなく実体で比べる。
+      if [ "$path" = "$dispatch_root" ] || [ "$path" -ef "$dispatch_root" ]; then
+        managed="$path"
+      else
+        hook_dir="$path"; shared=; managed=
+      fi ;;
   esac
 done < <(git config --show-scope --path --get-all core.hooksPath)
 case "$hook_dir" in /* | ?:/*) ;; *) hook_dir="$repo_root/$hook_dir" ;; esac
