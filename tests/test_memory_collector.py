@@ -819,6 +819,17 @@ class Collector(Fixture):
         self.assertEqual(self.collect("status")["excluded"], 1)
         self.assertEqual([e[2] for e in self.events()], ["change\\xff\n"])
 
+    def test_binary_material_does_not_interrupt_text_collection(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
+        folder = self.repo / "docs/kata"
+        folder.mkdir(parents=True)
+        (folder / "module.pyc").write_bytes(b"\xff\x00\xfe")
+        (folder / "result.md").write_text("result")
+        self.assertEqual(self.collect("once")["failed"], 0)
+        self.assertEqual(self.collect("status")["failed"], 0)
+        self.assertEqual([e[2] for e in self.events()], ["result"])
+        self.assertEqual(self.collect("once")["added"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
