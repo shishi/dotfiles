@@ -137,7 +137,7 @@ def confirm(db, generation, digest):
     db.execute("DELETE FROM personal_sync_pending WHERE generation<=?", (generation,))
 
 
-def sync(directory, show_conflicts, resolution):
+def sync(directory, show_conflicts, resolution, *, receive_only=False):
     folder = directory / "personal"
     with memory.connect() as db:
         revision = memory.current(db)
@@ -151,6 +151,8 @@ def sync(directory, show_conflicts, resolution):
         memory.private(directory, directory=True)
         if directory.is_junction() or folder.is_junction():
             raise ValueError("共有先がジャンクションです。交換フォルダーを直接指定してください。")
+        if receive_only and not folder.exists():
+            raise ValueError("受信する世代がありません。交換フォルダーを確認してください。")
         if not previous.confirmed and not folder.exists():
             if show_conflicts:
                 return dict(base=memory.manifest([revision, previous, origin]), conflicts={})
@@ -159,6 +161,8 @@ def sync(directory, show_conflicts, resolution):
             folder.mkdir(mode=0o700, exist_ok=True)
         memory.private(folder, directory=True)
         generation, parent, base, shared = read_chain(folder, previous, origin, initial)
+        if receive_only and not generation:
+            raise ValueError("受信する世代がありません。交換フォルダーを確認してください。")
     except OSError as exc:
         raise ValueError("交換フォルダーにアクセスできません。接続とアクセス権を確認してください。") from exc
     except (zstd.ZstdError, EOFError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
@@ -180,7 +184,7 @@ def sync(directory, show_conflicts, resolution):
         inspect(merged)
     elif conflicts:
         raise ValueError("文書が競合しています。--conflicts で両方の内容を確認してください。")
-    published = merged != shared
+    published = not receive_only and merged != shared
     if published:
         record = dict(version=1, generation=generation + 1, publication=uuid.uuid4().hex,
                       parent=parent, files=merged)

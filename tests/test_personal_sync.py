@@ -71,6 +71,22 @@ class PersonalSyncTest(unittest.TestCase):
         self.assertEqual((self.a / "copy/notes/Foo.md").read_text(), "one and two")
         self.assertEqual((self.a / "copy/topic.md/detail.md").read_text(), "page and detail")
 
+    def test_receive_only_keeps_late_edits_local_until_next_sync(self):
+        self.sync(self.a)
+        self.sync(self.b)
+        self.patch(self.a, {"remote.md": "shared"})
+        self.sync(self.a)
+        self.patch(self.b, {"late.md": "local"})
+        for _ in range(2):
+            result = self.sync(self.b, "--receive-only")
+            self.assertEqual(result["generation"], 2)
+            self.assertFalse(result["published"])
+        self.sql(self.b, "checkout", self.b / "copy")
+        self.assertEqual((self.b / "copy/remote.md").read_text(), "shared")
+        self.assertEqual((self.b / "copy/late.md").read_text(), "local")
+        self.assertTrue(self.sync(self.b)["published"])
+        self.assertEqual(self.sync(self.a, "--receive-only")["generation"], 3)
+
     def test_folder_metadata_is_not_a_generation(self):
         self.sync(self.a)
         (self.exchange / "personal/.DS_Store").write_bytes(b"metadata")

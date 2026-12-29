@@ -244,7 +244,7 @@ def primary_command(args):
     match args.command:
         case "sync-personal":
             import personal_sync
-            return personal_sync.sync(args.path, args.conflicts, args.resolve)
+            return personal_sync.sync(args.path, args.conflicts, args.resolve, receive_only=args.receive_only)
         case "checkout":
             return primary.checkout(args.path, args.revision)
         case "diff":
@@ -473,6 +473,7 @@ def main():
     commands.add_parser("revisions")
     personal_sync = commands.add_parser("sync-personal")
     personal_sync.add_argument("path", type=Path)
+    personal_sync.add_argument("--receive-only", action="store_true", help="共有済みの世代を取り込み、端末の変更は送信しません")
     resolution = personal_sync.add_mutually_exclusive_group()
     resolution.add_argument("--conflicts", action="store_true")
     resolution.add_argument("--resolve", type=Path)
