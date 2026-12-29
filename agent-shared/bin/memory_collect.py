@@ -29,6 +29,8 @@ NOTE_ROOTS = (("agent-notes", STATE / "agent-notes"), ("claude/plans", CLAUDE / 
               ("codex/plans", CODEX / "plans"), ("kata-research", STATE / "kata-research"))
 ERRORS = (ValueError, OSError, EOFError, sqlite3.Error, zstd.ZstdError, subprocess.SubprocessError,
           KeyError, TypeError, OverflowError, RuntimeError)
+# pythonw.exe から起動した子は、指定しないと毎回ウィンドウを開く。
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS collection_start (
     slot INTEGER PRIMARY KEY NOT NULL CHECK(slot=1),
@@ -109,10 +111,21 @@ def checkout(path):
 
 
 @cache
+def bash():
+    if os.name != "nt":
+        return "bash"
+    # ログオン時のタスクの PATH では、System32 の bash.exe (WSL) が Git Bash より先に見つかる。
+    # usr/bin/bash.exe は PATH に基本コマンドを加えないため、bin の方を使う。
+    # git var GIT_SHELL_PATH は PATH の順で答えが変わるため、Git の導入先は --exec-path から求める。
+    core = subprocess.check_output(["git", "--exec-path"], encoding="utf-8", creationflags=NO_WINDOW)
+    return Path(core.strip()).parents[2] / "bin/bash.exe"
+
+
+@cache
 def project_for(cwd: Path) -> str:
     if cwd.is_absolute() and cwd.is_dir() and any(checkout(root) for root in (cwd, *cwd.parents)):
-        result = subprocess.run([shutil.which("bash") or "bash", HOOK, MEMORY, "slug"], input=json.dumps({"cwd": str(cwd)}),
-                                cwd=cwd,
+        result = subprocess.run([bash(), HOOK, MEMORY, "slug"], input=json.dumps({"cwd": str(cwd)}),
+                                cwd=cwd, creationflags=NO_WINDOW,
                                 capture_output=True, encoding="utf-8", check=True)
         slug = result.stdout.strip()
         if re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
@@ -431,7 +444,7 @@ def initial_workspaces(db):
     root = os.getenv("GHQ_ROOT")
     if not root:
         result = subprocess.run(["git", "config", "--global", "--path", "--get", "ghq.root"],
-                                capture_output=True, encoding="utf-8")
+                                capture_output=True, encoding="utf-8", creationflags=NO_WINDOW)
         root = result.stdout.strip() or HOME / "dev/src"
     repos = set()
     for cwd in (Path.cwd(), *(Path(c) for c, in db.execute("SELECT cwd FROM session_workspaces"))):
@@ -892,6 +905,7 @@ def ingest(db, source, path, reader, current, counts, since, excluded):
 
 
 def collect(db, since, *, status=False):
+    bash.cache_clear()
     project_for.cache_clear()
     mode = material_state(db)
     previous = dict(db.execute("SELECT source,stamp FROM collected_files"))

@@ -1,8 +1,10 @@
 from compression import zstd
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -53,7 +55,7 @@ class Activation(Fixture):
     def test_existing_database_recognizes_size_unknown_archives_without_confusing_them_with_appends(self):
         self.write(self.codex, {"type": "session_meta", "payload": {"id": "prior", "cwd": str(self.repo)}})
         since = self.collect("enable")["since"]
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DROP TABLE earlier_transcripts")
         self.collect("once")
         self.write(self.codex.with_name("new.jsonl"),
@@ -87,6 +89,7 @@ class Activation(Fixture):
         (folder / "during.md").write_text("during")
         self.assertEqual(self.collect("once")["added"], 0)
         self.write(self.codex, {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c"}})
+        time.sleep(0.05)  # Windows では続けて作ったファイルの時刻が同じになり、前後を区別できないことがある。
         self.write(self.codex.with_name("after.jsonl"), {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
         (folder / "later.md").write_text("later")
         self.assertEqual(self.collect("once")["added"], 1)
@@ -463,7 +466,7 @@ class Activation(Fixture):
         since = time.time()
         subprocess.run([sys.executable, BIN / "memory-sqlite", "--project", "demo", "search", "none"],
                        env=self.env, capture_output=True, check=True)
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TABLE collection_start (slot INTEGER PRIMARY KEY NOT NULL, since REAL NOT NULL)")
             db.execute("INSERT INTO collection_start VALUES (1,?)", (since,))
         self.collect("once")
@@ -527,7 +530,7 @@ class Activation(Fixture):
         since = time.time()
         subprocess.run([sys.executable, BIN / "memory-sqlite", "--project", "demo", "search", "none"],
                        env=self.env, capture_output=True, check=True)
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TABLE collection_start (slot INTEGER PRIMARY KEY NOT NULL, since REAL NOT NULL)")
             db.execute("INSERT INTO collection_start VALUES (1,?)", (since,))
         self.write(self.codex, {"type": "session_meta", "payload": {"id": "next", "cwd": str(self.repo)}},
@@ -652,7 +655,7 @@ class Collector(Fixture):
         run("git", "-C", self.repo, "config", "agentMemory.projectId", "demo")
         self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "jasmine"}})
         self.collect("once")
-        slug = run("bash", BIN.parent / "hooks/inject-memory.sh", self.env["AGENT_MEMORY_DIR"], "slug",
+        slug = run(shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", self.env["AGENT_MEMORY_DIR"], "slug",
                    input=json.dumps({"cwd": str(self.repo)})).strip()
         self.assertTrue(slug.startswith("repo-"))
         self.assertEqual(self.events(), [(slug, "assistant", "jasmine")])
@@ -725,6 +728,17 @@ class Collector(Fixture):
         self.assertEqual(len({e[0] for e in self.events()}), 1)
         self.assertEqual(self.collect("status")["pending"], 0)
         self.assertEqual(self.collect("once")["added"], 0)
+
+    @unittest.skipUnless(os.name == "nt", "Windows の bash の選び方を確かめる")
+    def test_collects_from_checkout_when_another_bash_precedes_git_bash(self):
+        subprocess.run(["git", "init", "-q", self.repo], check=True, env=self.env)
+        other = self.home / "other"
+        other.mkdir()
+        shutil.copy(Path(os.environ["SystemRoot"], "System32/whoami.exe"), other / "bash.exe")
+        self.env["PATH"] = f"{other}{os.pathsep}{self.env['PATH']}"
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}},
+                   {"type": "response_item", "payload": {"type": "message", "role": "user", "content": "依頼"}})
+        self.assertEqual(self.collect("once")["added"], 1)
 
     def test_unchanged_material_does_not_require_a_live_project_lookup(self):
         subprocess.run(["git", "init", "-q", self.repo], check=True, env=self.env)
