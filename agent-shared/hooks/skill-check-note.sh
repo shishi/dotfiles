@@ -6,7 +6,7 @@ set -u
 if [ -n "${1:-}" ]; then
   HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
   . "$HOOK_DIR/lib/task-monitor-common.sh"
-  sid=$(jq -r '.session_id // empty')
+  sid=$(jq -j '.session_id // empty')
   agent=$1
   [ "$agent" != antigravity ] || agent=agy
   if [[ $agent =~ ^(codex|claude|opencode|agy)$ ]] && state=$(tm_state_dir "$agent" "$sid"); then

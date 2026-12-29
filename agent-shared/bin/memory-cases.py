@@ -20,7 +20,7 @@ LIB = BIN.parent / "hooks/lib"
 sys.path.insert(0, str(LIB))
 import personal_memory as personal
 from git_bash import tool
-from memory_snapshot import FENCE, revision, block_end, git, marker_lines, read_bodies, resolve_repo
+from memory_snapshot import FENCE, block_end, marker_lines
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "agent-memory-cases"
 
@@ -29,9 +29,10 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def tree(repo, rev):
+def guidance_tree(repo):
     files = {}
-    for row in git(repo, "ls-tree", "-rz", rev).split("\0"):
+    data = subprocess.check_output(["git", "-C", repo, "ls-tree", "-rz", "HEAD"])
+    for row in data.decode().split("\0"):
         if row:
             header, path = row.split("\t", 1)
             mode, _, oid = header.split()
@@ -102,21 +103,14 @@ def case_areas(body):
                        excerpt=lines[observations[0]].strip()[:120])
 
 
-def catalog(repo, snapshot, files, previous):
-    bodies = read_bodies(repo, snapshot, files)
+def catalog(db, snapshot, files, previous):
+    bodies = personal.read(db, snapshot, files)
     check_text("\n".join(bodies.values()))
     sections = []
     for path, body in bodies.items():
         old_sections = Counter()
         if path in previous:
-            try:
-                if personal.active():
-                    with personal.connect() as db:
-                        old = personal.body(db, previous[path])
-                else:
-                    old = git(repo, "cat-file", "blob", previous[path])
-            except subprocess.CalledProcessError:
-                old = ""
+            old = personal.body(db, previous[path])
             old_lines = old.splitlines(keepends=True)
             for section in case_areas(old):
                 first, last = section["lines"]
@@ -173,7 +167,6 @@ def connect_cache(name):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", type=Path)
     parser.add_argument("--guidance-repo", type=Path, default=BIN.parent.parent,
                         help="Compare committed guidance in this dotfiles checkout")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -181,18 +174,13 @@ def main():
     audit.add_argument("--full", action="store_true", help="List all case sections even after acknowledgement")
     commands.add_parser("ack").add_argument("fingerprint")
     args = parser.parse_args()
-    repo = (args.repo or Path(resolve_repo())).resolve()
-    snapshot = revision(repo)
-    if personal.active():
-        repo = personal.DATABASE
-        with personal.connect() as db:
-            all_files = personal.tree(db, snapshot)
-    else:
-        all_files = tree(repo, snapshot)
+    with personal.connect() as db:
+        snapshot = personal.current(db)
+        all_files = personal.tree(db, snapshot)
     files = {p: oid for p, oid in all_files.items() if p.endswith(".md") and p not in {"MEMORY.md", "CONVENTIONS.md"}
              and ("/" not in p or p.startswith("projects/"))}
     check_text("\n".join(files))
-    guide = {p: oid for p, oid in tree(args.guidance_repo, "HEAD").items() if guidance(p)}
+    guide = {p: oid for p, oid in guidance_tree(args.guidance_repo).items() if guidance(p)}
     for p in ("MEMORY.md", "CONVENTIONS.md"):
         if p in all_files:
             guide["memory/" + p] = all_files[p]
@@ -200,7 +188,7 @@ def main():
     version = digest(b"".join(p.read_bytes() for p in
                               (Path(__file__), LIB / "memory-secret-pattern.ere", LIB / "memory_snapshot.py")))
     manifest = dict(version=version, files=files, guidance=guide)
-    name = digest((str(repo) + "\0" + str(args.guidance_repo.resolve())).encode())
+    name = digest((str(personal.DATABASE) + "\0" + str(args.guidance_repo.resolve())).encode())
     connection, cache_location = connect_cache(name)
     with connection as db:
         db.execute("create table if not exists state(key text primary key, value text)")
@@ -226,8 +214,9 @@ def main():
         check_text("\n".join(removed))
         guide_changes = sorted(safe_guidance_names(dict.fromkeys(guide_changes)))
         full_catalog = args.full or bool(guide_changes) or baseline.get("version") != version
-        sections = catalog(repo, snapshot, files if full_catalog else changed, {} if full_catalog else old_docs)
-        index = read_bodies(repo, snapshot, ["MEMORY.md"])["MEMORY.md"] if "MEMORY.md" in all_files else ""
+        with personal.connect() as memory:
+            sections = catalog(memory, snapshot, files if full_catalog else changed, {} if full_catalog else old_docs)
+            index = personal.read(memory, snapshot, ["MEMORY.md"])["MEMORY.md"]
         indexed = set(re.findall(r"^[-*] \[[^\]]+\]\(([^)]+)\)", index, re.MULTILINE))
         db.execute("insert or replace into state values('offered',?)", (fingerprint,))
         output(status="review", cache=cache_location, fingerprint=fingerprint, snapshot=snapshot,

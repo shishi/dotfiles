@@ -96,8 +96,7 @@ def eligible(session, parents, paths, since):
     return True
 
 
-def conversation(path, source, *, parents, paths, workspaces, since):
-    from memory_collect import project_for
+def conversation(path, source, *, parents, paths, workspaces, since, project_for):
     session = path.parents[2].name
     if not eligible(session, parents, paths, since):
         return
@@ -192,14 +191,14 @@ def sessions(since, *, resumed=None, pending=None):
             continue
 
 
-def sources(since):
-    from memory_collect import project_for
+def sources(since, project_for):
     home = Path.home()
     opendb = opencode_database()
     if opendb.is_file():
         yield "opencode", opendb, partial(opencode, project_for=project_for, since=since)
     parents, paths, workspaces = antigravity_index(home)
-    reader = partial(conversation, parents=parents, paths=paths, workspaces=workspaces, since=since)
+    reader = partial(conversation, parents=parents, paths=paths, workspaces=workspaces, since=since,
+                     project_for=project_for)
     for session, path in paths.items():
         if path.stat().st_mtime > since:
             yield f"antigravity/{session}", path, reader

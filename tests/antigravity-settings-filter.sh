@@ -29,24 +29,24 @@ live="$HOME/.gemini/antigravity-cli/settings.json"
 for modes in '{"agentMode":null,"toolPermission":"future"}' '{"agentMode":"future","toolPermission":null}'; do
   jq --argjson modes "$modes" '. + $modes + {model:"local",permissions:{allow:null,deny:null}}' "$tmp/expected" > "$live"
   cp "$tmp/expected" "$file"
-  python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install ""
+  python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
   jq -es '(.[0] | del(.model)) == .[1] and .[0].model == "local"' "$file" "$tmp/expected" >/dev/null
 done
 jq '.agentMode = null | .toolPermission = null | .permissions.allow = null | .permissions.deny = null' "$tmp/expected" >"$tmp/nulls"
 bash "$repo/agent-shared/bin/clean-antigravity-settings.sh" <"$tmp/nulls" | jq -es --slurpfile expected "$tmp/nulls" '.[0] == $expected[0]' >/dev/null
 memory=$(python3 -c 'from pathlib import Path; print(Path("memory").resolve().as_posix())')
 jq --arg dir "$memory" '.permissions.allow += ["write_file(" + $dir + ")"]' "$tmp/expected" > "$live"
-python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install "$memory"
+python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
 jq -e '.memoryRule == null' "$XDG_STATE_HOME/antigravity-settings/local.json" >/dev/null
 mv "$live" "$tmp/user-settings"
 ln -s "$PWD/$file" "$live"
-python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install ""
+python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
 jq -e --arg dir "$memory" '.permissions.allow | index("write_file(" + $dir + ")") != null' "$file" >/dev/null
 rm "$live"
 jq '. + {model:"example"} | .permissions.deny = ["command(local)"]' "$tmp/expected" > "$live"
 cp "$live" "$tmp/preinstall"
 cp "$tmp/expected" "$file"
-python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install ""
+python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
 mv "$live" "$live.back"
 ln -s "$PWD/$file" "$live"
 cmp "$live.back" "$tmp/preinstall"
@@ -60,7 +60,7 @@ git show ":$file" > "$tmp/public"
 jq -e -s '.[0] == .[1]' "$tmp/expected" "$tmp/public" >/dev/null
 cmp "$tmp/original" "$file"
 jq '.agentMode = "unknown" | .permissions.allow = null' "$tmp/original" >"$file"
-python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install ""
+python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
 jq -es '.[0].agentMode == .[1].agentMode and .[0].permissions.allow == .[1].permissions.allow and .[0].model == "example"' "$file" "$tmp/public" >/dev/null
 cp "$tmp/original" "$file"
 git add "$file"
@@ -76,32 +76,31 @@ mkdir -p "$tmp/other/antigravity"
   bash "$repo/agent-shared/bin/smudge-antigravity-settings.sh" < "$tmp/public" > "$tmp/other-view")
 jq -es '.[0] == .[1]' "$tmp/expected" "$tmp/other-view" >/dev/null
 
-# 配備先を切り替えてから記憶の照合に失敗した場合も、自動で追加した許可だけを取り消す。
 check_migration() (
   export XDG_STATE_HOME="$tmp/migration-state-$1"
   export HOME="$tmp/migration-home-$1"
   live="$HOME/.gemini/antigravity-cli/settings.json"
-  mkdir -p "${live%/*}"
-  cp "$tmp/expected" "$live"
-  for checkout in "$tmp/first" "$tmp/other"; do
-    mkdir -p "$checkout/antigravity"
-    cd "$checkout"
+  state="$XDG_STATE_HOME/antigravity-settings/local.json"
+  mkdir -p "${live%/*}" "${state%/*}" "$tmp/first/antigravity"
+  cd "$tmp/first"
+  grant="write_file($memory)"
+  previous=$(python3 -c 'from pathlib import Path; print(Path("antigravity/settings.json").resolve().as_posix())')
+  jq --arg grant "$grant" '.permissions.allow += [$grant, "command(local)"]' "$tmp/expected" > "$file"
+  ln -s "$PWD/$file" "$live"
+  jq -n --arg path "$previous" --arg rule "$grant" --slurpfile settings "$file" \
+    '{managedPaths:{($path):$rule},memoryRule:$rule,settings:$settings[0]}' >"$state"
+  if [ "$1" = interrupted ]; then
+    cd "$tmp/other"
     cp "$tmp/expected" "$file"
-    python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install "$memory"
-    if [ "$1" = interrupted ] && [ "$checkout" = "$tmp/other" ]; then
-      # リンクを切り替える前に中断し、旧 checkout が稼働したまま setup を再実行する。
-      [ "$live" -ef "$tmp/first/$file" ]
-      python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install "$memory"
-    fi
+    python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
+    jq -e --arg grant "$grant" '.permissions.allow | index($grant) != null' "$live" >/dev/null
+    python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
     rm "$live"
-    ln -s "$checkout/$file" "$live"
-    jq -e --arg dir "$memory" '.permissions.allow | index("write_file(" + $dir + ")") != null' "$live" >/dev/null
-  done
-  python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install ""
-  jq -e '.permissions.allow == ["command(git status)"]' "$live" >/dev/null || {
-    echo "FAIL: $1 migration left the installed memory permission in place" >&2
-    exit 1
-  }
+    ln -s "$PWD/$file" "$live"
+  fi
+  python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
+  jq -e '.permissions.allow == ["command(git status)", "command(local)"]' "$live" >/dev/null
+  jq -e 'has("memoryRule") == false and has("managedPaths") == false' "$state" >/dev/null
 )
 check_migration uninterrupted
 check_migration interrupted
@@ -155,7 +154,7 @@ printf '{}' | PATH="$tmp/bin:$PATH" bash "$repo/antigravity/hooks/antigravity-ho
 rm -f "$live"
 jq '.permissions.deny = ["command(sudo)", "command(local)", "command(regex:(?i)^sudo(\\.exe)?(\\s+.*)?$)"]' "$tmp/expected" > "$live"
 cp "$tmp/expected" "$file"
-python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install ""
+python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
 jq -e '.permissions.deny == ["command(local)"]' "$file" >/dev/null
 jq -e '.agentMode == "auto" and .toolPermission == "always-proceed" and .enableTerminalSandbox == false and
     ([.permissions.deny[]? | select(test("sudo"; "i"))] | length == 0)' "$repo/antigravity/settings.json" >/dev/null

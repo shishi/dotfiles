@@ -7,7 +7,7 @@ mode=${2:-stop}
 helper_dir=${3:-}
 case $agent:$mode in claude:*|codex:*|agy:pending|opencode:pending) ;; *) exit 1 ;; esac
 in=$(cat)
-sid=$(jq -r '.session_id // empty' <<<"$in")
+sid=$(jq -j '.session_id // empty' <<<"$in")
 state=$(tm_state_dir "$agent" "$sid") || exit 0
 
 pending_change() {

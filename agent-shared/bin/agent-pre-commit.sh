@@ -4,18 +4,6 @@
 # 利用者が手で作る commit は止めない。
 set -eu
 [ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-}" ] || exit 0
-# 個人記憶の repo への保存は検査しない (利用者の指定)。場所は記憶の仕組みと同じ方法で求める。
-# 記憶 repo の別 worktree も外すため、Git の共通ディレクトリで比べる。
-memory=$(bash "$(dirname "$0")/resolve-memory-dir.sh" 2>/dev/null || :)
-if [ -n "$memory" ] && [ -d "$memory" ]; then
-  # hook には GIT_DIR などが渡るので、外してから記憶 repo を調べる (外さないと今の repo を返す)
-  memory_common=$(unset $(git rev-parse --local-env-vars); git -C "$memory" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || :)
-  here_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || :)
-  if [ -n "$memory_common" ] && [ -n "$here_common" ] &&
-    [ "$(cd "$memory_common" && pwd -P)" = "$(cd "$here_common" && pwd -P)" ]; then
-    exit 0
-  fi
-fi
 # merge・cherry-pick・revert の途中の commit は、取り込んだ他人の変更を含むので検査しない。
 for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
   ! git rev-parse -q --verify "$state" >/dev/null || exit 0

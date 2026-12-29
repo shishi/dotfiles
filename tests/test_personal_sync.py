@@ -50,6 +50,39 @@ class PersonalSyncTest(unittest.TestCase):
         self.assertEqual(self.sql(home, "revisions"), before)
         return result.stderr
 
+    def test_first_receive_replaces_only_the_unedited_initial_documents(self):
+        self.sync(self.a)
+        fresh = self.root / "new"
+        self.sql(fresh, "init")
+        self.assertTrue(self.sync(fresh, "--receive-only")["current"])
+        self.sql(fresh, "checkout", fresh / "copy")
+        self.assertIn("Use A.", (fresh / "copy/CORE.md").read_text())
+        self.assertTrue(self.sync(fresh)["current"])
+        edited = self.root / "edited"
+        self.sql(edited, "init")
+        self.patch(edited, {"CORE.md": "Local edit."})
+        self.assertIn("--conflicts", self.failed_sync(edited, "--receive-only"))
+        conflicts = self.sync(edited, "--conflicts")["conflicts"]
+        self.assertEqual(set(conflicts), {"CORE.md"})
+        self.assertEqual(conflicts["CORE.md"]["local"], "Local edit.")
+
+    def test_initial_receive_keeps_local_additions_and_accepts_shared_documents(self):
+        self.sync(self.a)
+        fresh = self.root / "new"
+        self.sql(fresh, "init")
+        self.patch(fresh, {"local.md": "Local addition."})
+        latest = self.exchange / "personal/latest.zst"
+        shared = latest.read_bytes()
+        self.assertFalse(self.sync(fresh, "--receive-only")["current"])
+        self.assertEqual(latest.read_bytes(), shared)
+        self.sql(fresh, "checkout", fresh / "copy")
+        self.assertEqual((fresh / "copy/local.md").read_text(), "Local addition.")
+        self.assertIn("Use A.", (fresh / "copy/CORE.md").read_text())
+        self.assertTrue(self.sync(fresh)["current"])
+        self.assertTrue(self.sync(self.a)["current"])
+        self.sql(self.a, "checkout", self.a / "copy")
+        self.assertEqual((self.a / "copy/local.md").read_text(), "Local addition.")
+
     def test_incompatible_trees_require_explicit_resolution(self):
         self.patch(self.a, {"notes/Foo.md": "one", "topic.md": "page",
                             "CORE.md": "<!-- decision: example -->\nFirst.\n"})

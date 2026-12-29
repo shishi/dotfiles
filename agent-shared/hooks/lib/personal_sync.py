@@ -119,7 +119,7 @@ def exchange(db, folder, show_conflicts, resolution, receive_only):
     revision = memory.current(db)
     local = memory.read(db, revision)
     inspect(local)
-    first, = db.execute("SELECT revision FROM revisions ORDER BY sequence LIMIT 1").fetchone()
+    first = memory.first_revision(db)
     initial = memory.read(db, first)
     origin = memory.manifest([first, initial])
     previous = None
@@ -136,7 +136,8 @@ def exchange(db, folder, show_conflicts, resolution, receive_only):
                 raise ValueError("同期元が異なります。前回の交換フォルダーを確認してください。")
             base = json.loads(previous[1])
         else:
-            base = hashes(initial) if source == origin else None
+            fresh = first == memory.manifest(memory.INITIAL_FILES)[:32] and initial == memory.INITIAL_FILES
+            base = hashes(initial) if source == origin or fresh else None
         origin = source
         merged, conflicts = merge_hashes(base, local, shared)
     elif previous or receive_only or resolution:

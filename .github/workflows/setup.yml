@@ -23,11 +23,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - run: >-
-          python -B tests/test_personal_memory.py
-          PersonalMemoryTest.test_setup_adopts_only_the_backed_up_clean_revision
-          PersonalMemoryTest.test_migration_reads_all_committed_files_without_checkout
-          PersonalMemoryTest.test_backup_includes_pinned_body_after_later_edits
+      - name: 個人記憶の検索・保存・移行と各製品の呼び出しを確認する
+        run: >-
+          python -B tests/run-all.py --jobs 2
+          tests/test_personal_memory.py
+          tests/test_memory_decision.py
+          tests/test_memory_collector.py
+          tests/test_memory_extra.py
+          tests/test_memory_store.py
+          tests/test_memory_sources.py
+          tests/test_memory_sqlite.py
+          tests/test_memory_usage_report.py
+          tests/antigravity-settings-filter.sh
+          tests/agent-memory-ghq.sh
+          tests/agent-hooks.py
+          tests/opencode-hooks.mjs
+          antigravity/hooks/antigravity-hook.test.sh
+          agent-shared/hooks/inject-memory.test.sh
+      - if: runner.os == 'Windows'
+        run: python -B tests/run-all.py tests/test_git_bash.py
       - run: python -B tests/codex-hooks-order.py
       - run: python -B tests/test_personal_sync.py
       - run: bash tests/codex-config-filter.sh
@@ -43,7 +57,7 @@ jobs:
           test -f "$skill/.dotfiles-managed-skill"
       - run: python -B tests/memory-cases.py
       - run: bash tests/setup-emacs-clone.sh
-      - run: bash tests/setup-home-links.sh --memory
+      - run: bash tests/setup-memory.sh
       - run: bash tests/install-memory-collector.sh
       - run: bash tests/setup-memory-sync.sh
       - run: bash tests/setup-home-links.sh

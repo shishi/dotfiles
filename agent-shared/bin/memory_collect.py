@@ -19,6 +19,7 @@ from git_bash import bash
 import memory_extra
 import memory_sources as sources
 import memory_store as store
+import personal_memory as personal
 
 
 HOME = Path.home()
@@ -26,7 +27,7 @@ STATE = Path(os.getenv("XDG_STATE_HOME") or HOME / ".local/state")
 CODEX = Path(os.getenv("CODEX_HOME") or HOME / ".codex")
 CLAUDE = Path(os.getenv("CLAUDE_CONFIG_DIR") or HOME / ".claude")
 HOOK = Path(__file__).resolve().parents[1] / "hooks/inject-memory.sh"
-MEMORY = Path(os.getenv("AGENT_MEMORY_DIR") or HOME / ".agent-shared/memory")
+IMPORT_SOURCE = Path(os.environ["AGENT_MEMORY_DIR"]) if os.getenv("AGENT_MEMORY_DIR") else None
 NOTE_ROOTS = (("agent-notes", STATE / "agent-notes"), ("claude/plans", CLAUDE / "plans"),
               ("codex/plans", CODEX / "plans"), ("kata-research", STATE / "kata-research"))
 ERRORS = (ValueError, OSError, EOFError, sqlite3.Error, zstd.ZstdError, subprocess.SubprocessError,
@@ -113,15 +114,19 @@ def checkout(path):
 
 
 @cache
-def project_for(cwd: Path) -> str:
+def project_names(cwd: Path) -> tuple[str, ...]:
     if cwd.is_absolute() and cwd.is_dir() and any(checkout(root) for root in (cwd, *cwd.parents)):
-        result = subprocess.run([bash(), HOOK, MEMORY, "slug"], input=json.dumps({"cwd": str(cwd)}),
+        result = subprocess.run([bash(), HOOK, "history-projects"], input=json.dumps({"cwd": str(cwd)}),
                                 cwd=cwd, creationflags=NO_WINDOW,
                                 capture_output=True, encoding="utf-8", check=True)
-        slug = result.stdout.strip()
-        if re.fullmatch(r"[a-zA-Z0-9_.-]+", slug):
-            return slug
-    return project_hash(cwd)
+        names = tuple(name for name in result.stdout.splitlines() if re.fullmatch(r"[a-zA-Z0-9_.-]+", name))
+        if names:
+            return names
+    return (project_hash(cwd),)
+
+
+def project_for(cwd: Path) -> str:
+    return project_names(cwd)[0]
 
 
 def directory(path, fmt, *, header_only=False):
@@ -427,8 +432,9 @@ def material_id(path):
     return sha256(os.fsencode(os.path.normcase(os.path.abspath(path)))).digest()
 
 
-def legacy_memory(path):
-    return path.is_relative_to(MEMORY) or "agent-memory" in path.parts
+def private_memory(path):
+    return ("agent-memory" in path.parts or path.is_relative_to(HOME / ".agent-shared/memory")
+            or (IMPORT_SOURCE is not None and path.is_relative_to(IMPORT_SOURCE)))
 
 
 def initial_workspaces(db):
@@ -439,10 +445,10 @@ def initial_workspaces(db):
         root = result.stdout.strip() or HOME / "dev/src"
     repos = set()
     for cwd in (Path.cwd(), *(Path(c) for c, in db.execute("SELECT cwd FROM session_workspaces"))):
-        if not legacy_memory(cwd):
+        if not private_memory(cwd):
             repos.add(workspace(cwd))
     for repo in Path(root).expanduser().glob("*/*/*"):
-        if (not legacy_memory(repo) and repo.is_dir()
+        if (not private_memory(repo) and repo.is_dir()
                 and not any(p.is_symlink() for p in (repo, *repo.parents[:2]))):
             repos.add(repo)
     return repos
@@ -486,7 +492,7 @@ def initialize_materials(db):
 
 def snapshot_workspace(cwd: Path, database: Path | None = None):
     database = database or Path(os.getenv("AGENT_HISTORY_DB") or HOME / ".local/state/agent-memory/history.sqlite3")
-    if not database.is_file() or not cwd.is_absolute() or not cwd.is_dir() or legacy_memory(cwd):
+    if not database.is_file() or not cwd.is_absolute() or not cwd.is_dir() or private_memory(cwd):
         return
     with closing(store.connect(database)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='collection_start'").fetchone():
@@ -543,7 +549,7 @@ class Workspaces:
         self.old_files = []
 
     def resumed(self, cwd, updated):
-        if not cwd or not cwd.is_absolute() or legacy_memory(cwd):
+        if not cwd or not cwd.is_absolute() or private_memory(cwd):
             return
         key = material_id(workspace(cwd))
         if updated > self.activity.get(key, self.since):
@@ -613,7 +619,7 @@ class Workspaces:
                 self.include(cwd, self.starts[key], key not in self.children)
 
     def include(self, cwd, start, primary):
-        if legacy_memory(cwd):
+        if private_memory(cwd):
             return
         root = workspace(cwd)
         key = material_id(root)
@@ -747,11 +753,15 @@ def configured_roots():
     for item in entries:
         cwd = Path(item["cwd"]).expanduser()
         root = Path(item["path"]).expanduser()
-        if legacy_memory(cwd) or legacy_memory(root):
+        if private_memory(cwd) or private_memory(root):
             continue
         if (not root.is_absolute() or not cwd.is_absolute() or root.is_symlink() or root == root.parent or root == HOME):
             raise ValueError
         yield cwd, root
+
+
+def configured_label(cwd, root):
+    return sha256(os.fsencode(cwd) + b"\0" + os.fsencode(root)).hexdigest()
 
 
 def configured_materials(work):
@@ -760,7 +770,7 @@ def configured_materials(work):
             continue
         if not cwd.is_dir() or not root.exists():
             raise ValueError
-        label = sha256(os.fsencode(cwd) + b"\0" + os.fsencode(root)).hexdigest()
+        label = configured_label(cwd, root)
         for path in files(root, omit={".git", "agent-memory"}):
             name = path.relative_to(root).as_posix() if path != root else path.name
             if work.eligible(path, cwd):
@@ -808,7 +818,171 @@ def materials(work, previous):
             yield source, path, partial(note, cwd=repo, work=work)
 
 
-def save(db, rows):
+def message_id(source, kind):
+    return identifier(kind + "\0" + source)
+
+
+def material_origin(source, path):
+    return material_id(path) if source.startswith("work/") else identifier(source)
+
+
+def previous_materials(db, folders, roots):
+    excluded = {key for key, in db.execute("SELECT digest FROM earlier_materials")}
+    try:
+        configured = {configured_label(cwd, path): workspace(cwd) for cwd, path in configured_roots()}
+    except ERRORS:
+        configured = {}
+    for source, project, sequence, digest, one_owner in db.execute("""
+        SELECT source,project,sequence,digest,min(project) OVER origin = max(project) OVER origin
+        FROM events JOIN bodies ON body=number WHERE kind IN ('note','tool')
+        AND source IN (SELECT source FROM collected_files WHERE accepted>0)
+        WINDOW origin AS (PARTITION BY source) ORDER BY sequence
+    """):
+        places = roots.get(project, set())
+        if source.startswith("work/"):
+            _, owner, relative = source.split("/", 2)
+            if owner == project:
+                for root in folders:
+                    path = root / relative
+                    key = material_id(path)
+                    if key not in excluded and not private_memory(path):
+                        yield key + digest, sequence
+        elif one_owner or (places and (not source.startswith("custom/") or
+                                       configured.get(source.split("/", 2)[1]) in places)):
+            yield identifier(source) + digest, sequence
+
+
+def committed_end(rows, start):
+    end = start
+    size = 0
+    for i in range(start, len(rows)):
+        size += rows[i][1]
+        if i + 1 - end >= 256 or size >= 1_000_000:
+            end = i + 1
+            size = 0
+    return end
+
+
+def previous_items(db):
+    files = {name for name, in db.execute("SELECT source FROM collected_files WHERE accepted>0")}
+    errors = {name for name, in db.execute("SELECT source FROM collection_errors")}
+    if not files and not errors:
+        return
+    offsets = {source: (project, lines) for source, project, lines in
+               db.execute("SELECT source,project,line_count FROM transcript_offsets")}
+    folders = {Path(cwd): workspace(Path(cwd)) for cwd, in db.execute("SELECT DISTINCT cwd FROM session_workspaces")}
+    roots = {}
+    for cwd, folder in folders.items():
+        roots.setdefault(project_hash(cwd), set()).add(folder)
+    workspaces = {}
+    for source, cwd in db.execute("SELECT source,cwd FROM session_sources JOIN session_workspaces ON session_id=id"):
+        workspaces[source] = folders[Path(cwd)]
+        if source in offsets:
+            roots.setdefault(offsets[source][0], set()).add(workspaces[source])
+    yield from previous_materials(db, set(folders.values()), roots)
+
+    try:
+        paths = {}
+        if personal.active():
+            with personal.connect() as memory:
+                paths = personal.tree(memory, personal.current(memory))
+    except (OSError, sqlite3.Error, ValueError):
+        paths = {}
+    known = roots.keys() | {Path(path).stem for path in paths if path.startswith("projects/") and path.endswith(".md")}
+    interrupted = {}
+    for sequence, project, location, kind, number, digest in db.execute("""
+        SELECT sequence,project,source,kind,number,digest FROM events JOIN bodies ON body=number
+        WHERE kind IN ('assistant','user','tool','unknown') ORDER BY sequence
+    """):
+        source, _, position = location.partition(":")
+        if not position or source.startswith("kata/"):
+            continue
+        if source in files and (source == "opencode" or source.startswith("antigravity/")):
+            yield message_id(location, kind), sequence
+            continue
+        line, _, item = position.partition(":")
+        if not line.isdecimal() or not item.isdecimal():
+            continue
+        owner, lines = offsets.get(source, (None, 0))
+        line = int(line)
+        if owner == project and line <= lines:
+            yield message_id(location, kind), sequence
+        if source not in errors and (source in offsets or source not in files):
+            continue
+        if source not in workspaces:
+            continue
+        if project not in known and not re.fullmatch(r"repo-(?:[a-f0-9]{40}|[a-f0-9]{64})", project):
+            continue
+        version = message_id(location, kind) + digest, sequence
+        if source not in errors:
+            yield version
+            continue
+        data, = db.execute("SELECT compressed FROM bodies WHERE number=?", (number,)).fetchone()
+        size = len(zstd.decompress(data).decode())
+        interrupted.setdefault((source, project), []).append(((line, int(item)), size, version))
+
+    for (source, project), rows in interrupted.items():
+        owner, lines = offsets.get(source, (None, 0))
+        rows.sort()
+        start = sum(position[0] <= lines for position, _, _ in rows) if owner == project else 0
+        end = committed_end(rows, 0)
+        if start:
+            end = max(end, committed_end(rows, start))
+        for _, _, version in rows[start:end]:
+            yield version
+
+
+def initialize_items(db):
+    exists = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='collected_items'"
+    if db.execute(exists).fetchone():
+        return
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute(exists).fetchone():
+            return
+        db.execute("""
+            CREATE TABLE collected_items (
+                item BLOB PRIMARY KEY NOT NULL,
+                sequence INTEGER NOT NULL REFERENCES events(sequence)
+            ) WITHOUT ROWID
+        """)
+        db.executemany("INSERT OR IGNORE INTO collected_items VALUES (?,?)", previous_items(db))
+
+
+def put_collected(db, row, group, origin):
+    if group == "kata":
+        return store.put(db, row)
+    if origin is not None:
+        key = origin + sha256(row["body"].encode()).digest()
+    else:
+        key = message_id(row["source"], row["kind"])
+    first = db.execute("""
+        SELECT id, project FROM collected_items JOIN events USING(sequence) WHERE item=?
+    """, (key,)).fetchone()
+    if first:
+        if origin is not None:
+            return False
+        event, project = first
+        if group == "extra":
+            row = memory_extra.record(project, row["kind"], row["source"], row["time"], row["body"])
+        else:
+            row = dict(row, id=event, project=project)
+        return store.put(db, row)
+    if group == "sessions":
+        version = key + sha256(row["body"].encode()).digest()
+        if db.execute("SELECT 1 FROM collected_items WHERE item=?", (version,)).fetchone():
+            return False
+    added = store.put(db, row)
+    db.execute("INSERT INTO collected_items SELECT ?, sequence FROM events WHERE id=?", (key, row["id"]))
+    return added
+
+
+def save(db, rows, group, origin):
+    def commit(batch):
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            return sum(put_collected(db, row, group, origin) for row in batch)
+
     added = accepted = skipped = 0
     batch = []
     size = 0
@@ -821,13 +995,12 @@ def save(db, rows):
         batch.append(row)
         size += len(row["body"])
         if len(batch) >= 256 or size >= 1_000_000:
-            with db:
-                added += sum(store.put(db, event) for event in batch)
+            added += commit(batch)
             accepted += len(batch)
             batch.clear()
             size = 0
-    with db:
-        added += sum(store.put(db, event) for event in batch)
+    if batch:
+        added += commit(batch)
     return added, accepted + len(batch), skipped
 
 
@@ -856,24 +1029,24 @@ def kata_event(record, *, since, excluded):
     yield 1, "unknown", sources.json_body(sources.public_fields(record))
 
 
-def ingest(db, source, path, reader, current, counts, since, excluded):
-    cwd = cursor = None
+def ingest(db, source, path, reader, current, counts, since, excluded, group):
+    cursor = None
     if isinstance(reader, str):
         if reader == "kata":
-            project = "kata"
+            projects = ("kata",)
         else:
             cwd = directory(path, reader)
             if cwd:
                 store.check_content({"cwd": str(cwd)})
-            project = project_for(cwd) if cwd else project_hash(source)
+            projects = project_names(cwd) if cwd else (project_hash(source),)
+        prior = db.execute("""
+            SELECT byte_count, line_count, user_role, digest, accepted, skipped, project
+            FROM transcript_offsets JOIN collected_files USING(source)
+            WHERE source=?
+        """, (source,)).fetchone()
+        project = prior[6] if prior and prior[6] in projects else projects[0]
         store.check_content({"project": project})
-        if path.suffix != ".zst":
-            prior = db.execute("""
-                SELECT byte_count, line_count, user_role, digest, accepted, skipped
-                FROM transcript_offsets JOIN collected_files USING(source)
-                WHERE source=? AND project=?
-            """, (source, project)).fetchone()
-            cursor = sources.TranscriptCursor(*prior[:4]) if prior else sources.TranscriptCursor()
+        cursor = sources.TranscriptCursor(*prior[:4]) if prior else sources.TranscriptCursor()
         if reader == "kata":
             parse = partial(kata_event, since=since, excluded=excluded)
             rows = sources.transcript(path, project, source, reader, parse, cursor=cursor)
@@ -881,7 +1054,8 @@ def ingest(db, source, path, reader, current, counts, since, excluded):
             rows = sources.read(path, project, source, reader, automatic=True, cursor=cursor)
     else:
         rows = reader(path, source)
-    added, accepted, skipped = save(db, rows)
+    origin = material_origin(source, path) if group in ("work", "custom", "tools") else None
+    added, accepted, skipped = save(db, rows, "kata" if reader == "kata" else group, origin)
     counts.update(added=added, accepted=accepted, skipped=skipped)
     with db:
         if cursor and cursor.resumed:
@@ -902,7 +1076,9 @@ def ingest(db, source, path, reader, current, counts, since, excluded):
 
 def collect(db, since, *, status=False):
     bash.cache_clear()
-    project_for.cache_clear()
+    project_names.cache_clear()
+    if not status:
+        initialize_items(db)
     mode = material_state(db)
     previous = dict(db.execute("SELECT source,stamp FROM collected_files"))
     work = Workspaces(db, since, status)
@@ -928,8 +1104,9 @@ def collect(db, since, *, status=False):
                 db.execute("DELETE FROM collection_errors WHERE source='workspaces'")
     except ERRORS as error:
         failure("workspaces", error)
+
     groups = [("sessions", partial(current_sessions, since, excluded, previous, counts, work)),
-              ("extra", partial(memory_extra.sources, since)), ("tools", partial(tool_results, work))]
+              ("extra", partial(memory_extra.sources, since, project_for)), ("tools", partial(tool_results, work))]
     if mode == "active":
         groups.extend([("work", partial(materials, work, previous)), ("custom", partial(configured_materials, work))])
     for group, generate in groups:
@@ -965,7 +1142,7 @@ def collect(db, since, *, status=False):
                         continue
                     if status:
                         continue
-                    ingest(db, source, path, reader, current, counts, since, excluded)
+                    ingest(db, source, path, reader, current, counts, since, excluded, group)
                 except ERRORS as error:
                     failure(source, error)
             if not status:

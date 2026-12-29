@@ -12,6 +12,11 @@ import uuid
 STATE = Path.home() / ".local" / "state" / "agent-memory"
 DATABASE = STATE / "personal.sqlite3"
 MARKER = STATE / "personal.active"
+INITIAL_FILES = {
+    "MEMORY.md": "# 個人記憶\n\n- [全体方針](CORE.md)\n- [記録の書き方](CONVENTIONS.md)\n",
+    "CORE.md": "# 全体方針\n",
+    "CONVENTIONS.md": "# 記録の書き方\n",
+}
 APPLICATION_ID = 0x504D4531
 SCHEMA = f"""
 CREATE TABLE revisions(
@@ -47,7 +52,7 @@ PRAGMA user_version=1;
 
 
 def active():
-    for path in (MARKER, DATABASE):
+    for path in (MARKER, DATABASE, *STATE.glob("personal.sqlite3-*")):
         try:
             path.lstat()
         except FileNotFoundError:
@@ -86,6 +91,10 @@ def digest(text):
 
 def manifest(paths):
     return digest(json.dumps(paths, sort_keys=True))
+
+
+def first_revision(db):
+    return db.execute("SELECT revision FROM revisions ORDER BY sequence LIMIT 1").fetchone()[0]
 
 
 def current(db):
@@ -172,7 +181,11 @@ def status():
                     files=len(files), decisions=len(entries))
 
 
-def adopt(revision, files, verify_source):
+def initialize():
+    return adopt(manifest(INITIAL_FILES)[:32], INITIAL_FILES, None)
+
+
+def adopt(revision, files, verify_source, source=None):
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     private(STATE, True)
     if active():
@@ -183,12 +196,18 @@ def adopt(revision, files, verify_source):
             db.execute("PRAGMA foreign_keys=ON")
             db.executescript(SCHEMA)
             with db:
-                append(db, revision, files, "main の確定版を移行")
+                append(db, revision, files, "main の確定版を移行" if verify_source else "個人記憶を作成")
             if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or read(db, revision) != files:
                 raise ValueError("移行結果が一致しません。保存先を確認してください。")
-        verify_source()
+        if verify_source:
+            verify_source()
+        marker = Path(tmp) / "personal.active"
+        marker.touch(mode=0o600)
+        if source is not None:
+            info = source.stat()
+            marker.write_text(json.dumps(dict(path=str(source), device=info.st_dev, inode=info.st_ino)), encoding="utf-8")
         os.link(candidate, DATABASE)
-        MARKER.touch(mode=0o600, exist_ok=False)
+        os.link(marker, MARKER)
     return status()
 
 

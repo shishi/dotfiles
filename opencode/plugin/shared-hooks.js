@@ -38,7 +38,6 @@ export default Plugin.define({
   async setup(ctx) {
     const cwd = ctx.location.directory
     const sessions = new Map()
-    const memory = join(shared, "memory")
     const reminders = new Map()
     let kata, activeRoot
     const herdr = process.env.HC_TERMINAL_ID ? await run("herdr-skill-nudge.sh", [], {cwd}) : ""
@@ -97,17 +96,20 @@ PowerShell で読む場合は [Console]::OutputEncoding = [Text.Encoding]::UTF8 
       }
       let state = sessions.get(event.sessionID)
       if (!state) {
-        state = {startup:run("inject-memory.sh", [memory], input, 20000)}
+        state = {startup:run("inject-memory.sh", [], input, 20000)}
         sessions.set(event.sessionID, state)
       }
       try {
-        add(await state.startup)
+        const startup = await state.startup
         if (state.id !== user.id) {
           input.prompt = user.content.filter(p => p.type === "text").map(p => p.text).join("\n")
           state.id = user.id
-          state.lookup = run("inject-memory.sh", [memory, "lookup"], input)
+          state.lookup = run("inject-memory.sh", ["lookup"], input)
         }
-        add(await state.lookup)
+        const lookup = await state.lookup
+        if (lookup.startsWith("<personal-memory-warning>")) sessions.delete(event.sessionID)
+        else add(startup)
+        add(lookup)
       } catch (error) {
         sessions.delete(event.sessionID)
         throw error

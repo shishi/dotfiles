@@ -114,19 +114,6 @@ class MemoryCLI(unittest.TestCase):
         self.assertEqual(packet.read_bytes(), truncated)
         self.assertEqual(self.cli("b", "heads", "style"), [])
 
-    def test_migrate_main(self):
-        folder = self.root / "repo"
-        subprocess.run(["git", "init", "-q", "-b", "main", folder], check=True)
-        (folder / "MEMORY.md").write_text("- [Core](CORE.md) — 方針", encoding="utf-8")
-        (folder / "CORE.md").write_text("<!-- decision: colors -->\n青色を使う", encoding="utf-8")
-        subprocess.run(["git", "-C", folder, "add", "CORE.md", "MEMORY.md"], check=True)
-        subprocess.run(["git", "-C", folder, "-c", "core.hooksPath=.git/nohooks",
-                        "-c", "user.email=test@example.org", "-c", "user.name=test",
-                        "commit", "--no-gpg-sign", "-qm", "test: save memory"], check=True)
-        self.assertEqual(self.cli("a", "migrate", folder)["added"], 3)
-        self.assertEqual(self.cli("a", "migrate", folder)["added"], 0)
-        self.assertEqual(self.cli("a", "heads", "global:colors")[0]["body"], "青色を使う")
-
     def test_collect_and_lookup_history(self):
         path = self.root / "plans"
         path.mkdir()
@@ -140,29 +127,59 @@ class MemoryCLI(unittest.TestCase):
         self.cli("a", "collect", config, project="other", ok=False)
         self.assertIn("同期設計の経緯", self.cli("a", "recall", text="同期設計の続きを")[0]["body"])
 
+    def test_multiple_history_names_are_only_for_search(self):
+        for project in ("before", "after", "other"):
+            self.cli("a", "decide", "style", text="choice " + project, project=project)
+        for options in ((), ("--all",)):
+            hits = self.cli("a", "--project", "after", "search", "choice", *options, project="before")
+            self.assertCountEqual([row["body"] for row in hits], ["choice before", "choice after"])
+        packet = self.root / "export"
+        self.cli("a", "--project", "after", "export", packet, project="before", ok=False)
+        self.assertFalse(packet.exists())
+
     def test_auto_lookup_is_opt_in_and_project_bound(self):
         import os
         note = self.root / "plan.md"
         note.write_text("作業資料の根拠", encoding="utf-8")
         self.cli("a", "ingest", "note", "plans", note)
-        folder = self.root / "repo"
-        subprocess.run(["git", "init", "-q", "-b", "main", folder], check=True)
-        (folder / "MEMORY.md").write_text("index", encoding="utf-8")
-        subprocess.run(["git", "-C", folder, "add", "MEMORY.md"], check=True)
-        subprocess.run(["git", "-C", folder, "-c", "user.email=test@example.org",
-                        "-c", "user.name=test", "commit", "--no-gpg-sign", "-qm", "test: index"], check=True)
+        env = {**os.environ, "HOME": str(self.root), "USERPROFILE": str(self.root)}
+        revision = json.loads(subprocess.check_output([sys.executable, CLI, "init"], env=env))["revision"]
+        patch = self.root / "patch"
+        projects = {"projects/demo.md": "# Demo", "projects/other.md": "# Other"}
+        patch.write_text(json.dumps({"base": revision, "changes": projects}), encoding="utf-8")
+        subprocess.run([sys.executable, CLI, "patch", revision, patch, "Add projects", *projects],
+                       env=env, capture_output=True, check=True)
         script = CLI.parents[1] / "hooks/lib/search-memory.py"
 
         def context(project, db):
             result = subprocess.run(
-                [sys.executable, "-B", script, folder, "main", "lookup", "projects/" + project + ".md", "never-match"],
-                env={**os.environ, "HOME": str(self.root), "USERPROFILE": str(self.root), "AGENT_HISTORY_DB": db}, input='{"prompt":"作業資料"}',
+                [sys.executable, "-B", script, "lookup", "projects/" + project + ".md", "directory:fixture"],
+                env={**env, "AGENT_HISTORY_DB": db}, input='{"prompt":"作業資料"}',
                 capture_output=True, encoding="utf-8", check=True)
             return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
         self.assertNotIn("作業資料の根拠", context("demo", ""))
         self.assertNotIn("作業資料の根拠", context("other", str(self.root / "a")))
         self.assertIn("作業資料の根拠", context("demo", str(self.root / "a")))
+
+    def test_history_timeout_keeps_personal_candidates(self):
+        import os
+        import shutil
+        env = {**os.environ, "HOME": str(self.root), "USERPROFILE": str(self.root)}
+        subprocess.run([sys.executable, CLI, "init"], env=env, capture_output=True, check=True)
+        script = self.root / "hooks/lib/search-memory.py"
+        shutil.copytree(CLI.parents[1] / "hooks/lib", script.parent)
+        slow = self.root / "bin/memory-sqlite"
+        slow.parent.mkdir()
+        slow.write_text("import time\ntime.sleep(5)\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-B", script, "lookup", "projects/demo.md", "local:demo"],
+            env={**env, "AGENT_HISTORY_DB": str(slow)}, input='{"prompt":"CORE"}',
+            capture_output=True, encoding="utf-8", check=True)
+        context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("CORE.md", context)
+        self.assertIn("打ち切", context)
+        self.assertNotIn("doctor", context)
 
     def test_backup_can_be_read_without_original(self):
         self.cli("a", "decide", "color", text="藍")

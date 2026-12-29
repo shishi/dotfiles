@@ -21,8 +21,10 @@ class PersonalMemoryTest(unittest.TestCase):
         self.m.setUp()
         self.home = Path(self.m.env["HOME"])
         self.m.env["USERPROFILE"] = str(self.home)
+        self.m.env.update(CODEX_HOME=str(self.home / ".codex"), CLAUDE_CONFIG_DIR=str(self.home / ".claude"),
+                          GHQ_ROOT=str(self.home / "repositories"), XDG_DATA_HOME=str(self.home / "data"),
+                          XDG_STATE_HOME=str(self.home / ".local/state"))
         self.m.env.pop("AGENT_HISTORY_DB", None)
-        self.link = self.home / ".codex/memory"
 
     def cmd(self, *args, input="", ok=True):
         res = subprocess.run(args, env=self.m.env, input=input, capture_output=True, encoding="utf-8")
@@ -38,7 +40,79 @@ class PersonalMemoryTest(unittest.TestCase):
         return result
 
     def hook(self, *args, **kwargs):
-        return self.cmd(decisions.BASH, HOOK, self.link, *args, **kwargs)
+        return self.cmd(decisions.BASH, HOOK, *args, **kwargs)
+
+    def test_init_creates_an_index_and_never_replaces_existing_memory(self):
+        self.m.repo.rename(self.home / "retired")
+        result = self.sql("init")
+        draft = self.home / "draft"
+        self.assertEqual(self.sql("checkout", draft)["revision"], result["revision"])
+        self.assertEqual({p.name for p in draft.iterdir()}, {"MEMORY.md", "CORE.md", "CONVENTIONS.md"})
+        self.assertIn("(CORE.md)", (draft / "MEMORY.md").read_text(encoding="utf-8"))
+        self.m.cli("set", decisions.KEY, "--scope", "global", value="Local.")
+        self.cmd(sys.executable, SQLITE, "init", ok=False)
+        self.assertEqual(self.m.cli("get", decisions.KEY), "Local.\n")
+        db = Path(result["db"])
+        db.rename(db.with_suffix(".saved"))
+        self.cmd(sys.executable, SQLITE, "init", ok=False)
+        self.assertFalse(db.exists())
+
+    def test_missing_store_does_not_read_git(self):
+        self.assertEqual(self.m.cli("get", decisions.KEY, status=2), "")
+        self.cmd(sys.executable, SQLITE, "status", ok=False)
+
+    def test_interrupted_installation_warns_without_initializing_over_saved_state(self):
+        state = self.home / ".local/state/agent-memory"
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        journal = state / "personal.sqlite3-journal"
+        journal.write_bytes(b"unfinished")
+        self.assertIn("personal-memory-warning", self.hook("lookup", input="{}"))
+        self.cmd(sys.executable, SQLITE, "init", ok=False)
+        self.assertEqual(journal.read_bytes(), b"unfinished")
+
+    def test_adoption_preserves_pending_work_and_other_locks(self):
+        for name, expected in (
+                ("memory-write.lock", "memory-write.lock"),
+                ("memory-write-state/handle.pending", "memory-write-state"),
+                ("memory-write-jobs.lock", "memory-write-jobs.lock"),
+                ("memory-write-jobs/1", "memory-write-jobs"),
+                ("memory-write-failed/job", "memory-write-failed"),
+                ("memory-write.lock.retired-other", "memory-write.lock.retired-"),
+                ("memory-write-retirement.other", "memory-write-retirement.")):
+            with self.subTest(name=name):
+                path = self.m.repo / ".git" / name
+                path.mkdir(parents=True)
+                failed = subprocess.run([sys.executable, SQLITE, "adopt", self.m.repo], env=self.m.env,
+                                        capture_output=True, encoding="utf-8")
+                self.assertTrue(path.is_dir())
+                path.rmdir()
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn(expected, failed.stderr)
+                self.assertIn("docs/memory-sqlite.md", failed.stderr)
+                self.assertFalse((self.home / ".local/state/agent-memory/personal.sqlite3").exists())
+        self.assertEqual(self.sql("adopt", self.m.repo)["decisions"], 1)
+
+    def test_adoption_stops_when_the_lock_was_replaced(self):
+        replace = """
+from pathlib import Path
+import runpy, sys
+cli, repo = sys.argv[1:]
+sys.path.insert(0, str(Path(cli).parent))
+sys.path.insert(0, str(Path(cli).parents[1] / "hooks/lib"))
+import personal_memory
+append = personal_memory.append
+def interrupt(*args):
+    lock = Path(repo) / ".git/memory-write.lock"
+    lock.rename(lock.with_suffix(".original"))
+    lock.mkdir()
+    return append(*args)
+personal_memory.append = interrupt
+sys.argv = [cli, "adopt", repo]
+runpy.run_path(cli, run_name="__main__")
+"""
+        self.cmd(sys.executable, "-c", replace, SQLITE, self.m.repo, ok=False)
+        self.assertTrue((self.m.repo / ".git/memory-write.lock").is_dir())
+        self.assertFalse((self.home / ".local/state/agent-memory/personal.sqlite3").exists())
 
     def test_setup_adopts_only_the_backed_up_clean_revision(self):
         rev = self.m.git("-C", self.m.repo, "rev-parse", "main").strip()
@@ -58,6 +132,7 @@ class PersonalMemoryTest(unittest.TestCase):
         rev = self.m.git("-C", self.m.repo, "rev-parse", "main").strip()
         self.m.write("CORE.md", "Uncommitted")
         self.adopt()
+        self.assertEqual((self.home / "retired/CORE.md").read_text(), "Uncommitted")
         status = self.sql("status")
         self.assertEqual((status["primary"], status["revision"], status["files"], status["decisions"]),
                          (True, rev, 5, 1))
@@ -67,9 +142,6 @@ class PersonalMemoryTest(unittest.TestCase):
 
     def test_startup_before_first_collection_excludes_replaced_files(self):
         self.adopt()
-        self.m.env.update(CODEX_HOME=str(self.home / ".codex"), CLAUDE_CONFIG_DIR=str(self.home / ".claude"),
-                          GHQ_ROOT=str(self.home / "repositories"), XDG_DATA_HOME=str(self.home / "data"),
-                          XDG_STATE_HOME=str(self.home / ".local/state"))
         cwd = self.home / "outside"
         folder = cwd / "docs/evidence"
         folder.mkdir(parents=True)
@@ -99,8 +171,12 @@ class PersonalMemoryTest(unittest.TestCase):
         patch.write_text(self.cmd(sys.executable, SQLITE, "diff", rev, draft, "shell.md"))
         Path(result["db"]).write_bytes(b"broken")
         self.assertIn("personal-memory-warning", self.hook("core", input="{}"))
+        warning = json.loads(self.hook("lookup", input='{"prompt":"shell"}'))["hookSpecificOutput"]
+        self.assertIn("personal-memory-warning", warning["additionalContext"])
+        self.assertNotIn("Use A.", warning["additionalContext"])
+        self.hook("search", "shell", ok=False)
         self.hook("lookup", "CORE.md", ok=False)
-        self.cmd(decisions.BASH, BIN / "memory-write-finish.sh", "--patch", self.m.repo,
+        self.cmd(sys.executable, SQLITE, "patch",
                  rev, patch, "memory: replacement", "shell.md", ok=False)
         self.assertEqual(rev, self.m.git("-C", self.m.remote, "rev-parse", "main").strip())
         self.assertTrue(patch.exists())
@@ -137,17 +213,18 @@ class PersonalMemoryTest(unittest.TestCase):
         patch = self.home / "patch"
         paths = ["shell.md", "extra.md"]
         patch.write_text(self.cmd(sys.executable, SQLITE, "diff", rev, draft, *paths))
-        save = [decisions.BASH, BIN / "memory-write-finish.sh", "--patch", self.link,
+        save = [sys.executable, SQLITE, "patch",
                 rev, patch, "memory: record experience"]
         self.cmd(*save, "shell.md", ok=False)
         self.assertEqual(self.sql("status")["revision"], rev)
         self.cmd(*save, *paths)
         self.assertIn("Added", self.hook("lookup", "extra.md"))
         self.cmd(*save, *paths, ok=False)
-        audit = json.loads(self.cmd(sys.executable, BIN / "memory-cases.py", "audit"))
+        cases = [sys.executable, BIN / "memory-cases.py", "--guidance-repo", self.m.remote]
+        audit = json.loads(self.cmd(*cases, "audit"))
         self.assertIn("New experience.", [x["excerpt"] for x in audit["catalog"]])
-        self.cmd(sys.executable, BIN / "memory-cases.py", "ack", audit["fingerprint"])
-        self.assertEqual(json.loads(self.cmd(sys.executable, BIN / "memory-cases.py", "audit"))["status"], "unchanged")
+        self.cmd(*cases, "ack", audit["fingerprint"])
+        self.assertEqual(json.loads(self.cmd(*cases, "audit"))["status"], "unchanged")
 
         saved = self.sql("status")["revision"]
         self.sql("restore", rev, "--base", saved)
@@ -166,7 +243,7 @@ class PersonalMemoryTest(unittest.TestCase):
         (draft / "shell.md").write_text(decisions.MARK + "Conflicting value.\n")
         patch = self.home / "patch"
         patch.write_text(self.cmd(sys.executable, SQLITE, "diff", rev, draft, "shell.md"))
-        self.cmd(decisions.BASH, BIN / "memory-write-finish.sh", "--patch", self.link,
+        self.cmd(sys.executable, SQLITE, "patch",
                  rev, patch, "memory: invalid", "shell.md", ok=False)
         self.assertEqual(self.sql("status")["revision"], rev)
 
@@ -185,6 +262,60 @@ class PersonalMemoryTest(unittest.TestCase):
             output = self.hook(mode, input=event)
             self.assertIn("Chosen.", output)
             self.assertNotIn("Other.", output)
+
+    def test_receiving_a_project_document_keeps_the_same_work_history(self):
+        project = self.home / "project"
+        self.m.git("init", "-q", project)
+        self.m.git("-C", project, "remote", "add", "origin", "https://github.com/team/demo.git")
+        self.sql("init")
+        event = json.dumps({"cwd": str(project), "prompt": "jasmine"})
+        before = self.hook("slug", input=event).strip()
+        collector = [sys.executable, BIN / "memory-collector"]
+        self.cmd(*collector, "enable")
+        log = self.home / ".claude/projects/demo/session.jsonl"
+        log.parent.mkdir(parents=True)
+
+        def append(text):
+            with log.open("a", encoding="utf-8") as stream:
+                print(json.dumps({"type": "assistant", "cwd": str(project), "message": {"content": text}}), file=stream)
+            self.assertEqual(json.loads(self.cmd(*collector, "once"))["added"], 1)
+
+        note = self.home / "note.md"
+        note.write_text("jasmine peer")
+        self.sql("--project", "github.com-team-demo", "ingest", "note", "tea", note)
+        append("jasmine first")
+        initial = self.hook("lookup", input=event)
+        self.assertIn("jasmine first", initial)
+        self.assertNotIn("jasmine peer", initial)
+        shared = self.home / "shared"
+        shared.mkdir(mode=0o700)
+        peer = self.home / "peer"
+        peer.mkdir()
+        self.m.write("projects/github.com-team-demo.md", "---\nrepository: github.com/team/demo\n---\nReceived.\n")
+        self.m.git("-C", self.m.repo, "add", ".")
+        self.m.commit()
+        for args in (("adopt", self.m.repo), ("sync-personal", shared)):
+            subprocess.run([sys.executable, SQLITE, *args], env={**self.m.env, "HOME": str(peer),
+                           "USERPROFILE": str(peer)}, capture_output=True, check=True)
+        self.sql("sync-personal", shared, "--receive-only")
+        startup = self.hook("project", input=event)
+        self.assertIn("Received.", startup)
+        self.assertIn("--project " + before, startup)
+        after = self.hook("slug", input=event).strip()
+        self.assertEqual(after, "github.com-team-demo")
+        self.assertIn("jasmine first", self.hook("lookup", input=event))
+        append("jasmine next")
+        original = self.sql("--project", before, "search", "jasmine")
+        self.assertCountEqual([row["body"] for row in original], ["jasmine first", "jasmine next"])
+        note.write_text("jasmine unrelated")
+        self.sql("--project", "elsewhere", "ingest", "note", "tea", note)
+        output = self.hook("lookup", input=event)
+        self.assertNotIn("jasmine unrelated", output)
+        hits = self.sql("--project", after, "--project", before, "search", "jasmine")
+        expected = ["jasmine first", "jasmine next", "jasmine peer"]
+        self.assertCountEqual([row["body"] for row in hits], expected)
+        for text in expected:
+            self.assertIn(text, output)
 
     def test_history_is_limited_to_identified_project_and_honors_opt_out(self):
         project = self.home / "project"
@@ -242,7 +373,7 @@ class PersonalMemoryTest(unittest.TestCase):
         queue.mkdir()
         (queue / "pending").write_text("unfinished")
         self.cmd(sys.executable, SQLITE, "adopt", self.m.repo, ok=False)
-        self.assertEqual(self.sql("status")["backend"], "git")
+        self.cmd(sys.executable, SQLITE, "status", ok=False)
         self.assertEqual((queue / "pending").read_text(), "unfinished")
 
 

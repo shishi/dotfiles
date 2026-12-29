@@ -135,9 +135,7 @@
       "Bash(git rebase:*)",
       "Bash(git cherry-pick:*)",
       "Bash(codex exec -s read-only:*)",
-      "Bash(codex exec -s workspace-write:*)",
-      "Bash(git -C ~/.claude/memory:*)",
-      "Bash(git -C ~/.agent-shared/memory:*)"
+      "Bash(codex exec -s workspace-write:*)"
     ],
     "defaultMode": "auto"
   },
@@ -171,15 +169,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.agent-shared/hooks/inject-memory.sh ~/.claude/memory core",
+            "command": "bash ~/.agent-shared/hooks/inject-memory.sh core",
             "timeout": 20,
-            "statusMessage": "個人記憶を同期・注入中..."
+            "statusMessage": "個人記憶を読み込み中..."
           },
           {
             "type": "command",
-            "command": "bash ~/.agent-shared/hooks/inject-memory.sh ~/.claude/memory project",
+            "command": "bash ~/.agent-shared/hooks/inject-memory.sh project",
             "timeout": 10,
-            "statusMessage": "プロジェクト記憶を注入中..."
+            "statusMessage": "プロジェクトの記憶を読み込み中..."
           }
         ]
       },
@@ -213,7 +211,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.agent-shared/hooks/inject-memory.sh ~/.claude/memory lookup",
+            "command": "bash ~/.agent-shared/hooks/inject-memory.sh lookup",
             "timeout": 10
           }
         ]
@@ -302,11 +300,6 @@
   },
   "language": "日本語",
   "sandbox": {
-    "filesystem": {
-      "allowWrite": [
-        "~/dev/src/github.com/shishi/agent-memory"
-      ]
-    },
     "excludedCommands": [
       "git:*",
       "gh:*",

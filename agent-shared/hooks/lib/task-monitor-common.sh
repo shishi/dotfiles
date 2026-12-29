@@ -124,7 +124,7 @@ tm_link_session() {
   [ "${AGENT_DELEGATED_SESSION:-}" != 1 ] || return 0
   [[ ${AGENT_RECOVERY_HOME:-} == "$HOME" ]] || return 0
   parent=${AGENT_RECOVERY_FILE%/*}
-  session=$(jq -r 'select(.agent_id == null and .parent_session_id == null) | .session_id // empty' <<<"$1")
+  session=$(jq -j 'select(.agent_id == null and .parent_session_id == null) | .session_id // empty' <<<"$1")
   if [[ $session =~ ^[a-zA-Z0-9_-]+$ && -O $parent && ! -L $parent && ! -L $AGENT_RECOVERY_FILE ]]; then
     (umask 077; printf '%s\n' "$session" > "$AGENT_RECOVERY_FILE")
   fi

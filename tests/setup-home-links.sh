@@ -51,7 +51,9 @@ case "$(uname -s)" in
     ;;
 esac
 mkdir -p "$DOTFILES/agent-shared/hooks/lib"
-cp "$REPO/agent-shared/bin/"{memory-sqlite,memory-collector,memory-write-lock.sh,memory_*.py} "$DOTFILES/agent-shared/bin/"
+cp "$REPO/agent-shared/bin/"{memory-sqlite,memory-decision,memory-collector,memory_*.py} "$DOTFILES/agent-shared/bin/"
+cp "$REPO/agent-shared/hooks/inject-memory.sh" "$DOTFILES/agent-shared/hooks/"
+cp "$REPO/agent-shared/hooks/lib/search-memory.py" "$DOTFILES/agent-shared/hooks/lib/"
 cp "$REPO/agent-shared/hooks/lib/"{git_bash.py,personal_memory.py,personal_sync.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
 cat >"$DOTFILES/agent-shared/bin/install-memory-collector.sh" <<'EOF'
 test -f "$HOME/.local/state/agent-memory/personal.active" || exit 1
@@ -189,9 +191,11 @@ fi
 chmod +x "$TMP/bin/ssh"
 . "$REPO/tests/setup-ssh-fixture.sh" || exit 1
 export GIT_SSH_VARIANT=ssh GIT_ALLOW_PROTOCOL=file:ssh
-for home in .claude .codex .agent-shared; do
-  ln -s "$MEMORY_DIR" "$HOME_DIR/$home/memory"
-done
+if [ "${1:-}" != --fresh-memory ]; then
+  for home in .claude .codex .agent-shared; do
+    ln -s "$MEMORY_DIR" "$HOME_DIR/$home/memory"
+  done
+fi
 
 # 実マシンの任意 integration は fixture の対象外。
 cat >"$TMP/hide-optional.sh" <<'EOF'
@@ -397,6 +401,75 @@ PY
 fi
 
 state="$HOME_DIR/.local/state/agent-memory"
+if [ "${1:-}" = --separate-copy ]; then
+  memory_sql adopt "$HOME_DIR/.agent-shared/memory" || exit 1
+  git clone -q "$MEMORY_DIR" "$TMP/copy" || exit 1
+  git -C "$TMP/copy" remote set-url origin "$(git -C "$MEMORY_DIR" remote get-url origin)" || exit 1
+  unlink "$HOME_DIR/.claude/memory" || exit 1
+  ln -s "$TMP/copy" "$HOME_DIR/.claude/memory" || exit 1
+  echo edited >"$TMP/copy/CORE.md"
+  run_setup || { cat "$TMP/setup.log"; exit 1; }
+  assert "the adopted checkout loses its link" test ! -L "$HOME_DIR/.agent-shared/memory"
+  assert "a separate checkout keeps its link" resolves_to "$HOME_DIR/.claude/memory" "$TMP/copy"
+  run_setup || { cat "$TMP/setup.log"; exit 1; }
+  assert "the same commit on another checkout does not authorize unlinking" resolves_to "$HOME_DIR/.claude/memory" "$TMP/copy"
+  assert "an uncommitted edit survives" grep -qx edited "$TMP/copy/CORE.md"
+  : >"$state/personal.active"
+  ln -s "$MEMORY_DIR" "$HOME_DIR/.agent-shared/memory" || exit 1
+  run_setup || { cat "$TMP/setup.log"; exit 1; }
+  assert "ambiguous older links are kept together" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
+  assert "an older adoption cannot distinguish another clone" resolves_to "$HOME_DIR/.claude/memory" "$TMP/copy"
+  unlink "$HOME_DIR/.agent-shared/memory" || exit 1
+  unlink "$HOME_DIR/.claude/memory" || exit 1
+  ln -s "$TMP/copy" "$HOME_DIR/.agent-shared/memory" || exit 1
+  run_setup || { cat "$TMP/setup.log"; exit 1; }
+  assert "one remaining checkout is not proof of its origin" resolves_to "$HOME_DIR/.agent-shared/memory" "$TMP/copy"
+  exit "$FAIL"
+fi
+if [ "${1:-}" = --manual-memory ]; then
+  export GIT_ALLOW_PROTOCOL=file
+  revision=$(git -C "$MEMORY_DIR" rev-parse main) || exit 1
+  backup_dir=$(mktemp -d "$HOME_DIR/before-adopt.XXXXXXXX") || exit 1
+  git -C "$MEMORY_DIR" bundle create "$backup_dir/memory.bundle" --all || exit 1
+  git -C "$MEMORY_DIR" bundle verify "$backup_dir/memory.bundle" || exit 1
+  head=$(git -C "$MEMORY_DIR" bundle list-heads "$backup_dir/memory.bundle" refs/heads/main) || exit 1
+  test "$head" = "$revision refs/heads/main" || exit 1
+  memory_sql adopt "$HOME_DIR/.agent-shared/memory" || exit 1
+  memory_sql status | jq -e --arg revision "$revision" '.primary and .revision == $revision and .files == 2 and .decisions == 0' || exit 1
+  mkdir "$TMP/other-directory" || exit 1
+  unlink "$HOME_DIR/.claude/memory" || exit 1
+  ln -s "$TMP/other-directory" "$HOME_DIR/.claude/memory" || exit 1
+  run_setup "$TMP/other-directory" || { cat "$TMP/setup.log"; exit 1; }
+  assert "manual adoption keeps its initial revision" test "$(memory_sql status | jq -ej .revision)" = "$revision"
+  assert "manual adoption removes the shared link" test ! -L "$HOME_DIR/.agent-shared/memory"
+  assert "manual adoption removes the Codex link" test ! -L "$HOME_DIR/.codex/memory"
+  assert "configuration alone does not identify a migration source" resolves_to "$HOME_DIR/.claude/memory" "$TMP/other-directory"
+  exit "$FAIL"
+fi
+if [ "${1:-}" = --fresh-memory ]; then
+  export GIT_ALLOW_PROTOCOL=file
+  MEMORY_DIR="$TMP/absent"
+  git init -q "$TMP/other" || exit 1
+  ln -s "$TMP/other" "$HOME_DIR/.codex/memory" || exit 1
+  if run_setup; then echo "unknown origin treated as a fresh installation"; exit 1; fi
+  test ! -e "$state/personal.active" || exit 1
+  git -C "$TMP/other" remote add origin https://github.com/example/other.git || exit 1
+  run_setup || { cat "$TMP/setup.log"; exit 1; }
+  test ! -e "$MEMORY_DIR" || exit 1
+  resolves_to "$HOME_DIR/.codex/memory" "$TMP/other" || exit 1
+  test -f "$HOME_DIR/registered" || exit 1
+  HOME="$HOME_DIR" python3 "$HOME_DIR/.agent-shared/bin/memory-decision" set editor --scope global <<<"Local choice" || exit 1
+  revision=$(memory_sql status | jq -ej 'select(.primary) | .revision') || exit 1
+  mkdir "$MEMORY_DIR" || exit 1
+  ln -s "$MEMORY_DIR" "$HOME_DIR/.claude/memory" || exit 1
+  run_setup || { cat "$TMP/setup.log"; exit 1; }
+  resolves_to "$HOME_DIR/.claude/memory" "$MEMORY_DIR" || { echo "removed unrelated link after init"; exit 1; }
+  test "$(memory_sql status | jq -ej .revision)" = "$revision" || exit 1
+  HOME="$HOME_DIR" python3 "$HOME_DIR/.agent-shared/bin/memory-decision" get editor | grep -Fxq "Local choice" || exit 1
+  HOME="$HOME_DIR" bash "$HOME_DIR/.agent-shared/hooks/inject-memory.sh" lookup CORE.md |
+    jq -e '.hookSpecificOutput.additionalContext | contains("Local choice")' || exit 1
+  exit 0
+fi
 if [ "${1:-}" = --memory ]; then
   revision=$(git -C "$FIXTURE_REMOTE" rev-parse HEAD) || exit 1
   os_name=$(uname -s) || exit 1
@@ -415,8 +488,40 @@ if [ "${1:-}" = --memory ]; then
 . "$BASH_ENV"
 alias ln=false
 EOF
-  run_setup "$MEMORY_DIR" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
+  old_revision=$(git -C "$MEMORY_DIR" rev-parse main) || exit 1
+  mkdir "$TMP/unrelated" || exit 1
+  unlink "$HOME_DIR/.claude/memory" || exit 1
+  ln -s "$TMP/unrelated" "$HOME_DIR/.claude/memory" || exit 1
+  if GIT_ALLOW_PROTOCOL=file run_setup; then echo "accepted a failed fetch"; exit 1; fi
+  grep -Fq "git fetch" "$TMP/setup.log" || { tail -8 "$TMP/setup.log"; exit 1; }
+  test ! -e "$state/personal.active" || exit 1
+  pending="$MEMORY_DIR/.git/memory-write-jobs/1"
+  mkdir -p "$pending" || exit 1
+  echo decision >"$pending/kind"
+  printf '%s\0' set editor --scope global >"$pending/args"
+  echo "Recovered choice" >"$pending/stdin"
+  if run_setup; then echo "accepted an incomplete save"; exit 1; fi
+  grep -Fxq "Recovered choice" "$pending/stdin" || exit 1
+  test ! -e "$state/personal.active" || exit 1
+  test "$(git -C "$MEMORY_DIR" rev-parse main)" = "$old_revision" || { echo "advanced a pending checkout"; exit 1; }
+  mv "$pending" "$TMP/preserved-pending" || exit 1
+  retired="$MEMORY_DIR/.git/memory-write-retirement.interrupted"
+  mkdir -p "$retired/lock" || exit 1
+  echo stopped >"$retired/lock/owner"
+  if run_setup; then echo "accepted an unfinished lock release"; exit 1; fi
+  test "$(git -C "$MEMORY_DIR" rev-parse main)" = "$old_revision" || exit 1
+  mv "$retired" "$TMP/preserved-retirement" || exit 1
+  grep -Fxq stopped "$TMP/preserved-retirement/lock/owner" || exit 1
+  ln -s "$MEMORY_DIR" "$TMP/alias" || exit 1
+  unlink "$HOME_DIR/.codex/memory" || exit 1
+  ln -s "$TMP/alias" "$HOME_DIR/.codex/memory" || exit 1
+  git -C "$TMP/unrelated" init -q || exit 1
+  run_setup "$TMP/moved-root" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
   check_memory "$TMP/first"
+  resolves_to "$HOME_DIR/.claude/memory" "$TMP/unrelated" || exit 1
+  unlink "$HOME_DIR/.claude/memory" || exit 1
+  test ! -L "$HOME_DIR/.codex/memory" || { echo "indirect migration link retained"; exit 1; }
+  resolves_to "$TMP/alias" "$MEMORY_DIR" || exit 1
   python3 -c 'import os, sys; os.mkdir(sys.argv[1], 0o700)' "$TMP/exchange" || exit 1
   check_sync() {
     HOME="$HOME_DIR" python3 "$HOME_DIR/.agent-shared/bin/memory-sqlite" sync-personal "$TMP/exchange" |
@@ -428,19 +533,28 @@ EOF
   git clone -q -b main "$state/pre-switch-$revision.bundle" "$TMP/restored" || exit 1
   test "$(git -C "$TMP/restored" rev-parse HEAD)" = "$revision" || exit 1
   check_documents "$TMP/restored" || exit 1
+  ln -s "$MEMORY_DIR" "$HOME_DIR/.agent-shared/memory" || exit 1
+  ln -s "$TMP/restored" "$HOME_DIR/.claude/memory" || exit 1
   mv "$MEMORY_DIR" "$TMP/retired" || exit 1
   # 起動時の再実行を一度だけ止め、本文も履歴展開が有効な Bash で検査する。
   cat >"$TMP/setup.bashrc" <<'EOF'
 . "$BASH_ENV"
 exec() { unset -f exec; }
 EOF
-  LC_ALL=C HISTSIZE=0 run_setup "$TMP/retired" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
+  LC_ALL=C HISTSIZE=0 run_setup "$MEMORY_DIR" false --noprofile --rcfile "$TMP/setup.bashrc" -iH || { cat "$TMP/setup.log"; exit 1; }
   if grep -F 'event not found' "$TMP/setup.log" >&2; then exit 1; fi
   check_memory "$TMP/interactive"
+  test ! -L "$HOME_DIR/.agent-shared/memory" || { echo "migration link still present"; exit 1; }
+  resolves_to "$HOME_DIR/.claude/memory" "$TMP/restored" || exit 1
+  ln -s "$TMP/retired" "$HOME_DIR/.codex/memory" || exit 1
   run_setup "$TMP/retired" || { cat "$TMP/setup.log"; exit 1; }
-  test ! -L "$HOME_DIR/.agent-shared/memory" || exit 1
+  test ! -L "$HOME_DIR/.codex/memory" || { echo "migration link still present"; exit 1; }
+  resolves_to "$HOME_DIR/.claude/memory" "$TMP/restored" || exit 1
   check_memory "$TMP/repeated"
   check_sync || exit 1
+  decision="$HOME_DIR/.agent-shared/bin/memory-decision"
+  HOME="$HOME_DIR" python3 "$decision" set editor --scope global <"$TMP/preserved-pending/stdin" || exit 1
+  HOME="$HOME_DIR" python3 "$decision" get editor | grep -Fxq "Recovered choice" || exit 1
   exit 0
 fi
 
@@ -479,7 +593,7 @@ rm "$MEMORY_DIR/local"
 assert "setup succeeds" run_setup
 assert "setup keeps private Git settings" test "$(home_git --get example.private)" = local
 assert "setup includes shared Git settings once" test "$(home_git --get-all example.shared)" = yes
-since() { HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" python3 "$DOTFILES/agent-shared/bin/memory-collector" status | jq -er 'select(.enabled and .failed==0) | .since'; }
+since() { HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" python3 "$DOTFILES/agent-shared/bin/memory-collector" status | jq -ej 'select(.enabled and .failed==0) | .since'; }
 assert "setup calls the startup installer" grep -Fxq "$(uname -s)" "$HOME_DIR/registered"
 assert "personal SQLite is readable" memory_sql checkout "$TMP/readback"
 assert "adoption preserves personal text" cmp "$TMP/readback/CORE.md" "$FIXTURE_REMOTE/CORE.md"
@@ -600,7 +714,7 @@ assert "Antigravity hook adapter is linked" resolves_to "$agy_config/hooks" "$DO
 for file in GEMINI.md hooks.json skills.json; do
   assert "Antigravity uses the tracked $file" resolves_to "$agy_config/$file" "$DOTFILES/antigravity/$file"
 done
-manifest_skills="$agy_config/$(jq -er '.entries[0].path' "$agy_config/skills.json")"
+manifest_skills="$agy_config/$(jq -ej '.entries[0].path' "$agy_config/skills.json")"
 assert "manifest resolves relative to Antigravity config" test "$manifest_skills" -ef "$HOME_DIR/.agent-shared/skills"
 for skill in agent-delegation review-gate; do
   assert "manifest exposes $skill" test -f "$manifest_skills/$skill/SKILL.md"

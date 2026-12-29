@@ -112,7 +112,7 @@ def location(path):
     return path.parent.resolve() / path.name
 
 
-def install(memory, state, live_checkout):
+def install(state, live_checkout):
     current = read(WORKTREE)
     managed = current
     if live_checkout:
@@ -124,33 +124,23 @@ def install(memory, state, live_checkout):
             managed = state["public"]
     saved = current if live_checkout or not state else state["settings"]
     live_path = location(LIVE).as_posix()
-    worktree_path = location(WORKTREE).as_posix()
-    managed_paths = state.get("managedPaths", {state.get("managedPath"): state.get("memoryRule")})
-    grants = {}
     old_rule = state.get("memoryRule")
     if LIVE.is_file():
         if not live_checkout:
             saved = read(LIVE)
+        managed_paths = state.get("managedPaths", {state.get("managedPath"): old_rule})
         old_rule = managed_paths.get(live_path)
-        if old_rule:
-            grants[live_path] = old_rule
     public = public_settings(managed)
     settings = restore(public, saved)
-    rule = "write_file(" + Path(memory).resolve().as_posix() + ")" if memory else None
-    permissions = settings.get("permissions") or {}
-    allow = permissions.get("allow") or []
-    if old_rule and old_rule != rule and old_rule in allow:
+    allow = (settings.get("permissions") or {}).get("allow") or []
+    if old_rule and old_rule in allow:
         allow.remove(old_rule)
-    if rule and rule not in allow:
-        allow.append(rule)
-        permissions["allow"] = allow
-        settings["permissions"] = permissions
-        old_rule = rule
     if settings != current:
         write(WORKTREE, settings)
-    grants[worktree_path] = rule if rule == old_rule else None
-    write(STATE, {"managedPaths": grants, "memoryRule": grants[worktree_path],
-                  "public": public, "settings": settings})
+    updated = {"public": public, "settings": settings}
+    if old_rule and not live_checkout and LIVE.is_file():
+        updated["managedPaths"] = {live_path: old_rule}
+    write(STATE, updated)
 
 
 def main():
@@ -158,7 +148,7 @@ def main():
     live_checkout = location(LIVE) == location(WORKTREE)
     state = read(STATE) if (live_checkout or mode == "install") and STATE.exists() else {}
     if mode == "install":
-        install(sys.argv[2], state, live_checkout)
+        install(state, live_checkout)
         return
 
     settings = read_object(sys.stdin.buffer)

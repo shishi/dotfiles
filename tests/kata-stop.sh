@@ -33,10 +33,10 @@ for cli in claude codex antigravity opencode; do
   echo '{"session_id":"child","agent_id":"worker"}' | bash "$root/agent-shared/hooks/kata-entry.sh" "$cli" >/dev/null
   test "$(cat "$AGENT_RECOVERY_FILE")" = "$cli"
 done
-echo '{"session_id":"resumed","source":"resume"}' | bash "$root/agent-shared/hooks/inject-memory.sh" "$work/absent" >/dev/null
+echo '{"session_id":"resumed","source":"resume"}' | bash "$root/agent-shared/hooks/inject-memory.sh" >/dev/null
 test "$(cat "$AGENT_RECOVERY_FILE")" = resumed
 mkdir "$work/isolated"
-echo '{"session_id":"test-session"}' | HOME="$work/isolated" bash "$root/agent-shared/hooks/inject-memory.sh" "$work/absent" >/dev/null
+echo '{"session_id":"test-session"}' | HOME="$work/isolated" bash "$root/agent-shared/hooks/inject-memory.sh" >/dev/null
 test "$(cat "$AGENT_RECOVERY_FILE")" = resumed
 unset AGENT_RECOVERY_FILE AGENT_RECOVERY_HOME
 record '{"session_id":"waiting","harness":"codex","run_id":"waiting","status":"running","required_checks":["input"]}'

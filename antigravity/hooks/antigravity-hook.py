@@ -91,13 +91,14 @@ def lookup(command, event):
 
         note = run_hook([command[0], hooks_dir / "skill-check-note.sh", "antigravity"], event)
         sys.stderr.write(note.stderr)
-        if cache is not None:
+        context = hook_text(result.stdout)
+        if cache is not None and not context.startswith("<personal-memory-warning>"):
             try:
                 cache.truncate(0)
                 cache.write(digest)
             except OSError:
                 pass
-        messages = (hook_text(result.stdout), hook_text(note.stdout))
+        messages = (context, hook_text(note.stdout))
         return system_message("\n".join(text for text in messages if text))
 
 

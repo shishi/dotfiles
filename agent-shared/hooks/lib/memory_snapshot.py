@@ -1,8 +1,6 @@
 """Read private memory at a fixed revision."""
 
 from dataclasses import dataclass
-import hashlib
-from functools import cache
 import os
 from pathlib import Path
 import re
@@ -11,7 +9,7 @@ import subprocess
 import sys
 
 import personal_memory as personal
-from git_bash import bash, tool
+from git_bash import tool
 
 LIB = Path(__file__).resolve().parent
 KEY = r"[a-z0-9][a-z0-9._-]*"
@@ -122,132 +120,13 @@ def decision_paths(index):
             and not path.startswith("archives/")}
 
 
-def revision(repo):
-    if personal.active():
-        with personal.connect() as db:
-            return personal.current(db)
-    return git(repo, "rev-parse", "--verify", "main^{commit}").strip()
-
-
-def resolve_repo():
-    if personal.active():
-        return str(personal.DATABASE)
-    resolver = Path(__file__).resolve().parents[2] / "bin/resolve-memory-dir.sh"
-    repo = subprocess.check_output([bash(), resolver], encoding="utf-8").rstrip("\r\n")
-    if os.name == "nt":
-        repo = subprocess.check_output([tool("cygpath"), "-am", repo], encoding="utf-8").rstrip("\r\n")
-    return repo
-
-
-def git(repo, *args):
-    return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.PIPE).decode("utf-8")
-
-
-def git_bodies(repo, snapshot, paths):
-    """Return what `git show snapshot:path` prints for each path.
-
-    Starting a git process costs tens of milliseconds on Windows, so blobs are read through
-    one cat-file batch instead of one git show per file. Anything that is not a blob falls
-    back to git show, so its output or failure stays the same.
-    """
-    batch = subprocess.run(["git", "-C", repo, "cat-file", "--batch"],
-                           input="".join(f"{snapshot}:{path}\n" for path in paths).encode("utf-8"),
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
-    bodies = {}
-    offset = 0
-    for path in paths:
-        end = batch.index(b"\n", offset)
-        # "<oid> <type> <size>" is followed by the content; a missing object has no content.
-        header = batch[offset:end].rsplit(b" ", 2)
-        offset = end + 1
-        if len(header) == 3 and header[2].isdigit():
-            start, offset = offset, offset + int(header[2]) + 1
-            if offset > len(batch):
-                raise ValueError(f"記憶 snapshot の読み取りが途中で切れました: {path}")
-            if header[1] == b"blob":
-                bodies[path] = batch[start:offset - 1].decode("utf-8")
-                continue
-        bodies[path] = git(repo, "show", f"{snapshot}:{path}")
-    return bodies
-
-
-STATE = personal.STATE
-
-
-def active_paths(repo):
-    name = hashlib.sha256(os.fsencode(Path(repo).resolve())).hexdigest()
-    return STATE / "active" / name, STATE / "active" / (name + ".sqlite3")
-
-
-def sqlite_bodies(database, repo, snapshot, paths):
-    import sqlite3
-    from compression import zstd
-    from contextlib import closing
-
-    with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-        rows = db.execute("""
-            SELECT e.source, b.compressed FROM events e JOIN bodies b ON b.number=e.body
-            WHERE e.project='legacy' AND e.kind='memory'
-        """)
-        wanted = set(paths)
-        bodies = {}
-        for source, compressed in rows:
-            revision, _, path = source.partition(":")
-            if revision != snapshot:
-                return None
-            if path in wanted:
-                bodies[path] = zstd.decompress(compressed)
-    tree = git(repo, "ls-tree", "-rz", snapshot)
-    objects = {name: info.split()[-1] for info, name in
-               (entry.split("\t", 1) for entry in tree.split("\0") if entry)}
-    for path in wanted:
-        data = bodies[path]
-        oid = objects[path]
-        header = f"blob {len(data)}\0".encode()
-        if hashlib.new("sha1" if len(oid) == 40 else "sha256", header + data).hexdigest() != oid:
-            raise ValueError("記憶の本文が確定版と一致しません。")
-    return {path: bodies[path].decode() for path in paths}
-
-
-def refresh(repo):
-    cli = Path(__file__).resolve().parents[2] / "bin/memory-sqlite"
-    subprocess.run([sys.executable, cli, "refresh", repo], check=True, stdout=subprocess.DEVNULL)
-
-
-def pinned_command(repo, snapshot, path):
-    if personal.active() or active_paths(repo)[0].is_file():
-        return shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), repo, snapshot, path])
-    return shlex.join(["git", "-C", repo, "show", f"{snapshot}:{path}"])
-
-
-def read_bodies(repo, snapshot, paths):
-    if personal.active():
-        with personal.connect() as db:
-            return personal.read(db, snapshot, paths)
-    marker, database = active_paths(repo)
-    if marker.is_file():
-        try:
-            bodies = sqlite_bodies(database, repo, snapshot, paths)
-            if bodies is None and git(repo, "rev-parse", "main").strip() == snapshot:
-                rejected = database.with_suffix(".rejected")
-                if rejected.is_file() and rejected.read_text(encoding="ascii") == snapshot:
-                    print("秘密情報の疑いで SQLite に移せなかった版です。Git の確定版を検査して読みます。", file=sys.stderr)
-                    return git_bodies(repo, snapshot, paths)
-                refresh(repo)
-                bodies = sqlite_bodies(database, repo, snapshot, paths)
-            if bodies is not None:
-                return bodies
-        except Exception as exc:
-            print(f"SQLite から取得できないため Git の確定版を読みます ({type(exc).__name__})。", file=sys.stderr)
-    return git_bodies(repo, snapshot, paths)
+def pinned_command(snapshot, path):
+    return shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), snapshot, path])
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--refresh":
-        if active_paths(sys.argv[2])[0].is_file():
-            refresh(sys.argv[2])
-    elif sys.argv[1] == "--command":
-        print(pinned_command(*sys.argv[2:]))
-    else:
-        repo, snapshot, path = sys.argv[1:]
-        sys.stdout.buffer.write(read_bodies(repo, snapshot, [path])[path].encode())
+    snapshot, path = sys.argv[1:]
+    with personal.connect() as db:
+        text = personal.read(db, snapshot, [path])[path]
+    scan(text)
+    sys.stdout.buffer.write(text.encode())

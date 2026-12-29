@@ -28,7 +28,6 @@ class Fixture(unittest.TestCase):
         self.claude = self.home / ".claude/projects/example/conversation/subagents/agent-child.jsonl"
         self.env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
                         XDG_STATE_HOME=str(self.home / ".local/state"), GHQ_ROOT=str(self.home / "dev/src"),
-                        AGENT_MEMORY_DIR=str(self.home / ".agent-shared/memory"),
                         CODEX_HOME=str(self.home / ".codex"), CLAUDE_CONFIG_DIR=str(self.home / ".claude"))
         self.env.pop("AGENT_HISTORY_DB", None)
         self.env["XDG_DATA_HOME"] = str(self.home / ".local/share")
@@ -642,6 +641,424 @@ class Collector(Fixture):
         self.assertCountEqual([e[2] for e in self.events()], ["tail", "先頭"])
         self.assertEqual(self.collect("status")["failed"], 0)
 
+    def select_project(self, name):
+        subprocess.run(["git", "-C", self.repo, "config", "agentMemory.projectId", name],
+                       env=self.env, check=True)
+
+    def test_manually_imported_transcripts_do_not_choose_the_automatic_project(self):
+        from hashlib import sha256
+        project = sha256(os.fsencode(self.repo)).hexdigest()
+        log = self.claude.parents[2] / "demo.jsonl"
+        self.write(log, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "jasmine"}})
+        sql = [sys.executable, BIN / "memory-sqlite", "--project"]
+        subprocess.run([*sql, "archive", "ingest", "claude", "claude/demo.jsonl", log],
+                       env=self.env, check=True, capture_output=True)
+        self.assertEqual(self.collect("once")["added"], 1)
+        for target in ("archive", project):
+            result = subprocess.check_output([*sql, target, "search", "jasmine"], env=self.env)
+            self.assertEqual([r["body"] for r in json.loads(result)], ["jasmine"])
+
+    def test_unchanged_material_stays_in_its_project_when_a_directory_is_reused(self):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("first")
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
+        self.collect("once")
+        custom = self.home / "custom/summary.md"
+        config = self.home / ".config/agent-memory/materials.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps([{"cwd": str(self.repo), "path": str(custom)}]))
+        files = [custom, self.repo / "docs/evidence/summary.md"]
+        for file in files:
+            file.parent.mkdir(parents=True)
+            file.write_text("old")
+        self.assertEqual(self.collect("once")["added"], 2)
+        saved = self.events()
+        self.select_project("second")
+        for file in files:
+            file.touch()
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertEqual(self.events(), saved)
+        for file in files:
+            replacement = file.with_suffix(".new")
+            replacement.write_bytes(file.read_bytes())
+            replacement.replace(file)
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertEqual(self.events(), saved)
+        for file in files:
+            file.write_text("changed")
+        self.assertEqual(self.collect("once")["added"], 2)
+        self.assertCountEqual([text for project, _, text in self.events() if project != saved[0][0]],
+                              ["changed", "changed"])
+
+    def test_upgrade_does_not_claim_a_manual_import_when_the_collector_failed(self):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("current")
+        log = self.claude.parents[2] / "demo.jsonl"
+        self.write(log, *({"type": "assistant", "cwd": str(self.repo), "message": {"content": f"jasmine {i}"}}
+                          for i in range(256)))
+        subprocess.run([sys.executable, BIN / "memory-sqlite", "--project", "archive", "ingest", "claude",
+                        "claude/demo.jsonl", log], check=True, env=self.env, capture_output=True)
+        complete = log.read_bytes()
+        log.write_bytes(complete.splitlines()[0] + b'\n{"type":')
+        self.assertEqual(self.collect("once", code=1)["added"], 0)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE IF EXISTS collected_items")
+        log.write_bytes(complete)
+        self.assertEqual(self.collect("once")["added"], 256)
+        self.assertEqual(len(self.events()), 512)
+        self.assertEqual(self.collect("once")["added"], 0)
+
+    def test_upgrade_keeps_a_short_import_under_another_repository_id_separate(self):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("archive")
+        hook = BIN.parent / "hooks/inject-memory.sh"
+        archive = subprocess.check_output([shutil.which("bash"), hook, "slug"], cwd=self.repo, env=self.env,
+                                          stdin=subprocess.DEVNULL, encoding="utf-8").strip()
+        self.select_project("current")
+        log = self.claude.parents[2] / "demo.jsonl"
+        self.write(log, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "jasmine"}})
+        subprocess.run([sys.executable, BIN / "memory-sqlite", "--project", archive, "ingest", "claude",
+                        "claude/demo.jsonl", log], check=True, env=self.env, capture_output=True)
+        complete = log.read_bytes()
+        log.write_bytes(complete + b'{"type":')
+        self.assertEqual(self.collect("once", code=1)["added"], 0)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE IF EXISTS collected_items")
+        log.write_bytes(complete)
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertEqual([text for key, _, text in self.events() if key != archive], ["jasmine"])
+
+    def register_opencode_sessions(self, *roots):
+        path = self.home / ".local/share/opencode/opencode.db"
+        path.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript("""
+                CREATE TABLE session_v2(id,directory,time_created,parent_id,fork_session_id);
+                CREATE TABLE session_message(id,session_id,type,time_created,data);
+                CREATE TABLE session_part(message_id,session_id,ordinal,type,time_created,data);
+            """)
+            for root in roots:
+                db.execute("INSERT INTO session_v2 VALUES (?,?,?,NULL,NULL)",
+                           (root.name, str(root), int(time.time() * 1000) + 1))
+
+    def test_upgrade_keeps_a_moved_folder_and_a_recreated_copy_in_the_previous_project(self):
+        self.check_workspace_copy(upgrade=True)
+
+    def test_collection_distinguishes_copies_in_separate_workspaces(self):
+        self.check_workspace_copy(upgrade=False)
+
+    def check_workspace_copy(self, *, upgrade):
+        other = self.repo.parent / "other"
+        for root in (self.repo, other):
+            subprocess.run(["git", "init", "-q", root], env=self.env, check=True)
+            subprocess.run(["git", "-C", root, "config", "agentMemory.projectId", "shared"],
+                           env=self.env, check=True)
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
+        self.register_opencode_sessions(other)
+        self.collect("once")
+        original = (self.repo if upgrade else other) / "docs/evidence/summary.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("shared template")
+        self.assertEqual(self.collect("once")["added"], 1)
+        saved = self.events()
+        if upgrade:
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute("DROP TABLE IF EXISTS collected_items")
+            moved = other / original.relative_to(self.repo)
+            moved.parent.parent.mkdir()
+            original.parent.rename(moved.parent)
+            original = moved
+        self.select_project("separate")
+        copy = self.repo / "docs/evidence/summary.md"
+        copy.parent.mkdir(parents=True)
+        shutil.copyfile(original, copy)
+        if upgrade:
+            self.assertEqual(self.collect("once")["added"], 0)
+            self.assertEqual(self.events(), saved)
+        else:
+            self.assertEqual(self.collect("once")["added"], 1)
+            self.assertEqual(len({key for key, _, text in self.events() if text == "shared template"}), 2)
+        self.assertEqual(self.collect("once")["added"], 0)
+
+    def test_upgrade_locates_materials_without_a_transcript_offset(self):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("first")
+        other = self.repo.parent / "other"
+        other.mkdir()
+        self.register_opencode_sessions(self.repo, other)
+        self.collect("once")
+        note = self.repo / "docs/evidence/summary.md"
+        unrelated = other / "docs/evidence/summary.md"
+        for file, text in ((note, "workshop"), (unrelated, "different")):
+            file.parent.mkdir(parents=True)
+            file.write_text(text)
+        self.assertEqual(self.collect("once")["added"], 2)
+        saved = self.events()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE IF EXISTS collected_items")
+        self.select_project("second")
+        replacement = note.with_suffix(".new")
+        replacement.write_bytes(note.read_bytes())
+        replacement.replace(note)
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertEqual(self.events(), saved)
+        note.write_text("changed")
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertCountEqual([text for _, _, text in self.events()], ["workshop", "different", "changed"])
+
+    def test_upgrade_keeps_history_available_when_personal_memory_is_unreadable(self):
+        self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "old"}})
+        self.assertEqual(self.collect("once")["added"], 1)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE IF EXISTS collected_items")
+        subprocess.run([sys.executable, BIN / "memory-sqlite", "init"], env=self.env, check=True,
+                       capture_output=True)
+        personal = self.db.with_name("personal.sqlite3")
+        personal.write_bytes(b"unreadable database")
+        self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "next"}})
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertCountEqual([text for _, _, text in self.events()], ["old", "next"])
+        self.assertEqual(personal.read_bytes(), b"unreadable database")
+
+    def test_upgrade_keeps_a_replaced_directory_in_its_original_project(self):
+        self.check_replaced_directory(shared=False)
+
+    def test_upgrade_keeps_a_replaced_directory_with_multiple_workspaces(self):
+        self.check_replaced_directory(shared=True)
+
+    def check_replaced_directory(self, *, shared):
+        other = self.repo.parent / "other"
+        other.mkdir()
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("first")
+        if shared:
+            (other / "docs/evidence").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", other], env=self.env, check=True)
+            subprocess.run(["git", "-C", other, "config", "agentMemory.projectId", "first"],
+                           env=self.env, check=True)
+        for repo in (self.repo, other):
+            self.write(self.codex.with_name(repo.name + ".jsonl"),
+                       {"type": "session_meta", "payload": {"cwd": str(repo)}})
+        self.collect("once")
+        note = self.repo / "docs/evidence/summary.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("previous")
+        self.assertEqual(self.collect("once")["added"], 1)
+        saved = self.events()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE IF EXISTS collected_items")
+        self.select_project("second")
+        note.parent.rename(note.parent.with_name("previous"))
+        note.parent.mkdir()
+        note.write_text("previous")
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertEqual(self.events(), saved)
+        note.write_text("new version")
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertEqual([text for key, _, text in self.events() if key != saved[0][0]], ["new version"])
+
+    def test_upgrade_keeps_an_ambiguous_copy_in_its_project_until_explicit_import(self):
+        other = self.repo.parent / "other"
+        for repo in (self.repo, other):
+            subprocess.run(["git", "init", "-q", repo], env=self.env, check=True)
+            subprocess.run(["git", "-C", repo, "config", "agentMemory.projectId", "same"],
+                           env=self.env, check=True)
+            self.write(self.codex.with_name(repo.name + ".jsonl"),
+                       {"type": "session_meta", "payload": {"cwd": str(repo)}})
+        self.collect("once")
+        note = self.repo / "docs/evidence/summary.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("shared template")
+        self.assertEqual(self.collect("once")["added"], 1)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE IF EXISTS collected_items")
+        subprocess.run(["git", "-C", other, "config", "agentMemory.projectId", "different"],
+                       env=self.env, check=True)
+        new = other / "docs/evidence/summary.md"
+        new.parent.mkdir(parents=True)
+        new.write_bytes(note.read_bytes())
+        note.unlink()
+        saved = self.events()
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertEqual(self.events(), saved)
+        project = subprocess.check_output([shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", "slug"],
+                                          cwd=other, env=self.env, stdin=subprocess.DEVNULL, encoding="utf-8").strip()
+        result = subprocess.check_output([sys.executable, BIN / "memory-sqlite", "--project", project,
+                                          "ingest", "note", "template", new], env=self.env)
+        self.assertEqual(json.loads(result)["added"], 1)
+        self.assertEqual(len({key for key, _, text in self.events() if text == "shared template"}), 2)
+        self.assertEqual(self.collect("once")["added"], 0)
+
+    def test_upgrade_after_interruption_can_resume_or_reread_the_prefix(self):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("first")
+        rows = [{"type": "assistant", "cwd": str(self.repo), "message": {"content": f"old {i}"}}
+                for i in range(256)]
+        self.write(self.claude, *rows[:128])
+        self.assertEqual(self.collect("once")["added"], 128)
+        original = self.claude.read_text(encoding="utf-8")
+        self.claude.write_text(original.replace('{"type":', '{ "type":'), encoding="utf-8")
+        self.write(self.claude, *rows[128:])
+        with self.claude.open("a", encoding="utf-8") as stream:
+            stream.write('{"type":"assistant","message":{"content":"new')
+        self.assertEqual(self.collect("once", code=1)["failed"], 1)
+        saved = self.events()
+        self.assertEqual(len(saved), 256)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DROP TABLE IF EXISTS collected_items")
+        self.select_project("second")
+        with self.claude.open("a", encoding="utf-8") as stream:
+            stream.write('"}}\n')
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertEqual([text for key, _, text in self.events() if key != saved[0][0]], ["new"])
+        self.assertEqual(self.collect("once")["added"], 0)
+
+    def test_upgrade_keeps_manual_material_versions_separate(self):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("current")
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
+        self.collect("once")
+        custom = self.home / "custom.md"
+        config = self.home / ".config/agent-memory/materials.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps([{"cwd": str(self.repo), "path": str(custom)}]))
+        files = [custom, self.repo / "docs/evidence/summary.md"]
+        for file in files:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("old")
+        self.assertEqual(self.collect("once")["added"], 2)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            sources = list(db.execute("SELECT source FROM events WHERE kind='note' ORDER BY source"))
+            db.execute("DROP TABLE IF EXISTS collected_items")
+        for file, (source,) in zip(files, sources, strict=True):
+            file.write_text("updated")
+            subprocess.run([sys.executable, BIN / "memory-sqlite", "--project", "archive", "ingest", "note",
+                            source, file], check=True, env=self.env, capture_output=True)
+        self.assertEqual(self.collect("once")["added"], 2)
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertCountEqual([text for p, _, text in self.events() if p != "archive"],
+                              ["old", "old", "updated", "updated"])
+
+    def test_retry_after_a_partial_save_does_not_copy_the_committed_messages(self):
+        self.retry_partial_save(upgrade=False)
+
+    def test_upgrade_after_a_partial_save_recovers_the_committed_messages(self):
+        self.retry_partial_save(upgrade=True)
+
+    def retry_partial_save(self, *, upgrade):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("first")
+        self.write(self.claude, *({"type": "assistant", "cwd": str(self.repo), "message": {"content": f"old {i}"}}
+                                   for i in range(256)))
+        with self.claude.open("a") as stream:
+            stream.write('{"type":"user","message":{"content":"new')
+        self.assertEqual(self.collect("once", code=1)["failed"], 1)
+        saved = self.events()
+        self.assertEqual(len(saved), 256)
+        if upgrade:
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute("DROP TABLE IF EXISTS collected_items")
+        self.select_project("second")
+        with self.claude.open("a") as stream:
+            stream.write('"}}\n')
+        self.assertEqual(self.collect("once")["added"], 1)
+        current = [event for event in self.events() if event[0] != saved[0][0]]
+        self.assertEqual([text for _, _, text in current], ["new"])
+        self.assertCountEqual(self.events(), saved + current)
+        self.assertEqual(self.collect("once")["added"], 0)
+
+    def test_a_new_project_cannot_collect_the_previous_lines_at_the_same_path(self):
+        from hashlib import sha256
+        old = sha256(os.fsencode(self.repo)).hexdigest()
+        self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "jasmine first"}})
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertEqual(self.events(), [(old, "assistant", "jasmine first")])
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", "https://github.com/team/other.git"],
+                       env=self.env, check=True)
+        sql = [sys.executable, BIN / "memory-sqlite"]
+        subprocess.run([*sql, "init"], env=self.env, capture_output=True, check=True)
+        self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "jasmine next"}})
+        result = self.collect("once")
+        self.assertEqual((result["accepted"], result["added"]), (1, 1))
+        archive = self.claude.with_suffix(".jsonl.zst")
+        archive.write_bytes(zstd.compress(self.claude.read_bytes()))
+        self.claude.unlink()
+        self.assertEqual(self.collect("once")["added"], 0)
+        output = subprocess.check_output([shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", "lookup"],
+                                         input=json.dumps({"cwd": str(self.repo), "prompt": "jasmine"}),
+                                         env=self.env, encoding="utf-8")
+        self.assertIn("jasmine next", output)
+        self.assertNotIn("jasmine first", output)
+        manual = subprocess.check_output([*sql, "--project", old, "search", "jasmine"], env=self.env)
+        self.assertEqual([r["body"] for r in json.loads(manual)], ["jasmine first"])
+
+    def test_opencode_updates_stay_with_the_message_when_the_directory_is_reused(self):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        self.select_project("previous")
+        note = self.home / "imported.md"
+        note.write_text("imported")
+        subprocess.run([sys.executable, BIN / "memory-sqlite", "--project", "manual", "ingest", "note",
+                        "opencode:s:m:1", note], env=self.env, check=True, capture_output=True)
+        path = self.home / ".local/share/opencode/opencode.db"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript("""
+                CREATE TABLE session_v2(id,directory,time_created,parent_id,fork_session_id);
+                CREATE TABLE session_message(id,session_id,type,time_created,data);
+                CREATE TABLE session_part(message_id,session_id,ordinal,type,time_created,data);
+                INSERT INTO session_part VALUES ('m','s',1,'text',0,'{"text":"first"}');
+            """)
+            with db:
+                db.execute("INSERT INTO session_v2 VALUES ('s',?,?,NULL,NULL)",
+                           (str(self.repo), int(time.time() * 1000) + 1))
+            self.assertEqual(self.collect("once")["added"], 1)
+            previous, = [key for key, _, text in self.events() if text == "first"]
+            self.assertNotEqual(previous, "manual")
+            self.select_project("next")
+            with db:
+                db.execute("UPDATE session_part SET data=?", (json.dumps({"text": "first updated"}),))
+                db.execute("INSERT INTO session_part VALUES ('m','s',2,'text',0,?)", (json.dumps({"text": "next"}),))
+            self.assertEqual(self.collect("once")["added"], 2)
+        self.assertCountEqual([text for project, _, text in self.events() if project == previous],
+                              ["first", "first updated"])
+        self.assertEqual([text for project, _, text in self.events() if project not in (previous, "manual")], ["next"])
+
+    def test_replaying_a_session_keeps_old_items_in_the_original_project(self):
+        root = self.home / ".gemini/antigravity-cli"
+        log = root / "brain/demo/.system_generated/logs/transcript_full.jsonl"
+        event = dict(created_at="2099-01-01T00:00:00Z", type="USER_INPUT")
+        self.write(log, dict(event, step_index=1, content="first"))
+        with closing(sqlite3.connect(root / "conversation_summaries.db")) as db, db:
+            db.execute("CREATE TABLE conversation_summaries(conversation_id,workspace_uris,parent_conversation_id)")
+            db.execute("INSERT INTO conversation_summaries VALUES ('demo',?,NULL)", (json.dumps([self.repo.as_uri()]),))
+        self.assertEqual(self.collect("once")["added"], 1)
+        original = self.events()[0]
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        subprocess.run(["git", "-C", self.repo, "config", "agentMemory.projectId", "other"], env=self.env, check=True)
+        self.write(log, dict(event, step_index=2, content="second"))
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertIn(original, self.events())
+        self.assertEqual({item[2] for item in self.events() if item[0] != original[0]}, {"second"})
+
+    def test_history_keeps_its_project_when_personal_memory_starts(self):
+        def run(*args):
+            return subprocess.check_output(args, cwd=self.repo, env=self.env, stdin=subprocess.DEVNULL, encoding="utf-8")
+
+        run("git", "init", "-q")
+        run("git", "remote", "add", "origin", "https://github.com/team/example.git")
+        self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "jasmine"}})
+        self.assertEqual(self.collect("once")["added"], 1)
+        sql = [sys.executable, BIN / "memory-sqlite"]
+        run(*sql, "init")
+        slug = run(shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", "slug").strip()
+        hits = json.loads(run(*sql, "--project", slug, "search", "jasmine"))
+        self.assertEqual([row["body"] for row in hits], ["jasmine"])
+        self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "tea"}})
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertEqual(self.events(), [(slug, "assistant", "jasmine"), (slug, "assistant", "tea")])
+
     def test_slug_uses_adopted_memory_when_checkout_is_gone(self):
         old = self.home / "old"
         def run(*args, **kwargs):
@@ -657,7 +1074,7 @@ class Collector(Fixture):
         run("git", "-C", self.repo, "config", "agentMemory.projectId", "demo")
         self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "jasmine"}})
         self.collect("once")
-        slug = run(shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", self.env["AGENT_MEMORY_DIR"], "slug",
+        slug = run(shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", "slug",
                    input=json.dumps({"cwd": str(self.repo)})).strip()
         self.assertTrue(slug.startswith("repo-"))
         self.assertEqual(self.events(), [(slug, "assistant", "jasmine")])

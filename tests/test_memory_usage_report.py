@@ -8,19 +8,6 @@ import tempfile
 import unittest
 
 
-# 実行したエージェントの印をテストの間だけ消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
-_AGENT_MARKERS = {}
-
-
-def setUpModule():
-    for name in ("CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID"):
-        if name in os.environ:
-            _AGENT_MARKERS[name] = os.environ.pop(name)
-
-
-def tearDownModule():
-    os.environ.update(_AGENT_MARKERS)
-
 sys.dont_write_bytecode = True
 
 source = Path(__file__).resolve().parents[1] / "agent-shared/bin/memory-usage-report.py"
@@ -39,16 +26,9 @@ class MemoryUsageReportTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         root = Path(self.directory.name)
-        self.repo = root / "memory"
-        (self.repo / "projects").mkdir(parents=True)
-        for path, body in {"MEMORY.md": "# Memory Index\n", "CORE.md": "core\n", "a.md": "alpha\n",
-                           "b.md": "bravo\n", "projects/p.md": "project\n", "rare.md": "x" * 40}.items():
-            (self.repo / path).write_bytes(body.encode("utf-8"))
-        for command in (["init", "-q", "-b", "main"], ["add", "-A"],
-                        ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                         "commit", "--no-gpg-sign", "-qm", "fixture"]):
-            subprocess.run(["git", "-C", str(self.repo), *command], check=True)
-        self.commit = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "main"], text=True).strip()
+        self.documents = {"MEMORY.md": "# Memory Index\n", "CORE.md": "core\n", "a.md": "alpha\n",
+                          "b.md": "bravo\n", "projects/p.md": "project\n", "rare.md": "x" * 40}
+        self.revision = "0123456789abcdef0123456789abcdef01234567"
         self.claude = root / "claude"
         self.codex = root / "codex"
         self.claude.mkdir()
@@ -60,17 +40,26 @@ class MemoryUsageReportTest(unittest.TestCase):
     def write_jsonl(self, path, records):
         path.write_text("\n".join(json.dumps(record, ensure_ascii=False) for record in records) + "\n", encoding="utf-8")
 
-    @unittest.skipIf(usage.zstd is None, "Python does not support zstd")
-    def test_report_after_removing_the_migration_source(self):
+    def test_report_reads_the_requested_sqlite_revision(self):
         home = Path(self.directory.name)
         env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
-        subprocess.run([sys.executable, source.with_name("memory-sqlite"), "adopt", self.repo],
-                       env=env, check=True, capture_output=True)
-        self.repo.rename(home / "retired")
-        result = subprocess.run([sys.executable, source, "--json", "sqlite", self.commit],
-                                env=env, capture_output=True, text=True)
+        library = source.parents[1] / "hooks/lib"
+        setup = r"""import os, sys
+os.umask(0o077)
+sys.path.insert(0, sys.argv[1])
+import personal_memory
+personal_memory.adopt("original", {"MEMORY.md": "# Memory Index\n", "a.md": "alpha\n"}, lambda: None)
+with personal_memory.connect(write=True) as db:
+    personal_memory.append(db, "newer", {"MEMORY.md": "# Changed Index\n", "b.md": "bravo\n"}, "new revision")
+"""
+        subprocess.run([sys.executable, "-B", "-c", setup, str(library)], env=env, check=True)
+        batch = home / "batch"
+        result = subprocess.run([sys.executable, "-B", source, "--review-batch", batch, "--json", "original"],
+                                env=env, capture_output=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)["index_chars"], len("# Memory Index\n"))
+        report = json.loads(result.stdout)
+        self.assertEqual((report["revision"], report["index_chars"], set(report["files"])), ("original", 15, {"a.md"}))
+        self.assertTrue((batch / "checkpoint.json").is_file())
 
     def test_review_window_resumes_after_verified_prefix_and_retains_partial_line(self):
         path = self.claude / "session.jsonl"
@@ -99,7 +88,7 @@ class MemoryUsageReportTest(unittest.TestCase):
         self.write_jsonl(claude, [old])
         self.write_jsonl(codex, [{"type": "response_item", "payload": {
             "type": "message", "role": "user", "content": [{"type": "input_text", "text": "Codex preference"}]}}])
-        arguments = (str(self.repo), self.commit, [str(self.claude)], [str(self.codex)], "2026-01-01")
+        arguments = (self.documents, self.revision, [str(self.claude)], [str(self.codex)], "2026-01-01")
         usage.build_report(*arguments, review_batch=previous_path)
         self.write_jsonl(claude, [old, latest])
         usage.build_report(*arguments, review_batch=next_path, confirmed=previous_path / "checkpoint.json")
@@ -116,7 +105,7 @@ class MemoryUsageReportTest(unittest.TestCase):
             "type": "message", "role": "user", "content": [{"type": "input_text", "text": "already reviewed"}]}}])
         confirmed = Path(self.directory.name) / "confirmed"
         resumed = Path(self.directory.name) / "resumed"
-        arguments = (str(self.repo), self.commit, [], [str(self.codex)], "")
+        arguments = (self.documents, self.revision, [], [str(self.codex)], "")
         usage.build_report(*arguments, review_batch=confirmed)
         active.with_suffix(".jsonl.zst").write_bytes(usage.zstd.compress(active.read_bytes()))
         active.unlink()
@@ -143,7 +132,7 @@ class MemoryUsageReportTest(unittest.TestCase):
             message(["keep when metadata is incomplete"], ["agents_md.instructions"], []),
         ])
         batch = Path(self.directory.name) / "batch"
-        usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "", review_batch=batch)
+        usage.build_report(self.documents, self.revision, [], [str(self.codex)], "", review_batch=batch)
         messages = [json.loads(line) for line in (batch / "messages.jsonl").read_text().splitlines()]
         self.assertEqual([(message["line"], message["text"]) for message in messages], [
             (2, "keep my preference\nkeep my goal"),
@@ -156,7 +145,7 @@ class MemoryUsageReportTest(unittest.TestCase):
     def test_review_batch_with_invalid_complete_record_withholds_checkpoint(self):
         batch = Path(self.directory.name) / "batch"
         (self.claude / "chat.jsonl").write_text("{broken}\n", encoding="utf-8")
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "", review_batch=batch)
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [], "", review_batch=batch)
         self.assertEqual(report["review_batch"]["failures"], 1)
         self.assertTrue((batch / "failures.json").is_file())
         self.assertFalse((batch / "checkpoint.json").exists())
@@ -164,11 +153,11 @@ class MemoryUsageReportTest(unittest.TestCase):
     def test_result_after_checkpoint_is_counted_without_repeating_preceding_prompt(self):
         path = self.claude / "active.jsonl"
         root = Path(self.directory.name)
-        args = (str(self.repo), self.commit, [str(self.claude)], [], "")
+        args = (self.documents, self.revision, [str(self.claude)], [], "")
         prompt = {"type": "attachment", "attachment": {"type": "hook_additional_context",
                   "hookEvent": "UserPromptSubmit", "content": [lookup_context(["a.md"])]}}
         call = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "read-1", "name": "Bash",
-                 "input": {"command": f"git -C ~/.claude/memory show {self.commit}:a.md"}}]}}
+                 "input": {"command": f"git -C ~/.claude/memory show {self.revision}:a.md"}}]}}
         response = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "read-1"}]}}
         self.write_jsonl(path, [prompt, call])
         first = usage.build_report(*args, review_batch=root / "first")
@@ -194,9 +183,9 @@ class MemoryUsageReportTest(unittest.TestCase):
                             "content": [lookup_context(["a.md", "b.md"])]}},
             {"type": "assistant", "timestamp": "2026-10-30T00:00:01Z", "message": {"content": [
                 {"type": "tool_use", "id": "t1", "name": "Bash",
-                 "input": {"command": f"git -C ~/.claude/memory show {self.commit}:a.md"}},
+                 "input": {"command": f"git -C ~/.claude/memory show {self.revision}:a.md"}},
                 {"type": "tool_use", "id": "t2", "name": "Bash",
-                 "input": {"command": f"git -C ~/.claude/memory show {self.commit}:missing.md"}}]}},
+                 "input": {"command": f"git -C ~/.claude/memory show {self.revision}:missing.md"}}]}},
             {"type": "user", "timestamp": "2026-10-30T00:00:02Z", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": "t1", "content": "alpha"},
                 {"type": "tool_result", "tool_use_id": "t2", "content": "fatal"}]}},
@@ -205,7 +194,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                             "content": [lookup_context(["b.md"])]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [], "2026-10-01")
 
         self.assertEqual(report["prompts"], 2)
         self.assertEqual(report["prompts_with_retrieval"], 1)
@@ -221,21 +210,22 @@ class MemoryUsageReportTest(unittest.TestCase):
                          "content": [{"type": "input_text", "text": lookup_context(["a.md"])}]}},
             {"type": "response_item", "timestamp": "2026-10-30T00:00:01Z",
              "payload": {"type": "function_call", "name": "shell", "call_id": "c1",
-                         "arguments": json.dumps({"command": "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup 'projects/p.md'"})}},
+                         "arguments": json.dumps({"command": "bash ~/.agent-shared/hooks/inject-memory.sh lookup 'projects/p.md'"})}},
             {"type": "response_item", "timestamp": "2026-10-30T00:00:02Z",
              "payload": {"type": "function_call_output", "call_id": "c1", "output": json.dumps(
                  {"output": '<retrieved-memory path="projects/p.md">\nproject\n</retrieved-memory>',
                   "metadata": {"exit_code": 0}})}},
             {"type": "response_item", "timestamp": "2026-10-30T00:00:03Z",
              "payload": {"type": "function_call", "name": "shell", "call_id": "c2",
-                         "arguments": json.dumps({"command": "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup sandbox"})}},
+                         "arguments": json.dumps({"command": "bash ~/.agent-shared/hooks/inject-memory.sh lookup '記憶 システム'"})}},
             {"type": "response_item", "timestamp": "2026-10-30T00:00:04Z",
              "payload": {"type": "function_call_output", "call_id": "c2", "output": json.dumps(
-                 {"output": '<retrieved-memory path="b.md">\n全文取得\nbravo\n</retrieved-memory>',
+                 {"output": json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+                     '<retrieved-memory path="b.md">\n全文取得\nbravo\n</retrieved-memory>'}}, ensure_ascii=False),
                   "metadata": {"exit_code": 0}})}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual(report["prompts"], 1)
         self.assertEqual(report["prompts_with_retrieval"], 1)
@@ -245,12 +235,37 @@ class MemoryUsageReportTest(unittest.TestCase):
         self.assertEqual(report["files"]["a.md"]["retrieved"], 0)
 
     def test_every_memory_file_is_listed_with_its_size_even_when_never_used(self):
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [str(self.codex)], "2026-10-01")
 
         self.assertEqual(report["prompts"], 0)
         self.assertEqual(report["files"]["rare.md"], {"chars": 40, "retrieved": 0, "candidate": 0, "outside": 0})
         self.assertNotIn("MEMORY.md", report["files"])
         self.assertEqual(report["index_chars"], len("# Memory Index\n"))
+
+    def test_candidate_search_is_understood_without_counting_a_read(self):
+        self.write_jsonl(self.codex / "rollout.jsonl", self.codex_hook() + [
+            self.exec_call("search", "bash ~/.agent-shared/hooks/inject-memory.sh search 'キーワード'"),
+            self.exec_output("search", 0, "a.md\nb.md\n"),
+        ])
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
+        self.assertEqual(report["retrieved_total"], 0)
+        self.assertEqual(report["unparsed_commands"], 0)
+
+    def test_codex_counts_utf8_paths_from_lookup_json_after_shell_warnings(self):
+        self.documents["検索.md"] = "本文\n"
+        hook_stdout = json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": (
+            '[記憶検索] 確定済み記憶の語句検索: 1件一致、本文取得1件。\n'
+            r'<retrieved-memory path="\u691c\u7d22.md">' + "\n全文取得\n本文\n</retrieved-memory>"
+        )}}, ensure_ascii=False)
+        self.write_jsonl(self.codex / "rollout.jsonl", self.codex_hook() + [
+            self.exec_call("query", "bash ~/.agent-shared/hooks/inject-memory.sh lookup search"),
+            self.exec_output("query", 0, "PowerShell startup warning\n" + hook_stdout),
+        ])
+
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
+
+        self.assertEqual(report["retrieved_total"], 1)
+        self.assertEqual(report["files"]["検索.md"]["retrieved"], 1)
 
     def test_instructions_quoting_the_marker_are_not_hook_output(self):
         self.write_jsonl(self.codex / "rollout.jsonl", [
@@ -262,7 +277,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                          "content": [{"type": "input_text", "text": lookup_context(["b.md"])}]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual(report["prompts"], 1)
         self.assertEqual(report["files"]["a.md"]["candidate"], 0)
@@ -277,7 +292,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                 {"type": "tool_use", "id": "t2", "name": "Edit",
                  "input": {"file_path": "C:\\Users\\u\\.claude\\memory\\b.md", "old_string": "x", "new_string": "y"}},
                 {"type": "tool_use", "id": "t3", "name": "Bash",
-                 "input": {"command": f"git -C ~/.claude/memory show {self.commit}:rare.md"}},
+                 "input": {"command": f"git -C ~/.claude/memory show {self.revision}:rare.md"}},
                 {"type": "tool_use", "id": "t4", "name": "Read",
                  "input": {"file_path": "C:\\Users\\u\\.claude\\memory\\projects\\p.md"}},
                 {"type": "tool_use", "id": "shared", "name": "Read",
@@ -290,7 +305,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                 {"type": "tool_result", "tool_use_id": "shared", "content": "alpha"}]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [], "2026-10-01")
 
         self.assertEqual({path: row["retrieved"] for path, row in report["files"].items() if row["retrieved"]},
                          {"projects/p.md": 1, "a.md": 1})
@@ -319,7 +334,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                  {"output": '<retrieved-memory path="a.md">\nalpha\n</retrieved-memory>', "metadata": {"exit_code": 0}})}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [str(self.codex)], "2026-10-01")
 
         self.assertEqual(report["files"]["b.md"]["retrieved"], 1)
         self.assertEqual(report["files"]["a.md"]["retrieved"], 1)
@@ -344,11 +359,11 @@ class MemoryUsageReportTest(unittest.TestCase):
 
     def test_codex_counts_successful_reads_and_ignores_patches_and_failures(self):
         self.write_jsonl(self.codex / "rollout.jsonl", self.codex_hook() + [
-            self.exec_call("c1", f'git -C ~/.codex/memory show "{self.commit}:a.md"'),
+            self.exec_call("c1", f'git -C ~/.codex/memory show "{self.revision}:a.md"'),
             self.exec_output("c1", 0, "alpha"),
-            self.exec_call("shared", f"git -C ~/.agent-shared/memory show {self.commit}:b.md"),
+            self.exec_call("shared", f"git -C ~/.agent-shared/memory show {self.revision}:b.md"),
             self.exec_output("shared", 0, "bravo"),
-            self.exec_call("c2", f"git -C ~/.codex/memory show {self.commit}:rare.md"),
+            self.exec_call("c2", f"git -C ~/.codex/memory show {self.revision}:rare.md"),
             self.exec_output("c2", 128, "fatal"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:03Z",
              "payload": {"type": "custom_tool_call", "name": "apply_patch", "call_id": "c3",
@@ -357,7 +372,7 @@ class MemoryUsageReportTest(unittest.TestCase):
              "payload": {"type": "custom_tool_call_output", "call_id": "c3", "output": "Done"}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual({path: row["retrieved"] for path, row in report["files"].items() if row["retrieved"]},
                          {"a.md": 1, "b.md": 1})
@@ -366,11 +381,11 @@ class MemoryUsageReportTest(unittest.TestCase):
         truncated = ("Warning: truncated output (original token count: 15447)\n\n"
                      + json.dumps({"chunk_id": "x", "exit_code": 1, "output": "alpha"}))
         self.write_jsonl(self.codex / "rollout.jsonl", self.codex_hook() + [
-            self.exec_call("c1", f"git -C ~/.codex/memory show {self.commit}:a.md"),
+            self.exec_call("c1", f"git -C ~/.codex/memory show {self.revision}:a.md"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:02Z",
              "payload": {"type": "custom_tool_call_output", "call_id": "c1",
                          "output": [{"type": "input_text", "text": truncated}]}},
-            self.exec_call("c2", f"git -C ~/.codex/memory show {self.commit}:b.md"),
+            self.exec_call("c2", f"git -C ~/.codex/memory show {self.revision}:b.md"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:03Z",
              "payload": {"type": "custom_tool_call_output", "call_id": "c2",
                          "output": [{"type": "input_text", "text": "Script running with cell ID 1"}]}},
@@ -381,7 +396,7 @@ class MemoryUsageReportTest(unittest.TestCase):
             # One script, a successful memory read and a failing command: which code is whose is unknown.
             {"type": "response_item", "timestamp": "2026-10-30T00:00:05Z",
              "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c4",
-                         "input": f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:a.md"}}));\n'
+                         "input": f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:a.md"}}));\n'
                                   'text(await tools.exec_command({cmd: "false"}));'}},
             {"type": "response_item", "timestamp": "2026-10-30T00:00:06Z",
              "payload": {"type": "custom_tool_call_output", "call_id": "c4",
@@ -389,17 +404,17 @@ class MemoryUsageReportTest(unittest.TestCase):
                                     {"type": "input_text", "text": json.dumps({"chunk_id": "x", "exit_code": 0, "output": "alpha"})},
                                     {"type": "input_text", "text": json.dumps({"chunk_id": "y", "exit_code": 1, "output": ""})}]}},
             # The failing exit code belongs to the command after the read.
-            self.exec_call("c5", f"git -C ~/.codex/memory show {self.commit}:b.md; false"),
+            self.exec_call("c5", f"git -C ~/.codex/memory show {self.revision}:b.md; false"),
             self.exec_output("c5", 1, "bravo"),
             # Only the failing call prints its result; the read's own code is not shown.
             {"type": "response_item", "timestamp": "2026-10-30T00:00:07Z",
              "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c6",
-                         "input": f'await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:a.md"}});\n'
+                         "input": f'await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:a.md"}});\n'
                                   'text(await tools.exec_command({cmd: "false"}));'}},
             self.exec_output("c6", 1, ""),
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual(report["retrieved_total"], 0)
         self.assertEqual(report["unknown_results"], 4)
@@ -425,7 +440,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                  "content": '<retrieved-memory path="projects/p.md">\nproject\n</retrieved-memory>'}]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [], "2026-10-01")
 
         self.assertEqual(report["retrieved_total"], 0)
 
@@ -436,7 +451,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                          "content": [{"type": "output_text", "text": "注入はこうなる:\n" + lookup_context(["a.md"])}]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual(report["prompts"], 0)
 
@@ -449,12 +464,12 @@ class MemoryUsageReportTest(unittest.TestCase):
             {"type": "user", "turnOrigin": "human", "timestamp": "2026-10-30T00:01:00Z", "message": {"content": "second request"}},
             {"type": "assistant", "timestamp": "2026-10-30T00:01:01Z", "message": {"content": [
                 {"type": "tool_use", "id": "t1", "name": "Bash",
-                 "input": {"command": f"git -C ~/.claude/memory show {self.commit}:a.md"}}]}},
+                 "input": {"command": f"git -C ~/.claude/memory show {self.revision}:a.md"}}]}},
             {"type": "user", "timestamp": "2026-10-30T00:01:02Z", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": "t1", "content": "alpha"}]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [], "2026-10-01")
 
         self.assertEqual(report["prompts"], 1)
         self.assertEqual(report["prompts_with_retrieval"], 0)
@@ -469,13 +484,13 @@ class MemoryUsageReportTest(unittest.TestCase):
              "message": {"content": "<task-notification>agent finished</task-notification>"}},
             {"type": "assistant", "timestamp": "2026-10-30T00:00:02Z", "message": {"content": [
                 {"type": "tool_use", "id": "t1", "name": "Bash",
-                 "input": {"command": f"git -C ~/.claude/memory show {self.commit}:a.md"}}]}},
+                 "input": {"command": f"git -C ~/.claude/memory show {self.revision}:a.md"}}]}},
             {"type": "user", "timestamp": "2026-10-30T00:00:03Z", "message": {"content": [
                 {"type": "tool_result", "tool_use_id": "t1", "content": "alpha"},
                 {"type": "text", "text": "Tool loaded."}]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [], "2026-10-01")
 
         self.assertEqual(report["files"]["a.md"]["retrieved"], 1)
 
@@ -484,13 +499,13 @@ class MemoryUsageReportTest(unittest.TestCase):
         self.write_jsonl(self.codex / "rollout.jsonl", self.codex_hook() + [
             self.exec_call("c1", 'echo "example; git -C ~/.codex/memory show HEAD:a.md"'),
             self.exec_output("c1", 0, "example"),
-            self.exec_call("c2", f"git -C ~/.codex/memory show {self.commit}:b.md"),
+            self.exec_call("c2", f"git -C ~/.codex/memory show {self.revision}:b.md"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:03Z",
              "payload": {"type": "custom_tool_call_output", "call_id": "c2",
                          "output": [{"type": "input_text", "text": stdout_mentions_failure}]}},
             {"type": "response_item", "timestamp": "2026-10-30T00:00:04Z",
              "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c3",
-                         "input": f"text(await tools.exec_command({{cmd: 'git -C ~/.codex/memory show {self.commit}:rare.md'}}));"}},
+                         "input": f"text(await tools.exec_command({{cmd: 'git -C ~/.codex/memory show {self.revision}:rare.md'}}));"}},
             self.exec_output("c3", 0, "x"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:05Z",
              "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c4",
@@ -502,7 +517,7 @@ class MemoryUsageReportTest(unittest.TestCase):
             self.exec_output("c5", 0, "x"),
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual({path: row["retrieved"] for path, row in report["files"].items() if row["retrieved"]},
                          {"b.md": 1, "rare.md": 1})
@@ -513,14 +528,14 @@ class MemoryUsageReportTest(unittest.TestCase):
         commands = {
             "t1": 'echo ";" git -C ~/.claude/memory show HEAD:rare.md',
             "t2": "true || git -C ~/.claude/memory show HEAD:rare.md",
-            "t3": f"# 記憶を読む\ngit -C ~/.claude/memory show {self.commit}:a.md",
-            "t4": f"git -C ~/.claude/memory \\\n  show {self.commit}:b.md",
+            "t3": f"# 記憶を読む\ngit -C ~/.claude/memory show {self.revision}:a.md",
+            "t4": f"git -C ~/.claude/memory \\\n  show {self.revision}:b.md",
             "t5": "true ||\n  git -C ~/.claude/memory show HEAD:rare.md",
-            "t6": f"false && git -C ~/.claude/memory show {self.commit}:rare.md; true",
+            "t6": f"false && git -C ~/.claude/memory show {self.revision}:rare.md; true",
             "t7": 'printf "%s\\n" example\\;git -C ~/.claude/memory show HEAD:rare.md',
             "t8": "for p in rare; do git -C ~/.claude/memory show HEAD:$p.md; done",
-            "t9": f"GIT_PAGER=cat git -C ~/.claude/memory show {self.commit}:rare.md",
-            "t10": f"git -c core.quotepath=off -C ~/.claude/memory show {self.commit}:projects/p.md | head -5",
+            "t9": f"GIT_PAGER=cat git -C ~/.claude/memory show {self.revision}:rare.md",
+            "t10": f"git -c core.quotepath=off -C ~/.claude/memory show {self.revision}:projects/p.md | head -5",
             "t11": "true || # fallback\n  git -C ~/.claude/memory show HEAD:rare.md",
             "t12": "if false; then\n  git -C ~/.claude/memory show HEAD:rare.md\nfi",
             "t13": "If ($false) { Write-Output skipped; git -C ~/.claude/memory show HEAD:rare.md }; Write-Output done",
@@ -528,7 +543,7 @@ class MemoryUsageReportTest(unittest.TestCase):
             "t15": "test -d x && git -C ~/.claude/memory show HEAD:rare.md || echo none",
             "t16": "cat ~/.claude/memory/rare.md",
             "t17": "Test-Path x || & git -C ~/.claude/memory show HEAD:rare.md",
-            "t18": f"git -C ~/.claude/memory show {self.commit}:projects/p.md | Select-Object -First 5",
+            "t18": f"git -C ~/.claude/memory show {self.revision}:projects/p.md | Select-Object -First 5",
         }
         self.write_jsonl(self.claude / "session.jsonl", [
             {"type": "assistant", "timestamp": "2026-10-29T23:59:59Z", "message": {"content": [
@@ -544,7 +559,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                 {"type": "tool_result", "tool_use_id": call, "content": "ok"} for call in commands]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [], "2026-10-01")
 
         self.assertEqual({path: row["retrieved"] for path, row in report["files"].items() if row["retrieved"]},
                          {"a.md": 1, "b.md": 1, "projects/p.md": 1})
@@ -562,14 +577,14 @@ class MemoryUsageReportTest(unittest.TestCase):
             self.exec_output("c1", 0, "x"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:02Z",
              "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c2",
-                         "input": f"text(await tools.exec_command({{cmd: 'cd ~\\ngit -C ~/.codex/memory show {self.commit}:a.md'}}));"
+                         "input": f"text(await tools.exec_command({{cmd: 'cd ~\\ngit -C ~/.codex/memory show {self.revision}:a.md'}}));"
                                   'text(await tools.exec_command({cmd: "git status" + " --short"}));'}},
             self.exec_output("c2", 0, "alpha"),
             self.exec_call("c3", "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup b.md"),
             self.exec_output("c3", 0, lookup_stdout),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:03Z",
              "payload": {"type": "function_call", "name": "shell", "call_id": "c4",
-                         "arguments": json.dumps({"command": f"git -C ~/.codex/memory show {self.commit}:projects/p.md"})}},
+                         "arguments": json.dumps({"command": f"git -C ~/.codex/memory show {self.revision}:projects/p.md"})}},
             {"type": "response_item", "timestamp": "2026-10-30T00:00:04Z",
              "payload": {"type": "function_call_output", "call_id": "c4",
                          "output": 'Process exited with code 0\nOutput:\n{"chunk_id":"example","exit_code":1}'}},
@@ -590,21 +605,21 @@ class MemoryUsageReportTest(unittest.TestCase):
             {"type": "response_item", "timestamp": "2026-10-30T00:00:09Z",
              "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c9",
                          "input": 'text(await tools.exec_command({cmd: "echo hi"}));\n'
-                                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:rare.md"}}));'}},
+                                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:rare.md"}}));'}},
             self.exec_output("c9", 0, "x"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:10Z",
              "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c10",
                          "input": 'text(await tools.exec_command({cmd: "echo a"}));\nexit();\n'
-                                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:CORE.md"}}));'}},
+                                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:CORE.md"}}));'}},
             self.exec_output("c10", 0, "a"),
-            self.exec_call("c8", f"git -C ~/.codex/memory show {self.commit}:rare.md"),
+            self.exec_call("c8", f"git -C ~/.codex/memory show {self.revision}:rare.md"),
             {"type": "response_item", "timestamp": "2026-10-30T00:00:08Z",
              "payload": {"type": "custom_tool_call_output", "call_id": "c8",
                          "output": [{"type": "input_text", "text": "Script failed\nWall time 1.0 seconds\nOutput:\n"},
                                     {"type": "input_text", "text": json.dumps({"chunk_id": "x", "exit_code": 0, "output": "x"})}]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual({path: row["retrieved"] for path, row in report["files"].items() if row["retrieved"]},
                          {"a.md": 1, "b.md": 1, "projects/p.md": 1, "rare.md": 1})
@@ -618,20 +633,20 @@ class MemoryUsageReportTest(unittest.TestCase):
         scripts = {
             # exit() inside an expression may end the script before the read.
             "e1": 'text(await tools.exec_command({cmd: "echo a"}));\nok && exit();\n'
-                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:CORE.md"}}));',
+                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:CORE.md"}}));',
             "e2": 'text(await tools.exec_command({cmd: "echo a"}));\ntext(`${ok || exit()}`);\n'
-                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:CORE.md"}}));',
+                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:CORE.md"}}));',
             "e3": 'text(await tools.exec_command({cmd: "echo a"}));\n`${exit()}`;\n'
-                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:CORE.md"}}));',
+                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:CORE.md"}}));',
             "e4": 'text(await tools.exec_command({cmd: "echo a"}));\nglobalThis.exit();\n'
-                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:CORE.md"}}));',
+                  f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:CORE.md"}}));',
             # A workdir that is not one whole literal leaves the directory unknown.
             "w1": 'text(await tools.exec_command({cmd: "git show HEAD:CORE.md", workdir: "C:/work/" + "agent-memory"}));',
             "w2": 'text(await tools.exec_command({cmd: "git show HEAD:CORE.md", workdir: memoryDir}));',
             "w3": 'text(await tools.exec_command({...options, cmd: "git show HEAD:CORE.md"}));',
             # A later spread may replace cmd or workdir.
-            "w4": f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:CORE.md", workdir: "C:/work", ...options}}));',
-            "w5": f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:CORE.md", extra: {{}}, ...options}}));',
+            "w4": f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:CORE.md", workdir: "C:/work", ...options}}));',
+            "w5": f'text(await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:CORE.md", extra: {{}}, ...options}}));',
         }
         records = self.codex_hook()
         for call, script in scripts.items():
@@ -641,14 +656,14 @@ class MemoryUsageReportTest(unittest.TestCase):
         # A write_stdin result in the same script may own the failing code.
         records += [{"type": "response_item", "timestamp": "2026-10-30T00:00:02Z",
                      "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "s1",
-                                 "input": f'const r = await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.commit}:a.md"}});\n'
+                                 "input": f'const r = await tools.exec_command({{cmd: "git -C ~/.codex/memory show {self.revision}:a.md"}});\n'
                                           'text(await tools.write_stdin({session_id: 1, chars: ""}));'}},
                     self.exec_output("s1", 1, "")]
         self.write_jsonl(self.codex / "rollout.jsonl", records)
         # A transcript that cannot be read is reported instead of stopping the report.
         (self.claude / "unreadable.jsonl").mkdir()
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [str(self.codex)], "2026-10-01")
 
         self.assertEqual(report["retrieved_total"], 0)
         self.assertEqual(report["unparsed_commands"], 9)
@@ -656,14 +671,14 @@ class MemoryUsageReportTest(unittest.TestCase):
         self.assertEqual(report["unreadable_transcripts"], 1)
 
     def test_compressed_codex_transcripts_are_read(self):
-        records = self.codex_hook() + [self.exec_call("c1", f"git -C ~/.codex/memory show {self.commit}:a.md"),
+        records = self.codex_hook() + [self.exec_call("c1", f"git -C ~/.codex/memory show {self.revision}:a.md"),
                                        self.exec_output("c1", 0, "alpha")]
         text = "\n".join(json.dumps(record, ensure_ascii=False) for record in records) + "\n"
         if usage.zstd is None:
             self.skipTest("compression.zstd is not available")
         (self.codex / "rollout.jsonl.zst").write_bytes(usage.zstd.compress(text.encode("utf-8")))
 
-        report = usage.build_report(str(self.repo), self.commit, [], [str(self.codex)], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
 
         self.assertEqual(report["files"]["a.md"]["retrieved"], 1)
 
@@ -674,7 +689,7 @@ class MemoryUsageReportTest(unittest.TestCase):
                             "content": [lookup_context(["a.md"])]}},
         ])
 
-        report = usage.build_report(str(self.repo), self.commit, [str(self.claude)], [], "2026-10-01")
+        report = usage.build_report(self.documents, self.revision, [str(self.claude)], [], "2026-10-01")
 
         self.assertEqual(report["prompts"], 0)
 

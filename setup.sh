@@ -608,24 +608,6 @@ configure_antigravity_settings_filter() {
     set_local_git_config filter.antigravity-settings.required true
 }
 
-approved_memory_url() {
-  local url=${1%/}
-  case "${url%.git}" in
-    https://github.com/shishi/agent-memory|ssh://git@github.com/shishi/agent-memory|git@github.com:shishi/agent-memory) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-approved_memory_repo() {
-  local origin push_urls url
-  [ -e "$1/.git" ] && git -C "$1" rev-parse --verify HEAD >/dev/null 2>&1 || return 1
-  origin=$(git -C "$1" remote get-url origin) && approved_memory_url "$origin" || return 1
-  push_urls=$(git -C "$1" remote get-url --push --all origin) || return 1
-  while IFS= read -r url; do
-    approved_memory_url "$url" || return 1
-  done <<< "$push_urls"
-}
-
 unlink_retired_dir() {
   [ -L "$1" ] && [ ! -e "$1" ] || return 0
   # 行き先を決められないリンクは利用者のものとして残す。
@@ -1052,7 +1034,7 @@ if [ -n "$py_bin" ]; then
     configure_antigravity_settings_filter || exit 1
   fi
   prepare_config_home "$HOME/.gemini/antigravity-cli" || exit 1
-  (cd "$DOTDIR" && "$py_bin" agent-shared/bin/antigravity-settings-filter.py install "") || exit 1
+  (cd "$DOTDIR" && "$py_bin" agent-shared/bin/antigravity-settings-filter.py install) || exit 1
   link_agent_path "$DOTDIR/antigravity/settings.json" "$HOME/.gemini/antigravity-cli/settings.json" -f || exit 1
   link_agent_path "$DOTDIR/antigravity/hooks" "$agy_config/hooks" -d || exit 1
   link_agent_path "$DOTDIR/antigravity/hooks.json" "$agy_config/hooks.json" -f || exit 1
@@ -1079,47 +1061,10 @@ setup_memory() (
   python3 "$bin/memory-sqlite" doctor
   if [[ ! -e "$state/personal.active" && ! -L "$state/personal.active" && ! -e "$state/personal.sqlite3" && ! -L "$state/personal.sqlite3" ]]; then
     memory_dir=$(bash "$bin/resolve-memory-dir.sh")
-    if [ ! -e "$memory_dir" ] && [ ! -L "$memory_dir" ]; then
-      mkdir -p "$(dirname "$memory_dir")"
-      git clone git@github.com:shishi/agent-memory.git "$memory_dir" 2>/dev/null ||
-        gh repo clone shishi/agent-memory "$memory_dir"
-    fi
-    if ! approved_memory_repo "$memory_dir"; then
-      echo "setup.sh: 個人記憶の取得先と送信先を確認できません。" >&2
-      exit 1
-    fi
-    revision=$(git -C "$memory_dir" rev-parse --verify refs/heads/main)
-    branch=$(git -C "$memory_dir" symbolic-ref --short HEAD)
-    changes=$(git -C "$memory_dir" status --porcelain)
-    if [ "$branch" != main ] || [ -n "$changes" ]; then
-      echo "setup.sh: 個人記憶の変更を保存し、main で再実行してください。" >&2
-      exit 1
-    fi
-    git -C "$memory_dir" fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
-    tracking=$(git -C "$memory_dir" rev-parse --verify refs/remotes/origin/main)
-    if [ "$revision" != "$tracking" ]; then
-      if ! git -C "$memory_dir" merge-base --is-ancestor "$revision" "$tracking"; then
-        echo "setup.sh: 個人記憶の main に未同期の変更があります。同期してから再実行してください。" >&2
-        exit 1
-      fi
-      git -C "$memory_dir" merge --ff-only --quiet "$tracking"
-      revision=$tracking
-    fi
-    bundle="$state/pre-switch-$revision.bundle"
-    if [ ! -e "$bundle" ] && [ ! -L "$bundle" ]; then
-      git -C "$memory_dir" bundle create "$bundle" refs/heads/main
-    fi
-    test ! -L "$bundle"
-    git -C "$memory_dir" bundle verify "$bundle"
-    test "$(git bundle list-heads "$bundle" refs/heads/main)" = "$revision refs/heads/main"
-    python3 "$bin/memory-sqlite" adopt "$memory_dir" --expected "$revision"
-    for target in "$HOME/.claude/memory" "$HOME/.codex/memory" "$HOME/.agent-shared/memory"; do
-      if [ -L "$target" ] && [ "$target" -ef "$memory_dir" ]; then
-        unlink "$target"
-      fi
-    done
+    python3 "$bin/memory-sqlite" setup "$memory_dir"
+  else
+    python3 "$bin/memory-sqlite" setup
   fi
-  python3 "$bin/memory-sqlite" status
   python3 "$bin/memory-collector" enable
   python3 "$bin/memory-collector" once
   bash "$bin/install-memory-collector.sh" "$os_name"

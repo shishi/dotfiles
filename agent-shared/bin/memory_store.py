@@ -174,8 +174,13 @@ def put(db: sqlite3.Connection, record: dict) -> bool:
     return True
 
 
-def records(db: sqlite3.Connection, project: str) -> Iterator[dict]:
-    return _rows(db, "e.project = ? ORDER BY e.sequence", (project,))
+def project_filter(projects):
+    return "e.project IN (" + ",".join("?" for _ in projects) + ")"
+
+
+def records(db: sqlite3.Connection, project: str, *, aliases=()) -> Iterator[dict]:
+    projects = (project, *aliases)
+    return _rows(db, project_filter(projects) + " ORDER BY e.sequence", projects)
 
 
 def heads(db: sqlite3.Connection, project: str, key: str) -> list[dict]:
@@ -185,12 +190,13 @@ def heads(db: sqlite3.Connection, project: str, key: str) -> list[dict]:
     """ + _NEWEST, (project, key)))
 
 
-def search(db: sqlite3.Connection, project: str, query: str, limit: int, *, prefer_notes=False) -> list[dict]:
+def search(db: sqlite3.Connection, project: str, query: str, limit: int, *, prefer_notes=False, aliases=()) -> list[dict]:
     if limit <= 0:
         return []
     needle = query.casefold()
-    where = "e.project = ? AND e.kind NOT IN (?, ?)"
-    params = [project, *_EXCLUDED]
+    projects = (project, *aliases)
+    where = project_filter(projects) + " AND e.kind NOT IN (?, ?)"
+    params = [*projects, *_EXCLUDED]
     token = needle[:3]
     if len(needle) == 2 and db.execute("PRAGMA user_version").fetchone()[0] >= 2:
         token = "\x01".join(needle)

@@ -1,12 +1,11 @@
 """Report how personal memories were offered and retrieved in Claude Code / Codex transcripts.
 
 usage: memory-usage-report.py [--since YYYY-MM-DD | --confirmed-through FILE]
-                              [--review-batch DIRECTORY] [--json] <memory-repo> <commit>
+                              [--review-batch DIRECTORY] [--json] <revision>
 The counts are evidence for consolidation reviews, not a deletion criterion.
-A retrieval is a `git -C <memory repo> show` that the call's exit code shows ran (a failure hidden
-by a later command still counts), a body delivered by a hook lookup, or a Read of a memory file,
-made after the hook output of the same user input. Memory commands whose execution cannot be
-established are listed as unparsed, so the counts are a lower bound.
+Count bodies delivered by a successful lookup after the prompt hook for that input.
+Past transcripts can also record reads from before the SQLite migration. Uncertain
+commands and results are reported separately, so the counts are a lower bound.
 """
 
 import argparse
@@ -17,7 +16,6 @@ import os
 from pathlib import Path
 import re
 import statistics
-import subprocess
 import sys
 
 # Codex compresses older session files (*.jsonl.zst); Python 3.14 and later can read them.
@@ -29,13 +27,11 @@ except ImportError:
 # Only the hook's own first line counts: instructions and pasted text may quote the marker.
 HOOK_OUTPUT = re.compile(r"(?m)^\[記憶検索\] 確定済み記憶の語句検索")
 CANDIDATES = re.compile(r"語句検索の候補[^:：\n]*[:：]\s*([^\n]+)")
-# The memory link may also be named relative to the dotfiles checkout (codex/memory).
-MEMORY_REPO = re.compile(r"agent-memory|\.?(?:claude|codex|agent-shared)/memory")
-REVISION_PATH = re.compile(r"[\w./^{}@-]+:([\w./-]+\.md)")
-MEMORY_PATH = re.compile(rf"(?:{MEMORY_REPO.pattern})/([\w./-]+\.md)")
+HISTORICAL_MEMORY_DIR = re.compile(r"agent-memory|\.?(?:claude|codex|agent-shared)/memory")
+HISTORICAL_GIT_PATH = re.compile(r"[\w./^{}@-]+:([\w./-]+\.md)")
+HISTORICAL_FILE_PATH = re.compile(rf"(?:{HISTORICAL_MEMORY_DIR.pattern})/([\w./-]+\.md)")
 WORKDIR = re.compile(r"""\bworkdir\b\s*(?::\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\$]|\\.)*)`)(?=\s*[,}]))?""")
-# The lookup prints JSON, which stays escaped when a shell warning precedes it in the tool output.
-DELIVERED = re.compile(r'<retrieved-memory path=\\*"([^"\\]+)')
+DELIVERED = re.compile(r'(?m)^<retrieved-memory path=("(?:[^"\\\r\n]|\\.)*")>$')
 # Codex runs shell commands from exec scripts as tools.exec_command({cmd: <string literal>}).
 # The literal must be the whole property value; concatenations and other expressions are not read.
 EXEC_CALL = re.compile(r"exec_command\s*\(")
@@ -62,10 +58,6 @@ DIRECT_CALL = re.compile(r"\s*tools\.exec_command\(")
 JS_CONTROL = re.compile(r"\s*(?:(?:if|else|for|while|do|switch|try|catch|finally|return|throw|with)\b|[\w$]+\s*:(?!:)"
                         r"|exit\s*\()")
 SHELL_TOOLS = {"Bash", "PowerShell", "shell", "shell_command", "exec_command", "local_shell"}
-
-
-def git(repo, *args):
-    return subprocess.check_output(["git", "-C", repo, *args]).decode("utf-8")
 
 
 def strings_of(value):
@@ -214,34 +206,39 @@ def simple_commands(command):
 
 def mentions_memory(text):
     # Escaped backslashes in script source (C:\\Users\\...) are path separators too.
-    return bool(MEMORY_REPO.search(re.sub(r"[\\/]+", "/", text))) or "inject-memory.sh" in text
+    return bool(HISTORICAL_MEMORY_DIR.search(re.sub(r"[\\/]+", "/", text))) or "inject-memory.sh" in text
 
 
-def memory_read(words):
-    """Paths read by `git ... -C <memory repo> ... show`, or True for a hook lookup; None otherwise."""
-    words = [word.replace("\\", "/") for word in words]
-    if words[:1] == ["git"]:
-        repo, index = "", 1
-        while index < len(words) and words[index].startswith("-"):
-            if words[index] in GIT_VALUE_OPTIONS and index + 1 < len(words):
-                repo = words[index + 1] if words[index] == "-C" else repo
-                index += 1
-            index += 1
-        arguments = [word for word in words[index + 1:] if not word.startswith("-")]
-        matches = [REVISION_PATH.fullmatch(word) for word in arguments]
-        # Every argument must name a file at a revision in the repository's own path form.
-        if (words[index:index + 1] == ["show"] and MEMORY_REPO.search(repo) and "$" not in "".join(words)
-                and arguments and all(match and not match[1].startswith(".") for match in matches)):
-            return {match[1] for match in matches}
+def historical_git_reads(words):
+    """Recognize files from a Git read recorded in an old transcript."""
+    if words[:1] != ["git"]:
         return None
-    script = 1 if words[:1] in (["bash"], ["sh"]) else 0
-    if words[script:script + 1] and words[script].endswith("inject-memory.sh") and words[script + 2:script + 3] == ["lookup"]:
-        return True
-    return None
+    words = [word.replace("\\", "/") for word in words]
+    repo, index = "", 1
+    while index < len(words) and words[index].startswith("-"):
+        if words[index] in GIT_VALUE_OPTIONS and index + 1 < len(words):
+            repo = words[index + 1] if words[index] == "-C" else repo
+            index += 1
+        index += 1
+    arguments = [word for word in words[index + 1:] if not word.startswith("-")]
+    matches = [HISTORICAL_GIT_PATH.fullmatch(word) for word in arguments]
+    if (words[index:index + 1] == ["show"] and HISTORICAL_MEMORY_DIR.search(repo) and "$" not in "".join(words)
+            and matches and all(match and not match[1].startswith(".") for match in matches)):
+        return {match[1] for match in matches}
+
+
+def memory_command(words):
+    script = words[1:] if words[:1] in (["bash"], ["sh"]) else words
+    if not script or script[0].replace("\\", "/").rsplit("/", 1)[-1] != "inject-memory.sh":
+        return None
+    if script[1:2] == ["search"]:
+        return "search"
+    if script[1:2] == ["lookup"] or script[2:3] == ["lookup"]:
+        return "lookup"
 
 
 def command_reads(command, in_memory=False):
-    """Memory files read by `git -C <memory repo> show`, and whether the command runs a hook lookup.
+    """Return the recorded Git reads and whether the command runs a lookup.
 
     A read counts when the call's exit code shows that the shell reached it: the line uses only
     ;, newlines, && and pipes, no command ends the shell or opens a compound command, and a read
@@ -264,8 +261,12 @@ def command_reads(command, in_memory=False):
     paths, lookup, guarded, reading = set(), False, False, []
     for position, (operator, words) in enumerate(commands):
         guarded = operator == "&&" or (guarded and operator == "|")
-        read = memory_read(words)
-        if read is None:
+        mode = memory_command(words)
+        if mode == "search":
+            continue
+        runs_lookup = mode == "lookup"
+        read = historical_git_reads(words)
+        if not (runs_lookup or read):
             first = words[0].lower() if words else ""
             # A directory change into memory makes later relative reads possible.
             if first in DIRECTORY_CHANGES and not in_memory:
@@ -279,9 +280,8 @@ def command_reads(command, in_memory=False):
             continue
         if guarded and position < last_list:
             return None
-        if read is True:
-            lookup = True
-        else:
+        lookup |= runs_lookup
+        if read:
             paths |= read
         reading.append(position)
     # Only a single read at the end of the line owns the exit code; a failure code from another
@@ -289,8 +289,25 @@ def command_reads(command, in_memory=False):
     return paths, lookup, reading in ([], [len(commands) - 1])
 
 
-def file_reads(file_path):
-    return set(MEMORY_PATH.findall((file_path or "").replace("\\", "/")))
+def historical_file_reads(file_path):
+    return set(HISTORICAL_FILE_PATH.findall((file_path or "").replace("\\", "/")))
+
+
+def delivered_files(output):
+    text = strings_of(output)
+    if "<retrieved-memory path=" not in text:
+        return set()
+    paths = set()
+    for line in text.splitlines():
+        # Shell warnings can precede the JSON on stdout.
+        if line.lstrip().startswith("{"):
+            line = strings_of(line)
+        for path in DELIVERED.findall(line):
+            try:
+                paths.add(json.loads(path))
+            except ValueError:
+                continue
+    return paths
 
 
 def hook_output(text):
@@ -329,16 +346,18 @@ def claude_events(record, state):
                 yield ("unparsed",)
             yield "attempt", item.get("id"), *(reads or (set(), False, True))
         elif item.get("type") == "tool_use" and item.get("name") == "Read":
-            yield "attempt", item.get("id"), file_reads(tool_input.get("file_path")), False, True
+            yield "attempt", item.get("id"), historical_file_reads(tool_input.get("file_path")), False, True
         elif item.get("type") == "tool_result":
-            text = strings_of(item.get("content"))
-            yield "result", item.get("tool_use_id"), not item.get("is_error"), set(DELIVERED.findall(text))
+            yield "result", item.get("tool_use_id"), not item.get("is_error"), delivered_files(item.get("content"))
 
 
 def js_string(body):
     """The value of a JavaScript string literal's body; None for escapes this reader does not decode."""
     if re.search(r"\\[0-9xu]", body):
-        return None
+        try:
+            return json.loads('"' + body + '"')
+        except ValueError:
+            return None
     return re.sub(r"\\(.)", lambda match: JS_ESCAPES.get(match[1], match[1]), body, flags=re.S)
 
 
@@ -477,7 +496,7 @@ def codex_events(record, state):
             yield "prompt", context
     elif kind.endswith("_output"):
         output = payload.get("output")
-        yield "result", payload.get("call_id"), exit_status(output), set(DELIVERED.findall(strings_of(output)))
+        yield "result", payload.get("call_id"), exit_status(output), delivered_files(output)
     elif kind.endswith("call"):
         paths, lookup, own_code = set(), False, True
         commands = codex_commands(payload, state.get("in_memory", False))
@@ -580,15 +599,7 @@ def review_message(record, client):
     return (role, body) if isinstance(body, str) and body.strip() else None
 
 
-def build_report(repo, commit, claude_dirs, codex_dirs, since, *, review_batch=None, confirmed=None):
-    if repo == "sqlite":
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
-        import personal_memory
-        with personal_memory.connect() as db:
-            documents = personal_memory.read(db, commit)
-    else:
-        tree = git(repo, "ls-tree", "-r", "--name-only", commit).splitlines()
-        documents = {path: git(repo, "show", f"{commit}:{path}") for path in tree if path.endswith(".md")}
+def build_report(documents, revision, claude_dirs, codex_dirs, since, *, review_batch=None, confirmed=None):
     files = {path: {"chars": len(body), "retrieved": 0, "candidate": 0, "outside": 0}
              for path, body in documents.items() if path.endswith(".md") and path not in ("MEMORY.md", "CONVENTIONS.md")}
     prompts, continued = [], []
@@ -706,7 +717,7 @@ def build_report(repo, commit, claude_dirs, codex_dirs, since, *, review_batch=N
     sizes = [prompt["chars"] for prompt in prompts]
     report = {
         "since": since,
-        "commit": commit,
+        "revision": revision,
         "index_chars": len(documents["MEMORY.md"]),
         "prompts": len(prompts),
         "unknown_results": unknown_results,
@@ -728,20 +739,19 @@ def build_report(repo, commit, claude_dirs, codex_dirs, since, *, review_batch=N
 
 def print_text(report):
     scope = report["since"] + " 以降" if report["since"] else "確認位置以降（初回は保存されている全期間）"
-    print(f"期間: {scope} / 基準 commit: {report['commit']}")
+    print(f"期間 {scope} / 基準版 {report['revision']}")
     print(f"索引 MEMORY.md: {report['index_chars']} 文字（会話にまだ渡していない版だけ、入力時の注入に含まれる。Codex では起動時にも入る）")
     print(f"記憶検索 hook が動いた入力: {report['prompts']} 件、うち本文取得あり {report['prompts_with_retrieval']} 件")
     print(f"毎入力の記憶注入: 中央値 {report['prompt_context_chars_median']} 文字、合計 {report['prompt_context_chars_total']} 文字")
     print(f"取得した本文のうち候補一覧にあったもの: {report['retrieved_in_candidates']} / {report['retrieved_total']}"
           f"（候補一覧の延べ件数 {report['candidates_total']}）")
     print("CORE.md と現プロジェクトの記憶は起動時に自動注入されるため、取得回数に現れない。")
-    print("取得は、hook が動いた入力の中で実行を確かめられた `git -C <記憶 repo> show`(後のコマンドに隠れた失敗を含む)、"
-          "成功した Read、lookup が渡した本文だけを数える。実行を確かめられない記憶関連のコマンドは解析不能に数えるので、"
-          "取得数は記憶を読んだ回数の下限になる。"
-          "サブエージェントの取得は含まない。")
+    print("記憶検索 hook が動いた入力で、lookup が渡した本文を数えます。移行前の会話は当時の取得記録も集計します。"
+          "実行を確かめられない記憶関連のコマンドは解析不能に数えるため、取得数は下限です。"
+          "サブエージェントの取得は含みません。")
     print(f"読めずに集計から外した会話記録: {report['unreadable_transcripts']} 件")
     print(f"成否を判定できず数えなかった記憶の読み取り: {report['unknown_results']} 件、"
-          f"記憶 repo か lookup を含むが解析できなかったコマンド: {report['unparsed_commands']} 件")
+          f"記憶関連のコマンドで解析できなかったもの: {report['unparsed_commands']} 件")
     print("「候補外」は、その入力の候補一覧に無かったのに取得された回数。索引の手がかりを直す対象になる。")
     print("文字数\t取得\t候補外\t候補\tパス")
     for path, row in sorted(report["files"].items(), key=lambda item: (-item[1]["retrieved"], -item[1]["chars"])):
@@ -750,8 +760,7 @@ def print_text(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("repo")
-    parser.add_argument("commit")
+    parser.add_argument("revision")
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--since")
     options.add_argument("--confirmed-through", type=Path)
@@ -760,9 +769,14 @@ def main():
     args = parser.parse_args()
     if args.confirmed_through and not args.review_batch:
         parser.error("--confirmed-through requires --review-batch")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
+    import personal_memory
+
+    with personal_memory.connect() as db:
+        documents = personal_memory.read(db, args.revision)
     home = Path.home()
     since = args.since or ("" if args.review_batch else "2026-01-01")
-    report = build_report(args.repo, args.commit, [str(home / ".claude/projects")], [str(home / ".codex/sessions")], since,
+    report = build_report(documents, args.revision, [str(home / ".claude/projects")], [str(home / ".codex/sessions")], since,
                           review_batch=args.review_batch, confirmed=args.confirmed_through)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=1, default=sorted))

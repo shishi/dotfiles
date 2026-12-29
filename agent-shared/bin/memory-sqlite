@@ -30,10 +30,8 @@ from memory_store import SECRET, SensitiveRecord, check_content
 BIN = Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent / "hooks/lib"))
 import personal_memory as primary
-from git_bash import bash
-from memory_snapshot import STATE, active_paths, decision_paths, decisions, git, git_bodies, resolve_repo
 
-DEFAULT_DB = STATE / "history.sqlite3"
+DEFAULT_DB = primary.STATE / "history.sqlite3"
 
 
 def doctor(directory):
@@ -166,86 +164,207 @@ def decide(db, project, key, resolve):
         return save(db, project, [row])
 
 
-def legacy(repo, project, rev=None):
-    rev = rev or git(repo, "rev-parse", "--verify", "main^{commit}").strip()
-    timestamp = datetime.fromtimestamp(int(git(repo, "show", "-s", "--format=%ct", rev)), timezone.utc)
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.PIPE).decode()
+
+
+def migration_files(repo, revision):
     paths = []
-    for entry in git(repo, "ls-tree", "-rz", rev).split("\0"):
+    for entry in git(repo, "ls-tree", "-rz", revision).split("\0"):
         if entry:
             mode, path = entry.split("\t", 1)
-            if not mode.startswith(("100644 blob ", "100755 blob ")) or "\n" in path or "\r" in path:
+            primary.validate_path(path)
+            if not mode.startswith(("100644 blob ", "100755 blob ")):
                 raise ValueError("通常ファイル以外の記憶があります。")
             paths.append(path)
-    files = git_bodies(repo, rev, paths)
-    if "MEMORY.md" not in files:
-        raise ValueError("main に MEMORY.md がありません。移行元を確認してください。")
-    links = decision_paths(files["MEMORY.md"])
-    entries = decisions({path: body for path, body in files.items() if path in links})
-
-    def item(path, body, key=""):
-        source = f"{rev}:{path}"
-        uid = hashlib.sha256(encode([project, source, key])).hexdigest()
-        return dict(id=uid, project=project, kind="decision" if key else "memory",
-                    body=body, key=key, parents=[], source=source,
-                    time=timestamp.isoformat(timespec="microseconds"))
-
-    for path, body in files.items():
-        yield item(path, body)
-    for (scope, key), d in entries.items():
-        yield item(d.path, d.value, scope + ":" + key)
+    batch = subprocess.check_output(["git", "-C", repo, "cat-file", "--batch"], stderr=subprocess.PIPE,
+                                    input="".join(f"{revision}:{path}\n" for path in paths).encode())
+    files = {}
+    offset = 0
+    for path in paths:
+        end = batch.index(b"\n", offset)
+        _, kind, size = batch[offset:end].split()
+        start = end + 1
+        offset = start + int(size) + 1
+        if kind != b"blob" or batch[offset - 1:offset] != b"\n":
+            raise ValueError("移行元の文書を読み取れません。確定版を確認してください。")
+        files[path] = batch[start:offset - 1].decode()
+    check_content(dict(paths=paths, bodies=list(files.values())))
+    return files
 
 
-@contextlib.contextmanager
-def migration_lock(repo):
-    if os.name != "nt":
-        lock = [bash(), BIN / "memory-write-lock.sh"]
-        handle = subprocess.check_output([*lock, "acquire", repo], encoding="utf-8").strip()
-        try:
-            yield
-        finally:
-            subprocess.run([*lock, "release", handle], check=True)
-        return
+def interrupted_save(name):
+    return ValueError(f"移行元の .git/{name} に未完了の保存記録があります。"
+                      "docs/memory-sqlite.md の「移行前の保存が中断していた場合」を確認してください。")
+
+
+def verify_idle(root):
+    for path in root.iterdir():
+        name = path.name.casefold()
+        if name in ("memory-write-state", "memory-write-jobs", "memory-write-failed"):
+            if not path.is_symlink() and not path.is_junction() and path.is_dir() and not any(path.iterdir()):
+                continue
+            raise interrupted_save(name)
+        for prefix in ("memory-write.lock.retired-", "memory-write-retirement.", "memory-write-jobs.lock"):
+            if name.startswith(prefix):
+                raise interrupted_save(prefix + ("*" if name != prefix else ""))
+
+
+def memory_origin(repo):
+    try:
+        urls = [git(repo, "remote", "get-url", "origin").strip(),
+                *git(repo, "remote", "get-url", "--push", "--all", "origin").splitlines()]
+    except subprocess.CalledProcessError:
+        return None
+    allowed = {"https://github.com/shishi/agent-memory", "ssh://git@github.com/shishi/agent-memory",
+               "git@github.com:shishi/agent-memory"}
+    if len(urls) < 2 or not all(urls):
+        return None
+    matches = {url.removesuffix("/").removesuffix(".git") in allowed for url in urls}
+    return matches.pop() if len(matches) == 1 else None
+
+
+def prepare_migration(repo, revision):
+    primary.STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    primary.private(primary.STATE, True)
+    if not memory_origin(repo):
+        raise ValueError("個人記憶の取得先と送信先を確認できません。")
+    if (git(repo, "symbolic-ref", "HEAD").strip() != "refs/heads/main"
+            or git(repo, "status", "--porcelain", "--untracked-files=all")):
+        raise ValueError("個人記憶の変更を保存し、main で再実行してください。")
+    git(repo, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
+    tracking = git(repo, "rev-parse", "--verify", "refs/remotes/origin/main").strip()
+    if revision != tracking:
+        if git(repo, "merge-base", revision, tracking).strip() != revision:
+            raise ValueError("個人記憶の main に未同期の変更があります。変更内容を照合してください。")
+        git(repo, "merge", "--ff-only", "--quiet", tracking)
+    bundle = primary.STATE / f"pre-switch-{tracking}.bundle"
+    if not bundle.exists() and not bundle.is_symlink():
+        git(repo, "bundle", "create", bundle, "refs/heads/main")
+    primary.private(bundle)
+    git(repo, "bundle", "verify", bundle)
+    if git(repo, "bundle", "list-heads", bundle, "refs/heads/main").strip() != tracking + " refs/heads/main":
+        raise ValueError("個人記憶の控えが移行元の版と一致しません。")
+    return tracking
+
+
+def adopt(repo, expected, setup):
+    if primary.active():
+        raise ValueError("個人記憶は既に SQLite に移行済みです。status で確認してください。")
+    repo = repo.resolve()
     root = repo / ".git"
     if not root.is_dir() or root.is_symlink() or root.is_junction():
         raise ValueError("移行元の .git ディレクトリを確認してください。")
     lock = root / "memory-write.lock"
-    lock.mkdir(mode=0o700)
     try:
-        state = root / "memory-write-state"
-        if (state.is_symlink() or state.is_junction() or (state.exists() and any(state.iterdir()))
-                or any(root.glob("memory-write.lock.retired-*")) or any(root.glob("memory-write-retirement.*"))):
-            raise ValueError("個人記憶の保存処理が残っています。")
-        yield
+        lock.mkdir(mode=0o700)
+    except FileExistsError:
+        raise interrupted_save(lock.name) from None
+    owned = lock.lstat()
+    try:
+        verify_idle(root)
+        rev = git(repo, "rev-parse", "--verify", "refs/heads/main^{commit}").strip()
+        if setup:
+            rev = expected = prepare_migration(repo, rev)
+
+        def verify():
+            if expected is not None and (
+                    expected != rev or git(repo, "status", "--porcelain", "--untracked-files=all")
+                    or git(repo, "symbolic-ref", "HEAD").strip() != "refs/heads/main"
+                    or git(repo, "rev-parse", "--verify", "refs/remotes/origin/main").strip() != rev):
+                raise ValueError("移行元がバックアップ時点の同期済みの版と一致しません。")
+            if git(repo, "rev-parse", "--verify", "refs/heads/main^{commit}").strip() != rev:
+                raise ValueError("移行中に main が更新されました。もう一度実行してください。")
+            verify_idle(root)
+            if not os.path.samestat(owned, lock.lstat()) or any(lock.iterdir()):
+                raise ValueError("移行中にロックが変わりました。移行元の保存状況を確認してください。")
+
+        return primary.adopt(rev, migration_files(repo, rev), verify, source=repo)
+    except subprocess.CalledProcessError as error:
+        if error.cmd[:2] != ["git", "-C"]:
+            raise
+        operation = error.cmd[3]
+        advice = {
+            "symbolic-ref": "移行元で main ブランチを選んでください。",
+            "fetch": "origin の接続先、通信と Git の認証を確認してください。",
+            "merge-base": "移行元の main と origin/main の履歴を照合してください。",
+            "merge": "移行元の main を早送りで更新できるか確認してください。",
+            "bundle": "控えの保存先と空き容量、既存の控えの内容を確認してください。",
+        }.get(operation, "移行元の main と文書を読み取れるか確認してください。")
+        raise ValueError(f"移行中に git {operation} が終了コード {error.returncode} で失敗しました。{advice}") from None
     finally:
-        lock.rmdir()
+        with contextlib.suppress(FileNotFoundError):
+            if os.path.samestat(owned, lock.lstat()):
+                lock.rmdir()
 
 
-def adopt(repo, expected):
-    if primary.active():
-        raise ValueError("個人記憶は既に SQLite に移行済みです。status で確認してください。")
-    repo = repo.resolve()
-    rev = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
-    files = {}
-    for row in legacy(repo, "legacy", rev):
-        check_content(row)
-        if row["kind"] == "memory":
-            files[row["source"].split(":", 1)[1]] = row["body"]
+def migration_source(default, paths):
+    if default.exists() or default.is_symlink():
+        return default
+    checkouts = {p.resolve() for p in paths if (p / ".git").exists()}
+    origins = {repo: memory_origin(repo) for repo in checkouts}
+    sources = [repo for repo, accepted in origins.items() if accepted]
+    if len(sources) == 1:
+        return sources[0]
+    if sources or None in origins.values() or any(p.is_symlink() and not p.exists() for p in paths):
+        raise ValueError("個人記憶の移行元を一つに特定できません。既存のリンクと保存先を確認してください。")
+    return None
 
-    def verify():
-        root = repo / ".git"
-        if any((root / name).exists() and any((root / name).iterdir())
-               for name in ("memory-write-jobs", "memory-write-failed")) or (root / "memory-write-jobs.lock").exists():
-            raise ValueError("未完了の保存があります。保存の完了と失敗の有無を確認してください。")
-        if git(repo, "rev-parse", "--verify", "main^{commit}").strip() != rev:
-            raise ValueError("移行中に main が更新されました。もう一度実行してください。")
 
-        if expected is not None and (expected != rev or git(repo, "status", "--porcelain")
-                or git(repo, "symbolic-ref", "HEAD").strip() != "refs/heads/main"
-                or git(repo, "rev-parse", "--verify", "refs/remotes/origin/main").strip() != rev):
-            raise ValueError("移行元がバックアップ時点の同期済みの版と一致しません。")
+def matches_migration(repo, first, source):
+    try:
+        info = repo.stat()
+    except FileNotFoundError:
+        return Path(source["path"]) == repo
+    if (info.st_dev, info.st_ino) != (source["device"], source["inode"]):
+        return False
+    if not info.st_ino and Path(source["path"]) != repo:
+        return False
+    if not (repo / ".git").is_dir():
+        return False
+    try:
+        return memory_origin(repo) is True and git(repo, "rev-parse", "--verify", "refs/heads/main").strip() == first
+    except subprocess.CalledProcessError:
+        return False
 
-    with migration_lock(repo):
-        return primary.adopt(rev, files, verify)
+
+def setup_personal(default):
+    paths = [Path.home() / home / "memory" for home in (".agent-shared", ".codex", ".claude")]
+    if default is not None and not primary.active():
+        repo = migration_source(default, paths)
+        if repo is None:
+            primary.initialize()
+        else:
+            adopt(repo, None, True)
+
+    try:
+        status = primary.status()
+    except (FileNotFoundError, sqlite3.DatabaseError):
+        raise ValueError("個人記憶の DB と personal.active を確認し、docs/memory-sqlite.md の復旧手順に従ってください。") from None
+    marker = primary.MARKER.read_bytes()
+    if not marker:
+        return status
+    links = {p: (p.lstat(), p.resolve()) for p in paths if p.is_symlink()}
+    if not links:
+        return status
+    try:
+        source = json.loads(marker)
+    except ValueError:
+        source = None
+    if (not isinstance(source, dict) or not isinstance(source.get("path"), str)
+            or type(source.get("device")) is not int or type(source.get("inode")) is not int):
+        raise ValueError("personal.active の移行元を確認できません。リンクは変更しません。")
+    with primary.connect() as db:
+        first = primary.first_revision(db)
+    targets = {repo for _, repo in links.values()}
+    candidates = {repo for repo in targets if matches_migration(repo, first, source)}
+    for link, (before, repo) in links.items():
+        if repo in candidates and os.path.samestat(before, link.lstat()):
+            try:
+                link.unlink()
+            except OSError:
+                raise ValueError(f"移行後に ~/{link.parent.name}/memory のリンクを外せません。権限を確認してください。") from None
+    return status
 
 
 def primary_command(args):
@@ -270,55 +389,13 @@ def primary_command(args):
                                  lambda db, files: primary.read(db, args.revision))
             return dict(revision=rev)
         case "adopt":
-            return adopt(args.repo, args.expected)
-        case "status" if primary.active():
+            return adopt(args.repo, args.expected, False)
+        case "setup":
+            return setup_personal(args.repo)
+        case "init":
+            return primary.initialize()
+        case "status":
             return primary.status()
-        case _:
-            if primary.active():
-                raise ValueError("個人記憶は SQLite に移行済みです。status で確認してください。")
-            return personal((args.repo or Path(resolve_repo())).resolve(), args.command)
-
-
-def personal(repo, command):
-    marker, database = active_paths(repo)
-    if command == "deactivate":
-        marker.unlink(missing_ok=True)
-        return dict(backend="git")
-    if command != "activate" and not marker.is_file():
-        return dict(backend="git")
-    rev = git(repo, "rev-parse", "--verify", "main^{commit}").strip()
-    rows = list(legacy(repo, "legacy", rev))
-
-    def verify(path):
-        with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or list(store.records(db, "legacy")) != rows:
-                raise ValueError("SQLite の記憶が main と一致しません。activate で再作成してください。")
-
-    if command == "status":
-        verify(database)
-    else:
-        marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if command == "activate":
-            doctor(marker.parent)
-        with tempfile.TemporaryDirectory(dir=marker.parent) as tmp:
-            candidate = Path(tmp) / "memory.sqlite3"
-            with contextlib.closing(store.connect(candidate)) as db:
-                try:
-                    save(db, "legacy", rows)
-                except SensitiveRecord:
-                    rejected = Path(tmp) / "rejected"
-                    rejected.write_text(rev, encoding="ascii")
-                    rejected.replace(database.with_suffix(".rejected"))
-                    raise
-                db.execute("PRAGMA journal_mode=DELETE")
-            verify(candidate)
-            if git(repo, "rev-parse", "--verify", "main^{commit}").strip() != rev:
-                raise ValueError("移行中に main が更新されました。もう一度実行してください。")
-            candidate.replace(database)
-            if command == "activate":
-                marker.touch(mode=0o600)
-    files = sum(row["kind"] == "memory" for row in rows)
-    return dict(backend="sqlite", revision=rev, files=files, decisions=len(rows) - files, db=str(database))
 
 
 def report_source(source, reason):
@@ -382,14 +459,14 @@ def collect(db, project, path, seen=None):
 
 
 
-def recall(db, project, prompt):
+def recall(db, project, prompt, aliases):
     terms = re.findall(r"「([^」]+)」|([一-龯]{2,}|[ァ-ヺー]{3,}|[a-zA-Z][a-zA-Z0-9_+-]{2,})", prompt)
     queries = sorted({phrase or word for phrase, word in terms}, key=lambda q: (-len(q), q))
     if not queries and prompt.strip():
         queries = [prompt.strip()]
     matches = {}
     for query in queries[:3]:
-        for row in store.search(db, project, query, 3, prefer_notes=True):
+        for row in store.search(db, project, query, 3, prefer_notes=True, aliases=aliases):
             check_content(row)
             if row["kind"] == "note" and any(r["kind"] == "note" and r["source"] == row["source"]
                                               for r in matches.values()):
@@ -439,7 +516,7 @@ def execute(db, args):
         case "collect":
             return collect(db, project, args.path)
         case "recall":
-            return recall(db, project, sys.stdin.read())
+            return recall(db, project, sys.stdin.read(), args.aliases)
         case "sync":
             return sync(db, project, args.path)
         case "decide":
@@ -450,8 +527,6 @@ def execute(db, args):
             return export(db, project, args.path, store.records(db, project))
         case "merge":
             return save(db, project, unpack(args.path, project))
-        case "migrate":
-            return save(db, project, legacy(args.path.resolve(), project))
         case "ingest":
             import memory_sources
             rows = memory_sources.read(args.path, project, args.source, args.format)
@@ -460,24 +535,24 @@ def execute(db, args):
             if not args.query or args.limit < 1:
                 raise ValueError("検索語と正の表示件数を指定してください。")
             if not args.all:
-                return store.search(db, project, args.query, args.limit)
+                return store.search(db, project, args.query, args.limit, aliases=args.aliases)
             from itertools import islice
-            hits = (r for r in store.records(db, project) if args.query.casefold() in r["body"].casefold())
+            hits = (r for r in store.records(db, project, aliases=args.aliases)
+                    if args.query.casefold() in r["body"].casefold())
             return list(islice(hits, args.limit))
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
-    parser.add_argument("--project")
+    parser.add_argument("--project", action="append", dest="projects", default=[])
     commands = parser.add_subparsers(dest="command", required=True)
-    lifecycle = ("activate", "adopt", "refresh", "deactivate")
-    for command in lifecycle:
-        sub = commands.add_parser(command)
-        sub.add_argument("repo", type=Path)
-        if command == "adopt":
-            sub.add_argument("--expected")
-    commands.add_parser("status").add_argument("repo", type=Path, nargs="?")
+    commands.add_parser("init")
+    migration = commands.add_parser("adopt")
+    migration.add_argument("repo", type=Path)
+    migration.add_argument("--expected")
+    commands.add_parser("setup").add_argument("repo", type=Path, nargs="?")
+    commands.add_parser("status")
     commands.add_parser("revisions")
     personal_sync = commands.add_parser("sync-personal")
     personal_sync.add_argument("path", type=Path)
@@ -505,7 +580,7 @@ def main():
     monitor.add_argument("path", type=Path)
     monitor.add_argument("--interval", type=int, required=True)
     monitor.add_argument("--exchange", type=Path)
-    for name in ("export", "merge", "migrate", "sync", "collect"):
+    for name in ("export", "merge", "sync", "collect"):
         commands.add_parser(name).add_argument("path", type=Path)
     ingest = commands.add_parser("ingest")
     ingest.add_argument("format", choices=["note", "codex", "claude"])
@@ -520,9 +595,15 @@ def main():
     update.add_argument("key")
     update.add_argument("--resolve", nargs="+")
     args = parser.parse_args()
-    if args.command in (*lifecycle, "status", "revisions", "checkout", "diff", "patch", "restore", "sync-personal"):
+    if len(args.projects) > 1 and args.command not in ("search", "recall"):
+        parser.error("複数の --project は search と recall でのみ指定できます。")
+    if any(not name.strip() for name in args.projects):
+        parser.error("空のプロジェクト名は指定できません。")
+    args.project = args.projects[0] if args.projects else None
+    args.aliases = args.projects[1:]
+    if args.command in ("init", "adopt", "setup", "status", "revisions", "checkout", "diff", "patch", "restore", "sync-personal"):
         if args.db != DEFAULT_DB or args.project is not None:
-            parser.error("個人記憶の切り替えには --db と --project を指定できません。")
+            parser.error("個人記憶には --db と --project を指定できません。")
         return primary_command(args)
     if args.command == "watch" and args.interval < 1:
         parser.error("収集間隔を秒単位の正の整数で指定してください。")
@@ -530,7 +611,7 @@ def main():
         parser.error("保存済みの DB を指定してください。")
     if args.command == "backup" and (args.project is not None or not args.db.is_file()):
         parser.error("backup は既存の DB 全体を対象にします。--project は指定できません。")
-    if args.command not in ("doctor", "backup") and not (args.project or "").strip():
+    if args.command not in ("doctor", "backup") and not args.project:
         parser.error("--project を指定してください。")
     args.db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.command == "doctor":

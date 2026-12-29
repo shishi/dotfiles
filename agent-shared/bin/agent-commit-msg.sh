@@ -4,18 +4,6 @@
 # エージェントのシェル実行やエージェントが開いた端末は環境変数を引き継ぐので検査する。
 set -eu
 [ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-}" ] || exit 0
-# 個人記憶の repo への保存は検査しない (利用者の指定)。場所は記憶の仕組みと同じ方法で求める。
-# 記憶 repo の別 worktree も外すため、Git の共通ディレクトリで比べる。
-memory=$(bash "$(dirname "$0")/resolve-memory-dir.sh" 2>/dev/null || :)
-if [ -n "$memory" ] && [ -d "$memory" ]; then
-  # hook には GIT_DIR などが渡るので、外してから記憶 repo を調べる (外さないと今の repo を返す)
-  memory_common=$(unset $(git rev-parse --local-env-vars); git -C "$memory" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || :)
-  here_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || :)
-  if [ -n "$memory_common" ] && [ -n "$here_common" ] &&
-    [ "$(cd "$memory_common" && pwd -P)" = "$(cd "$here_common" && pwd -P)" ]; then
-    exit 0
-  fi
-fi
 
 # エージェントは -F・-m で渡すので、Git は # で始まる行も件名として残す。最初の空でない行を件名とする。
 subject=$(tr -d '\r' < "$1" | sed -n '/[^[:space:]]/{p;q;}')

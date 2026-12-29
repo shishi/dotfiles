@@ -8,7 +8,7 @@ export HOME="$tmp/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 case "$(uname -s)" in
   MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict USERPROFILE="$(cygpath -w "$HOME")" ;;
 esac
-export AGENT_MEMORY_DIR="$HOME/.agent-shared/memory"
+fixture="$tmp/fixture"
 export KATA_EVENTS="$HOME/events.jsonl"
 unset HC_TERMINAL_ID GH_REPO CDPATH SKILL_CHECK_NOTE AGENT_DELEGATED_SESSION T3CODE_THREAD_ID
 mkdir -p "$HOME/.agent-shared" "$HOME/.gemini/config" "$tmp/workspace"
@@ -22,7 +22,7 @@ transcript=first
 steps=0
 invoke() {
   local command
-  command=$(jq -er --arg group "$1" --arg event "$2" \
+  command=$(jq -ej --arg group "$1" --arg event "$2" \
     '.[$group][$event][] | if has("hooks") then select(.matcher == "run_command") | .hooks[] else . end | select(.type == "command") | .command' "$repo/antigravity/hooks.json") || return
   jq -n --arg session "$conversation" --arg transcript "$transcript" --arg cwd "$PWD" --arg why "${why:-NO_TOOL_CALL}" \
     --arg event "$2" --arg prompt "${3:-}" --argjson steps "$steps" --arg tool_dir "${tool_dir:-$PWD}" \
@@ -62,15 +62,15 @@ invoke personal-memory SessionStart | check "startup without memory" "$empty"
 lookup '' | check "empty prompt" "$empty"
 lookup $' \n\t　' | check "whitespace-only prompt" "$empty"
 echo '{"type":"USER_INPUT","step_index":0,"content":"Quartz"}' >"$transcript"
-lookup Quartz | check "failed lookup terminates with its diagnostic" \
-  '.terminationBehavior == "terminate" and (.injectSteps[0].errorMessage.userMessage | contains("main"))'
-
-git init -q -b main "$AGENT_MEMORY_DIR"
-echo '# Index' >"$AGENT_MEMORY_DIR/MEMORY.md"
-echo '# Quartz' >"$AGENT_MEMORY_DIR/quartz.md"
-git -C "$AGENT_MEMORY_DIR" add .
-git -C "$AGENT_MEMORY_DIR" -c user.name=test -c user.email=test@example.invalid \
-  -c commit.gpgSign=false commit -qm fixture
+state="$HOME/.local/state/agent-memory"
+python3 "$repo/agent-shared/bin/memory-sqlite" init >/dev/null
+mv "$state/personal.sqlite3" "$tmp/backup"
+lookup Quartz | check "missing database gives a warning and still passes the prompt" \
+  "(.terminationBehavior != \"terminate\") and ($context | contains(\"personal-memory-warning\") and contains(\"SKILL.md\"))"
+mv "$tmp/backup" "$state/personal.sqlite3"
+revision=$(python3 "$repo/agent-shared/bin/memory-sqlite" status | jq -ej .revision)
+jq -n --arg rev "$revision" '{base:$rev, changes:{"MEMORY.md":"# Index","quartz.md":"# Quartz"}}' >"$tmp/patch"
+python3 "$repo/agent-shared/bin/memory-sqlite" patch "$revision" "$tmp/patch" fixture MEMORY.md quartz.md >/dev/null
 invoke personal-memory SessionStart | check "startup with committed index" "$context | contains(\"# Index\")"
 lookup Quartz | check "retry returns the memory and a single skill reminder" \
   "$context | startswith(\"[記憶検索]\") and contains(\"quartz.md\") and (split(\"SKILL.md\") | length == 2)"
@@ -198,7 +198,10 @@ notice 'cd "$destination" && gh pr edit 17 --title fixed' | check "unknown direc
 echo '{"type":"GENERIC","step_index":11,"content":"https://github.com/example/project/issues/42"}' >>"$transcript"
 step_index=11 notice 'gh issue edit 17 --title fixed >/dev/null && gh issue view 42 --json url --jq .url' |
   check "explicit target takes precedence over unrelated output" "$context | contains(\"issues/17 の本文を取得した\") and (contains(\"issues/42\") | not)"
-git clone -q "$AGENT_MEMORY_DIR" "$tmp/tool-workspace/source"
+git init -q -b main "$fixture"
+git -C "$fixture" -c user.name=test -c user.email=test@example.invalid \
+  -c commit.gpgSign=false commit --allow-empty -qm fixture
+git clone -q "$fixture" "$tmp/tool-workspace/source"
 tool_dir="$tmp/tool-workspace" capture 'git -C source push origin main' | check "command in tool directory is captured" "$empty"
 emit | check "relative git directory resolves against the tool cwd" "$context | contains(\"ローカル main と一致\")"
 notice 'git -C source push origin main && gh pr edit 17 --title fixed' |
@@ -261,7 +264,7 @@ notice $'true || unused=1\ngh issue edit 17 --title next' |
 notice 'export GH_REPO=example/other; export -n GH_REPO; gh pr edit 17 --title first && export GH_REPO && gh pr edit 17 --title second' |
   check "removing export retains the shell variable for re-export" \
     "$context | split(\"\n\") | length == 2 and (.[0] | contains(\"project/pull/17 の本文を取得した\")) and (.[1] | contains(\"other/pull/17 の本文を取得した\"))"
-git clone -q "$AGENT_MEMORY_DIR" "$tmp/other"
+git clone -q "$fixture" "$tmp/other"
 GH_REPO=example/parent notice '(cd ../other && export GH_REPO=example/child && (export -n GH_REPO && gh pr edit 17 --title nested) && gh pr edit 17 --title first && git push origin main); gh pr edit 17 --title second && git -C source push origin main' |
   check "nested subshells restore the directory, repository and export status" \
     "$context | split(\"\n\") | length == 5 and (.[0] | contains(\"other/pull/17 の本文を取得した\")) and (.[1] | contains(\"child/pull/17 の本文を取得した\")) and (.[2] | contains(\"ローカル main と一致\")) and (.[3] | contains(\"parent/pull/17 の本文を取得した\")) and (.[4] | contains(\"ローカル main と一致\"))"
@@ -286,7 +289,7 @@ step_index=13 tool_error="exit status 1" notice 'gh pr create --fill |& tee crea
 [ ! -s "$GH_CALLS" ]
 step_index=12 notice 'gh pr create --title Fix --body Done |& tee < previous.log' |
   check "redirected tee can introduce an unrelated URL" "$context | contains(\"URL を特定できなかった\")"
-git clone -q "$AGENT_MEMORY_DIR" "$TOOL_CWD/other repo"
+git clone -q "$fixture" "$TOOL_CWD/other repo"
 step_index=12 notice 'git -C "other repo" push origin main && gh pr create --fill' |
   check "push in a quoted directory leaves a unique PR creation URL" \
     "$context | contains(\"ローカル main と一致\") and contains(\"pull/73 の本文を取得した\")"
@@ -309,12 +312,9 @@ notice 'cd ../other && git push origin main && gh pr edit 17 --title fixed' | ch
   "$context | contains(\"ローカル main と一致\") and contains(\"other/pull/17 の本文を取得した\")"
 notice 'cd "$destination" && git -C source push origin main' | check "push after unresolved cd stays unverified" \
   "$context | contains(\"照合できなかった\") and (contains(\"ローカル main と一致\") | not)"
-mv "$AGENT_MEMORY_DIR" "$tmp/actual-memory"
-mkdir "$AGENT_MEMORY_DIR"
-export AGENT_MEMORY_DIR="$tmp/actual-memory"
 steps=6
-invoke personal-memory SessionStart | check "startup uses resolver over real non-memory directory" "$context | contains(\"# Index\")"
-lookup Quartz | check "lookup uses resolved memory" "$context | contains(\"quartz.md\")"
+invoke personal-memory SessionStart | check "startup uses SQLite" "$context | contains(\"# Index\")"
+lookup Quartz | check "lookup uses SQLite" "$context | contains(\"quartz.md\")"
 mv "$HOME/.cache" "$tmp/saved-cache"
 touch "$HOME/.cache"
 for round in 1 2; do

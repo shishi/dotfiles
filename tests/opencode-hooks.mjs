@@ -31,28 +31,29 @@ const register = async (name, fn) => {
 try {
   assert.equal(homedir(), home)
   const shared = join(home, ".agent-shared")
-  const memory = join(shared, "memory")
-  mkdirSync(memory, {recursive:true})
+  const memory = join(home, ".local/state/agent-memory/personal.sqlite3")
+  mkdirSync(shared, {recursive:true})
   cpSync(join(root, "agent-shared/hooks"), join(shared, "hooks"), {recursive:true})
   cpSync(join(root, "agent-shared/kata/dist/opencode/skills/kata-mode/SKILL.md"), join(shared, "kata/dist/opencode/skills/kata-mode/SKILL.md"))
   const recorder = join(shared, "kata/scripts/kata-record.py")
   cpSync(join(root, "agent-shared/kata/scripts/kata-record.py"), recorder)
   process.env.KATA_EVENTS = join(home, "events.jsonl")
-  cpSync(join(root, "agent-shared/bin/memory-write-preflight.sh"), join(shared, "bin/memory-write-preflight.sh"))
-  const git = (...args) => execFileSync("git", args, {cwd:memory})
-  git("init", "-q", "-b", "main")
-  git("config", "core.autocrlf", "false")
-  writeFileSync(join(memory, "CORE.md"), "# Core\nAZALEA_814\n")
-  writeFileSync(join(memory, "MEMORY.md"), "# Index\n- [saffron](cove.md) — saffron\n- [rhodonite](rise.md) — rhodonite\n")
-  writeFileSync(join(memory, "cove.md"), "# saffron\nLAMP_319\n")
-  writeFileSync(join(memory, "rise.md"), "# rhodonite\nTREE_623\n")
-  git("add", ".")
-  git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
+  const memoryCLI = join(root, "agent-shared/bin/memory-sqlite")
+  const { revision } = JSON.parse(execFileSync("python3", [memoryCLI, "init"]))
+  const changes = {
+    "CORE.md": "# Core\nAZALEA_814\n",
+    "MEMORY.md": "# Index\n- [saffron](cove.md) — saffron\n- [rhodonite](rise.md) — rhodonite\n",
+    "cove.md": "# saffron\nLAMP_319\n",
+    "rise.md": "# rhodonite\nTREE_623\n",
+  }
+  const patch = join(home, "patch.json")
+  writeFileSync(patch, JSON.stringify({base:revision, changes}))
+  execFileSync("python3", [memoryCLI, "patch", revision, patch, "Add fixtures", ...Object.keys(changes)])
   let source = readFileSync(join(root, "opencode/plugin/shared-hooks.js"), "utf8")
     .replace('import { Plugin } from "@opencode/plugin"', 'const Plugin = { define: p => p }')
   if (process.platform === "win32") {
     // 試験用ホームには Scoop がないため、試験を実行する Git に付属の Bash を使う。
-    const bash = join(git("--exec-path").toString().trim(), "../../../bin/bash.exe")
+    const bash = join(execFileSync("git", ["--exec-path"]).toString().trim(), "../../../bin/bash.exe")
     source = source.replace('join(homedir(), "scoop/apps/git/current/bin/bash.exe")', JSON.stringify(bash))
   }
   const plugin = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))
@@ -134,7 +135,9 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert.match(await send("b", "rhodonite"), /AZALEA_814/)
   }
   renameSync(memory, join(home, "saved"))
-  await assert.rejects(send("c", "saffron"), /inject-memory\.sh failed \(2\)/)
+  const unavailable = await send("c", "saffron")
+  assert.match(unavailable, /personal-memory-warning/)
+  assert.doesNotMatch(unavailable, /AZALEA_814|cove\.md/)
   renameSync(join(home, "saved"), memory)
   assert.match(await send("c", "saffron"), /語句検索の候補: cove\.md/)
 

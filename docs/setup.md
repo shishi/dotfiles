@@ -38,6 +38,6 @@ fish・Neovim・Helix・WezTerm はフォルダー全体をリンクします。
 | Claude Code、Codex | 設定ファイルと共通指示。エージェント定義や共有 skill はフォルダー単位 | 認証情報、会話、キャッシュを端末に残します。専用の skill がある場合は[共有の例外](agents.md#共有する-skill-を追加変更削除する)があります。 |
 | OpenCode | 設定と共通指示。エージェント・プラグイン・skill・Kata はフォルダー単位 | `service.json` などの端末設定を保持します。 |
 | Antigravity | CLI 設定、共通指示、skill とフックの登録。フックと Kata はフォルダー単位 | CLI とアプリの保存先が異なります。履歴、非公開の MCP 設定、別のプラグインを保持します。 |
-| `~/.agent-shared/` と互換用の `~/.agents/` | `skills/`、`bin/`、`hooks/` | 非公開の記憶は別のリポジトリです。`~/.agents/` に利用者のファイルがなければ親ごと共有します。 |
+| `~/.agent-shared/` と互換用の `~/.agents/` | `skills/`、`bin/`、`hooks/` | 個人記憶は端末内の [SQLite](memory-sqlite.md) に保存します。`~/.agents/` に利用者のファイルがなければ親ごと共有します。 |
 
 Git のフックは既存のフックも実行するため、[インストール用スクリプト](../agent-shared/bin/install-dotfiles-hooks.sh) で配備します。

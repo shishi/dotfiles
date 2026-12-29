@@ -91,7 +91,7 @@ OpenCode は圧縮を開始した会話で次の送信時に履歴の先頭 ID �
 
 CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
 
-`setup.sh` は個人記憶を SQLite に移します。以前のセットアップが記憶リポジトリに付けた書き込み許可を取り消し、本人が追加した許可は残します。
+`setup.sh` は以前のセットアップが移行元に付けた書き込み許可だけを取り消します。本人が追加した許可は残します。
 
 Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
@@ -101,7 +101,7 @@ Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を�
 
 `empirical-prompt-tuning` は挙動を測る対象に指定された CLI とモデルを使います。[review-gate](../agent-shared/skills/review-gate/SKILL.md) の初回は Claude CLI と Codex CLI に spec-scope・correctness の両観点を依頼します。片系統の許容候補が尽きた場合は、[復旧手順](../agent-shared/skills/review-gate/references/recovery.md)に従って他方の CLI が全観点を独立に確認すれば通過できます。両 CLI とも使えないか、個別依頼で必須の系統を欠く場合は自己代替せず未通過とします。Antigravity はレビュー担当とその代替先から外します。
 
-[hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶・kata の入口・Herdr Core の端末内なら操作案内を渡します。移行前の端末で共有パスに `.git` がなければ `resolve-memory-dir.sh` が返す場所を使います。同じ文面でも次のターンには再検索します。入力時の記憶検索が失敗すると、Antigravity はエラーを表示してモデルの呼び出しを止めます。
+[hooks.json](../antigravity/hooks.json) は Bash ラッパーを呼び出し、Python 3 で共有 hook の出力を Antigravity 用の JSON に変換します。起動時には共有の記憶・kata の入口・Herdr Core の端末内なら操作案内を渡します。同じ文面でも次のターンには再検索します。個人記憶の DB が読めないときは、警告を添えて入力をモデルに渡します。秘密情報の検査などでフック自体が失敗すると、エラーを表示してモデルの呼び出しを止めます。
 
 `run_command` で Git や GitHub に書き込むと、`PostToolUse` で共有 hook が確認した結果を会話ごとに保存します。PR や issue の URL はツールの実行結果からも取得します。編集・コメント対象の URL が分からなければ、作業ディレクトリと指定先を使って `gh` に問い合わせます。ツール終了時には空の JSON を返し、`PostInvocation` で保存した通知を一度だけ渡します。
 
@@ -119,7 +119,7 @@ Claude Code が確認を求めたときは利用者が回答します。両 CLI 
 
 独自ルールは `action-policy.json` の `rules` に定義します。片方の CLI にだけ渡す規則は `targets` で指定します。依頼のない push を止める独自ルールは、`disabled` を付けて戻し方と一緒に残しています。
 
-独自ルールは、エージェント自身が作業を続けられなくなる操作を止めます。ほかのセッションの未コミット変更を捨てる操作と、dotfiles が配備する skill フォルダーへ `managed-skills.sh` を通さずに skill を入れる操作も止めます。記憶リポジトリや利用者自身のリポジトリへの通常の push、Claude Code と Codex への委譲・レビュー、同じ会話で承認済みの操作の繰り返しは許可します。Antigravity への一般作業の委譲は、利用者が委譲先を明示した場合に許可します。削除、履歴の書き換え、公開先への公開には承認を持ち越しません。通常の push を許可する宛先に組織や他人のリポジトリは含まれず、force push や push する内容は引き続き審査します。
+独自ルールは、エージェント自身が作業を続けられなくなる操作を止めます。ほかのセッションの未コミット変更を捨てる操作と、dotfiles が配備する skill フォルダーへ `managed-skills.sh` を通さずに skill を入れる操作も止めます。利用者自身のリポジトリへの通常の push、Claude Code と Codex への委譲・レビュー、同じ会話で承認済みの操作の繰り返しは許可します。Antigravity への一般作業の委譲は、利用者が委譲先を明示した場合に許可します。削除、履歴の書き換え、公開先への公開には承認を持ち越しません。通常の push を許可する宛先に組織や他人のリポジトリは含まれず、force push や push する内容は引き続き審査します。
 
 Claude Code の `allow` は、組み込みルールを `$defaults` で取り込みます。組み込みの `allow` は `soft_deny` に足した規則より優先されるため、組み込みの `allow` を外す場合は `drop_default_allow` にそのラベルを書きます。その場合は組み込みの一覧から該当するルールを除いた全文を生成します。`classifyAllShell` で、シェルコマンドが `permissions.allow` に一致したときも auto mode の分類器を通します。
 
@@ -210,17 +210,21 @@ Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[m
 
 ## 記憶
 
-各端末で `bash setup.sh` を実行すると、既存の個人記憶を移行し、新しく始める会話の自動保存を有効にします。必要な Python と起動環境は[セットアップの前提](memory-sqlite.md#実行環境を確認する)を参照してください。
+各端末で `bash setup.sh` を実行すると、個人記憶の保存先を用意し、新しく始める会話の自動保存を有効にします。必要な Python と起動環境は[セットアップの前提](memory-sqlite.md#実行環境を確認する)を参照してください。
 
 [個人記憶の同期](memory-sqlite.md#個人記憶を端末間で同期する)には、各端末から同じ非公開フォルダーを指定します。[作業履歴の同期](memory-sqlite.md#同期と競合の解消)はプロジェクトごとに実行します。
 
-移行後の端末では個人記憶をローカルの SQLite で読み書きします。起動時の Git 同期は行いません。移行前の端末では個人の記憶を非公開リポジトリで管理し、Claude Code・Codex・Antigravity が `~/.agent-shared/memory` から参照・保存します。従来の `~/.claude/memory` と `~/.codex/memory` も同じ clone を指します。セッション開始時に同期を試み、記憶と索引を渡します。索引が起動時の出力上限に収まらなければ、入力時に渡します。入力時には検索候補を渡し、索引が更新されていればその版を渡します。本文は索引から選んで取得します。
+個人記憶は端末内の SQLite に保存します。起動時に全体の方針とプロジェクトの記憶を読み込みます。索引が出力上限に収まらない場合や内容が変わった場合は、入力時に渡します。
+
+入力のたびにフックが文書の候補を示します。エージェントは直前の会話から省略された対象を補い、誤変換や表記の違いを直して、毎回検索し直します。候補がすでに出ていても同じです。検索語を複数指定すると、そろって現れる文書を優先します。索引からも必要な文書を選び、相対パスで本文を取得します。
 
 ```sh
-bash ~/.agent-shared/hooks/inject-memory.sh ~/.agent-shared/memory lookup '検索語'
+bash ~/.agent-shared/hooks/inject-memory.sh search '個人記憶 同期'
+bash ~/.agent-shared/hooks/inject-memory.sh lookup MEMORY.md
+bash ~/.agent-shared/hooks/inject-memory.sh lookup CORE.md
 ```
 
-移行前の端末で同期できない場合はローカルの確定済み記憶を使います。
+`search` は候補を一覧にします。`lookup` は文書のパスを指定すると全文を、検索語を指定すると関連する本文を返します。複数のパスのうち一部が見つからないときは、その名前を示して残りを取得します。節だけが返った場合や本文の上限を超えた場合は、表示に従って必要な文書を取り直します。個人記憶が無効なモデルでは検索も保存もしません。
 
 現在の方針は、同じ Markdown の中で適用範囲とキーを持つ決定として保存します。たとえば `~/.agent-shared/bin/memory-decision get KEY --scope project:SLUG` は、そのプロジェクトで使う値を返します。個別の値がなければ全体の値を使います。経験は、当時の条件と結果を含む文章として残ります。各 CLI は、会話に届く共通の索引から必要な事例を選び、本文を読んで判断します。
 

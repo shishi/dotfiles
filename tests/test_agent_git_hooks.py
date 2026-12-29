@@ -197,24 +197,16 @@ class AgentGitHooksTest(unittest.TestCase):
         self.git("add", "README.md")
         self.assertEqual(self.git("commit", "-q", "-m", "docs: extend the readme", agent="CLAUDECODE", check=False).returncode, 0)
 
-    def test_memory_repository_is_not_checked(self):
+    def test_migration_source_setting_does_not_exempt_commits(self):
         self.env["AGENT_MEMORY_DIR"] = str(self.root)
-        self.assertEqual(self.commit("記憶を保存", path="note.md",
-                                     text="S3バケットに、赤、青、黄を置く。\n").returncode, 0)
-        # 記憶 repo の別 worktree でも検査しない
-        other = Path(self.temporary.name) / "memory worktree"
-        self.git("worktree", "add", "-q", "--detach", str(other))
-        (other / "note2.md").write_text("S3バケットに置く。\n", encoding="utf-8")
-        env = {**self.env, "CLAUDECODE": "1"}
-        subprocess.run(["git", "add", "note2.md"], cwd=other, env=env, check=True)
-        result = subprocess.run(["git", "commit", "-q", "-m", "記憶を保存"], cwd=other, env=env, capture_output=True, encoding="utf-8")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.commit("update files")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Conventional Commit", result.stderr)
+        result = self.commit("docs: add a note", path="note.md", text="S3バケット。\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("note.md:1", result.stderr)
 
     def test_worktrees_subdirectories_and_odd_paths_are_checked(self):
-        # 記憶 repo が別にある状態で、作業用 worktree のサブディレクトリから commit しても検査する
-        memory = Path(self.temporary.name) / "memory"
-        subprocess.run(["git", "init", "-q", str(memory)], check=True)
-        self.env["AGENT_MEMORY_DIR"] = str(memory)
         other = Path(self.temporary.name) / "work tree"
         self.git("worktree", "add", "-q", "--detach", str(other))
         (other / "sub").mkdir()

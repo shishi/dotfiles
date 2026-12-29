@@ -67,7 +67,7 @@ if [ -n "$push_call" ]; then
     cd "$dir" 2>/dev/null || notify "[readback] git -C の指定先 ($dir) に移動できず、送信先を照合できなかった。"
   else
     # codex は CLAUDE_PROJECT_DIR を持たないため hook 入力の cwd を先に使う
-    hook_cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+    hook_cwd=$(printf '%s' "$input" | jq -j '.cwd // empty' 2>/dev/null)
     cd "${hook_cwd:-${CLAUDE_PROJECT_DIR:-.}}" 2>/dev/null || notify "[readback] 作業ディレクトリに移動できず、送信先を照合できなかった。"
   fi
 

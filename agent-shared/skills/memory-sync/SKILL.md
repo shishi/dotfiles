@@ -10,7 +10,7 @@ description: 「記憶同期しろ」「別の端末と記憶をそろえて」�
 ## 相手と対象を確かめる
 
 1. 本人が指定した端末や既存の同期設定から相手を特定します。足りなければ「相手は自宅の PC、共有先は既存の非公開フォルダー」のように回答例を示し、不足する指定だけを聞きます。端末名が分かれば接続方法と既存の保存先を自分で調べます。
-2. 両端末で `~/.agent-shared/bin/memory-sqlite status` の `primary` と版を確認します。以降の `memory-sqlite` もこの実行ファイルです。片方が未移行なら[移行手順](../../../docs/memory-sqlite.md#既存の個人記憶を引き継ぐ)を確認します。移行済みの端末で旧 Git を使いません。個人記憶の公開前に両端末の `memory-sqlite sync-personal --help` で `--receive-only` を確認します。対応版を用意できない場合も、許可された履歴の同期は進めます。
+2. 両端末で `~/.agent-shared/bin/memory-sqlite status` の `primary` と版を確認します。以降の `memory-sqlite` もこの実行ファイルです。初回の配備が済んでいない端末では[導入手順](../../../docs/memory-sqlite.md#既存の個人記憶を引き継ぐ)を確認します。個人記憶の公開前に両端末の `memory-sqlite sync-personal --help` で `--receive-only` を確認します。対応版を用意できない場合も、許可された履歴の同期は進めます。
 3. 個人記憶は全プロジェクトの全文を送ります。指定先への全文の共有が承認済みかを照合します。承認範囲に含まれない場合は個人記憶を保留し、許可された履歴の同期を進めます。
 4. 履歴は両端末の収集設定から `--db`、`AGENT_HISTORY_DB`、既定の `~/.local/state/agent-memory/history.sqlite3` の順に実際の保存先を特定します。`SELECT DISTINCT project FROM events` で片側だけのものも含めて対象を列挙します。プロジェクトの識別子から共有の可否を推測せず、本人の指定と第三者の制約に従います。
 5. 対象の DB を端末ごとに [backup](../../../docs/memory-sqlite.md#個人記憶を復旧する) で非公開の別ファイルに保全し、時点を記録します。復旧用の控えは変更しません。

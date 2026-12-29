@@ -30,15 +30,15 @@ class GitBashTest(unittest.TestCase):
         self.tmp = Path(temporary.name)
         # WSL の bash.exe の代わりに、引数を渡すと失敗する whoami.exe を PATH の先頭に置く。
         shutil.copy(Path(os.environ["SYSTEMROOT"], "System32/whoami.exe"), self.tmp / "bash.exe")
-        environment = patch.dict(os.environ, PATH=f"{self.tmp}{os.pathsep}{os.environ['PATH']}",
-                                 AGENT_MEMORY_DIR=str(self.tmp))
+        environment = patch.dict(os.environ, PATH=f"{self.tmp}{os.pathsep}{os.environ['PATH']}")
         environment.start()
         self.addCleanup(environment.stop)
 
-    def test_memory_location_is_resolved_with_git_bash(self):
+    def test_memory_screening_uses_git_bash_tools(self):
         snapshot = load(SHARED / "hooks/lib/memory_snapshot.py")
-        with patch.object(snapshot.personal, "active", return_value=False):
-            self.assertTrue(os.path.samefile(snapshot.resolve_repo(), self.tmp))
+        snapshot.scan("ordinary text")
+        with self.assertRaises(ValueError):
+            snapshot.scan("password: " + "x" * 12)
 
     def test_shell_syntax_is_checked_with_git_bash(self):
         resolver = load(SHARED / "bin/resolve-skill-source.py")
