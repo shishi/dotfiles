@@ -22,5 +22,5 @@ case ${1:-} in
   *) exit 1 ;;
 esac
 [ "${SKILL_CHECK_NOTE:-}" = off ] && exit 0
-jq -n --arg c "回答や作業を始める前に、必ず次の順で進めてください。1. 使える skill の一覧と共通指示の呼出条件をこの入力と照合し、skill ごとに該当するかを判定する。2. 該当する skill をすべて、${reader}。3. 開いた skill に従って、回答や作業に進む。該当する skill を開かずに回答や作業を始めるのは誤りです。判定の一覧は回答に書かないでください。" \
+jq -n --arg c "短い質問でも、回答や作業の前に次の順で進めてください。1. 何を根拠に判断するかを定める。2. 入力と必要な確認を共通指示と全 skill の呼出条件に照らす。該当する skill はすべて、${reader}。3. 手順に従い、不足する根拠を調べる。規則上の可否は、その作業を扱う専門手順の条件と例外まで確かめて答える。判定の一覧は回答に書かないでください。" \
   '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$c}}'
