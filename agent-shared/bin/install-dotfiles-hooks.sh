@@ -3,7 +3,22 @@ set -eu
 
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
-hook_dir=$(git rev-parse --git-path hooks)
+git_common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+runtime="$git_common_dir/dotfiles-hooks"
+dispatch_root="$HOME/.local/share/dotfiles/git-hooks"
+managed=
+hook_dir="$git_common_dir/hooks"
+shared=
+while IFS=$'\t' read -r scope path; do
+  case "$scope" in
+    system|global) shared="$path" ;;
+    worktree|local)
+      case "$path" in
+        "$dispatch_root") managed="$path" ;;
+        *) hook_dir="$path"; shared=; managed= ;;
+      esac ;;
+  esac
+done < <(git config --show-scope --path --get-all core.hooksPath)
 case "$hook_dir" in /* | ?:/*) ;; *) hook_dir="$repo_root/$hook_dir" ;; esac
 mkdir -p "$hook_dir"
 git config --local dotfiles.portabilityCheck true
@@ -12,13 +27,18 @@ migrate_dispatcher() (
   hook="$hook_dir/$1"
   [ -f "$hook" ] && [ ! -L "$hook" ] || exit 0
   {
-    IFS= read -r shebang && [ "$shebang" = '#!/bin/sh' ] || exit 0
+    IFS= read -r shebang || exit 0
     IFS= read -r marker && [ "$marker" = "# managed by dotfiles: $2" ] || exit 0
   } < "$hook"
+  guard='if [ "${DOTFILES_LOCAL_HOOK:-}" -ef "$0" ]; then exit 0; fi'
+  if [ "$shebang" != '#!/bin/sh' ] && grep -Fxq "$guard" "$hook"; then exit 0; fi
   dispatcher=$(mktemp "$hook.install.XXXXXX")
   trap 'rm -f "$dispatcher"' EXIT
   cp -p "$hook" "$dispatcher"
-  sed '1s|^#!/bin/sh$|#!/usr/bin/env bash|' "$hook" > "$dispatcher"
+  {
+    printf '%s\n' '#!/usr/bin/env bash' "$marker" "$guard"
+    sed '1,2d' "$hook"
+  } > "$dispatcher"
   mv -f "$dispatcher" "$hook"
 )
 
@@ -85,11 +105,6 @@ retire_hook() (
 )
 retire_hook commit-msg
 migrate_dispatcher commit-msg 'portability dispatcher'
-for name in post-checkout post-merge; do
-  migrate_dispatcher "$name" 'skill sources'
-done
-
-runtime="$(git rev-parse --git-common-dir)/dotfiles-hooks"
 if [ -L "$runtime" ]; then
   echo "dotfiles hooks: refusing to install through symlink $runtime" >&2
   exit 1
@@ -136,5 +151,27 @@ runner="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"
 SH
     chmod +x "$hook"
   done
+fi
+for name in post-checkout post-merge; do
+  migrate_dispatcher "$name" 'skill sources'
+done
+
+if [ -n "$shared" ] && [ ! "$shared" -ef "$hook_dir" ]; then
+  mkdir -p "$dispatch_root"
+  source="$repo_root/agent-shared/git-hooks/dispatch"
+  for name in applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit \
+    prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-push \
+    pre-receive update proc-receive post-receive post-update pre-auto-gc post-rewrite \
+    sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist \
+    p4-pre-submit post-index-change reference-transaction push-to-checkout; do
+    if [ -x "$dispatch_root/$name" ] && cmp -s "$source" "$dispatch_root/$name"; then continue; fi
+    file=$(mktemp "$dispatch_root/.install.XXXXXX")
+    cp "$source" "$file"
+    chmod +x "$file"
+    mv -f "$file" "$dispatch_root/$name"
+  done
+  git config --local core.hooksPath '~/.local/share/dotfiles/git-hooks'
+elif [ -n "$managed" ]; then
+  git config --local --unset core.hooksPath
 fi
 "$runtime/refresh-skill-sources"

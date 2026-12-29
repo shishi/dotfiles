@@ -824,14 +824,47 @@ fi
 prepare_config_home "$XDG_CONFIG_HOME/hunk" config.toml || exit 1
 link_agent_path "$DOTDIR/hunk/config.toml" "$XDG_CONFIG_HOME/hunk/config.toml" -f || exit 1
 
+install_git_config() (
+  local source="$1" target="$HOME/.gitconfig" shared="$HOME/.gitconfig.dotfiles"
+  link_lock=
+  [ ! -d "$target" ] || return 1
+  link_agent_path "$source" "$shared" -f || exit 1
+  if [ -f "$target" ] && [ ! -L "$target" ] &&
+    git config --file "$target" --fixed-value --get include.path '~/.gitconfig.dotfiles' >/dev/null; then
+    exit 0
+  fi
+  stage="$target.lock"
+  (umask 077; set -C; : >"$stage") || exit 1
+  trap 'rm -f "$stage"; if [ -n "$link_lock" ]; then rm -f "$link_lock"; fi' EXIT
+  if [ -L "$target" ] && [ -f "$target" ]; then
+    local resolved
+    resolved=$(realpath "$target") || exit 1
+    if [ -w "${resolved%/*}" ]; then
+      (umask 077; set -C; : >"$resolved.lock") || exit 1
+      link_lock="$resolved.lock"
+    fi
+  fi
+  git config --file "$stage" include.path '~/.gitconfig.dotfiles' || exit 1
+  if [ -f "$target" ] && [ ! "$target" -ef "$source" ]; then
+    LC_ALL=C sed $'1s/^\357\273\277//' "$target" >>"$stage" || exit 1
+  fi
+  git config --file "$stage" --includes --list >/dev/null || exit 1
+  if [ -L "$target" ] && [ ! "$target" -ef "$source" ]; then
+    backup_path "$target" >/dev/null || exit 1
+  fi
+  mv -f "$stage" "$target" || exit 1
+  trap - EXIT
+  if [ -n "$link_lock" ]; then rm -f "$link_lock"; fi
+)
+
 # Git and package tools
 case "$os_name" in
 Darwin)
-  link_agent_path "$DOTDIR/.gitconfig.mac" "$HOME/.gitconfig" -f || exit 1
+  install_git_config "$DOTDIR/.gitconfig.mac" || exit 1
   link_agent_path "$DOTDIR/Brewfile" "$HOME/Brewfile" -f || exit 1
   ;;
-Linux) link_agent_path "$DOTDIR/.gitconfig.linux" "$HOME/.gitconfig" -f || exit 1 ;;
-MINGW* | MSYS*) link_agent_path "$DOTDIR/.gitconfig.win" "$HOME/.gitconfig" -f || exit 1 ;;
+Linux) install_git_config "$DOTDIR/.gitconfig.linux" || exit 1 ;;
+MINGW* | MSYS*) install_git_config "$DOTDIR/.gitconfig.win" || exit 1 ;;
 esac
 
 link_agent_path "$DOTDIR/.gitignore.global" "$HOME/.gitignore" -f || exit 1
