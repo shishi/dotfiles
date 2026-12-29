@@ -124,6 +124,13 @@ function gbd
 function codex
 {
     $codexExe = Get-Command codex -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    foreach ($arg in $args) {
+        if ($arg -ceq '--') { break }
+        if ($arg -ceq '--no-daemon') {
+            & $codexExe.Source @args
+            return
+        }
+    }
     & $codexExe.Source --no-daemon @args
 }
 

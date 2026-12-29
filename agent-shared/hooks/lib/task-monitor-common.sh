@@ -91,13 +91,13 @@ tm_activity() {
     done
   done
   # Git Bash の /proc には Windows のプログラムが起動したプロセスが現れないため、Windows のプロセスの親子関係で数える
-  local first=${!roots[*]} wins=() w wn wnames wcpu
+  local first=${!roots[*]} wins=() w wn wnames wcpu wintree="$helper_dir/task-monitor-wintree.ps1"
   first=${first%% *}
-  if [ -n "$first" ] && [ -r "/proc/$first/winpid" ] && command -v powershell.exe >/dev/null; then
+  if [ -n "$first" ] && [ -r "$wintree" ] && [ -r "/proc/$first/winpid" ] && command -v powershell.exe >/dev/null; then
     for pid in "${!roots[@]}"; do read -r w 2>/dev/null < "/proc/$pid/winpid" && wins+=("$w"); done
     if [ "${#wins[@]}" -gt 0 ] && IFS="|" read -r wn wnames wcpu < <(powershell.exe -NoProfile -ExecutionPolicy Bypass \
-         -File "$(cygpath -w "$helper_dir/task-monitor-wintree.ps1")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
-       [ -n "$wn" ] && [ "$wn" -gt 0 ]; then
+         -File "$(cygpath -w "$wintree")" "${wins[@]}" 2>/dev/null | tr -d '\r') &&
+       [[ $wn =~ ^[1-9][0-9]*$ ]]; then
       printf 'processes: %s alive (%s), cpu %ss total\n' "$wn" "$wnames" "$wcpu"
       return 0
     fi

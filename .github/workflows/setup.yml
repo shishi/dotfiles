@@ -10,8 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-26-intel, ubuntu-latest]
+        os: [windows-latest, macos-26, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -45,3 +46,8 @@ jobs:
       - run: bash tests/setup-home-links.sh --memory
       - run: bash tests/install-memory-collector.sh
       - run: bash tests/setup-home-links.sh
+      - name: setup.ps1 と setup.sh の結果が同じことを確認する
+        if: runner.os == 'Windows'
+        run: bash tests/setup-entries.sh
+      - run: bash tests/skill-sources-git-hooks.sh
+      - run: python -X utf8 -B tests/test_dotfiles_portability.py

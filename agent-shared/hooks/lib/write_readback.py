@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 
 strip_heredocs = import_module("detect-invocation").strip_heredocs
@@ -189,7 +190,8 @@ def view_url(kind, target, repo, env_repo, cwd):
         return None
     if not cwd and (target is None or not selected_repo):
         return None
-    query = ["gh", kind, "view"]
+    # Windows の subprocess は名前だけでは .cmd の入口を見つけない
+    query = [shutil.which("gh") or "gh", kind, "view"]
     if target:
         query.append(target)
     query.extend(["--json", "url", "--jq", ".url"])

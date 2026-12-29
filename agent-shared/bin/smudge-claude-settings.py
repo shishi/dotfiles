@@ -21,22 +21,23 @@ def snapshot_model():
 
 
 def main():
-    data = json.loads(sys.stdin.read())
+    # Windows の標準入出力は文字コードと改行を変えることがあるため、バイト列のまま扱う。
+    data = json.loads(sys.stdin.buffer.read())
     model = snapshot_model()
     if model is None:
         head = subprocess.run(
             ["git", "show", "HEAD:claude/settings.json"],
-            cwd=REPO_ROOT, capture_output=True, text=True)
+            cwd=REPO_ROOT, capture_output=True)
         if head.returncode == 0:
             clean = REPO_ROOT / "agent-shared/bin/clean-claude-settings.py"
             rendered = subprocess.run(
                 [sys.executable, str(clean)], input=head.stdout,
-                capture_output=True, text=True, cwd=REPO_ROOT)
+                capture_output=True, cwd=REPO_ROOT)
             if rendered.returncode == 0:
                 model = snapshot_model()
     if model is not None:
         data["model"] = model
-    sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    sys.stdout.buffer.write((json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
     return 0
 
 

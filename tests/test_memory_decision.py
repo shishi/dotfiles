@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -165,17 +166,26 @@ class MemoryDecisionTest(unittest.TestCase):
         self.assertEqual(self.cli("get", KEY, "--scope", "project:other"), "Use A.\n")
 
     def test_default_set_returns_before_push_and_consecutive_saves_all_publish(self):
+        # push を release ができるまで止める。保存が push や裏の処理を待つと、release ができる前には返らない。
+        release = self.remote / "release"
         hook = self.remote / "hooks/pre-receive"
-        hook.write_text("#!/usr/bin/env bash\nsleep 3\n", encoding="utf-8")
+        hook.write_text("#!/usr/bin/env bash\nfor _ in $(seq 1200); do [ -e release ] && break; sleep 0.1; done\n", encoding="utf-8", newline="\n")
         hook.chmod(0o755)
+        timer = threading.Timer(60, release.touch)
+        timer.start()
+        self.addCleanup(timer.cancel)
         for key, value in ((KEY, "Choose D.\n"), ("shell.second", "Second.\n"), ("shell.third", "Third.\n")):
             started = time.monotonic()
             result = subprocess.run([sys.executable, CLI, "set", key, "--scope", "global"], input=value,
                                     text=True, capture_output=True, env=self.env)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertLess(time.monotonic() - started, 1.0)
+            # 通常は 2 秒以内に返る。並列実行で遅れる分を見て、利用者を待たせる変更だけを落とす。
+            self.assertLess(time.monotonic() - started, 10)
+            self.assertFalse(release.exists(), "set waited for the push")
+        timer.cancel()
+        release.touch()
         jobs = self.repo / ".git/memory-write-jobs"
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + 300
         while any(not p.name.startswith(".") for p in jobs.iterdir()) or (self.repo / ".git/memory-write-jobs.lock").exists():
             self.assertLess(time.monotonic(), deadline, "background saves did not finish")
             time.sleep(0.1)

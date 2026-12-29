@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# test-support: tests/kata.sh が検査対象のパスを渡して実行する
 import json
 import os
 import sqlite3

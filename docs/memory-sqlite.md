@@ -25,11 +25,13 @@ Python 3.14 以降の `sqlite3` と `compression.zstd` を使います。SQLite 
 bash setup.sh
 ```
 
+Windows の PowerShell から実行する場合は[設定を配備する](setup.md)のコマンドを使います。
+
 初回は非公開の記憶リポジトリがなければ取得します。Git の認証が必要です。既存のリポジトリでも取得先と送信先を確認してから最新の `origin/main` を取得します。手元の `main` が古ければ早送りで更新します。未保存の編集や未同期のコミットがあれば移行を中止します。履歴の控えは `~/.local/state/agent-memory/pre-switch-<版>.bundle` に残します。移行したリポジトリへの旧リンクを外し、以後は個人記憶の読み書きに SQLite を使います。移行後の個人記憶は端末間で自動同期されません。
 
 開発コンテナー（`REMOTE_CONTAINERS=true` または `/.jbdevcontainer` が存在）では移行と収集を省きます。
 
-通常の端末では初回の収集と自動起動の登録も行います。Linux と WSL では systemd のユーザーサービスとタイマーが必要です。macOS はログイン中のユーザーの LaunchAgent を使います。Windows は Git Bash から実行し、同じ Python に付属する `pythonw.exe` をタスクスケジューラに登録します。再実行しても移行済みの DB と収集の開始時刻は維持します。登録に失敗したときは原因を解消して同じコマンドを再実行してください。
+通常の端末では初回の収集と自動起動の登録も行います。Linux と WSL では systemd のユーザーサービスとタイマーが必要です。macOS はログイン中のユーザーの LaunchAgent を使います。Windows は同じ Python に付属する `pythonw.exe` をタスクスケジューラに登録します。再実行しても移行済みの DB と収集の開始時刻は維持します。登録に失敗したときは原因を解消して同じコマンドを再実行してください。
 
 ### 手動で移行する場合
 

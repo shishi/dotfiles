@@ -740,6 +740,17 @@ class Collector(Fixture):
                    {"type": "response_item", "payload": {"type": "message", "role": "user", "content": "依頼"}})
         self.assertEqual(self.collect("once")["added"], 1)
 
+    def test_collects_tool_output_cut_in_the_middle_of_a_character(self):
+        project = self.claude.parents[2]
+        self.write(project / "conversation.jsonl",
+                   {"type": "assistant", "cwd": str(self.repo), "message": {"content": "結果を参照"}})
+        time.sleep(0.05)
+        result = project / "conversation/tool-results/output.txt"
+        result.parent.mkdir(parents=True)
+        result.write_bytes("途中で切れた出力".encode()[:-1])
+        self.assertEqual(self.collect("once")["failed"], 0)
+        self.assertTrue(any("途中で切れた出" in str(event) for event in self.events()))
+
     def test_unchanged_material_does_not_require_a_live_project_lookup(self):
         subprocess.run(["git", "init", "-q", self.repo], check=True, env=self.env)
         self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})

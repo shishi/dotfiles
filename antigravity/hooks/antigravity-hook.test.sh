@@ -79,8 +79,9 @@ SKILL_CHECK_NOTE=off conversation=off lookup Quartz | check "disabled reminder k
   "$context | contains(\"quartz.md\") and (contains(\"SKILL.md\") | not)"
 mkdir "$tmp/python-fallback"
 printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/python-fallback/python3"
-ln -s "$(command -v python3)" "$tmp/python-fallback/python"
-chmod +x "$tmp/python-fallback/python3"
+# Windows の実行ファイルは隣の DLL や .shim を読むので、symlink では起動できない
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$(command -v python3)" >"$tmp/python-fallback/python"
+chmod +x "$tmp/python-fallback/python3" "$tmp/python-fallback/python"
 PATH="$tmp/python-fallback:$PATH" conversation=fallback lookup Quartz |
   check "memory lookup falls back to working python" "(.terminationBehavior != \"terminate\") and ($context | contains(\"quartz.md\"))"
 steps=2
@@ -104,16 +105,14 @@ lookup Quartz | check "another conversation is processed" "$context | contains(\
 transcript=second
 echo '{"type":"USER_INPUT","step_index":0,"content":"Quartz"}' >"$transcript"
 lookup Quartz | check "another transcript is processed" "$context | contains(\"quartz.md\")"
-if [ "$(uname -s)" = Linux ] || [ "$(uname -s)" = Darwin ]; then
-  lookup Mica >"$tmp/first.json" &
-  first_pid=$!
-  lookup Mica >"$tmp/second.json"
-  wait "$first_pid"
-  jq -es 'length == 2 and (map(select(. == {})) | length == 1)
-    and (map(select(.injectSteps[0].systemMessage.systemMessage | type == "string")) | length == 1)' \
-    "$tmp/first.json" "$tmp/second.json" >/dev/null
-  echo "ok: overlapping invocations inject once"
-fi
+lookup Mica >"$tmp/first.json" &
+first_pid=$!
+lookup Mica >"$tmp/second.json"
+wait "$first_pid"
+jq -es 'length == 2 and (map(select(. == {})) | length == 1)
+  and (map(select(.injectSteps[0].systemMessage.systemMessage | type == "string")) | length == 1)' \
+  "$tmp/first.json" "$tmp/second.json" >/dev/null
+echo "ok: overlapping invocations inject once"
 capture() { invoke outward-write-readback PostToolUse "$1"; }
 emit() { invoke outward-write-readback PostInvocation; }
 capture 'gh issue comment https://github.com/example/project/issues/1' | check "tool result stays intact" "$empty"
@@ -151,6 +150,10 @@ case "$*" in
 esac
 SH
 chmod +x "$tmp/bin/gh"
+# Windows の Python は拡張子の無いスクリプトを起動できないため、.cmd の入口を添える
+case "$(uname -s)" in
+  MINGW* | MSYS*) printf '@"%s" "%%~dp0gh" %%*\r\n' "$(cygpath -w "$BASH")" >"$tmp/bin/gh.cmd" ;;
+esac
 export PATH="$tmp/bin:$PATH"
 cat >>"$transcript" <<'JSON'
 {"type":"GENERIC","step_index":5,"content":"https://github.com/example/project/issues/41"}

@@ -96,6 +96,7 @@ def read_links(path, text):
 
 
 def main():
+    sys.stderr.reconfigure(encoding="utf-8")
     # 改名は消した旧パスと追加した新パスに分けて見る (旧パスへのリンクが残るのを止めるため)
     staged = {p.decode("utf-8", errors="replace")
               for p in git("diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=ACDMR").split(b"\0") if p}

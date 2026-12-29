@@ -122,4 +122,6 @@ if command -v opencode >/dev/null; then
     fi
   done
   echo "PASS: OpenCode registers shared and kata skills as slash commands"
+else
+  echo "manual: opencode 自体の動作は、導入済みの端末でだけ確かめる"
 fi

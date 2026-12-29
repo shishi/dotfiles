@@ -5,14 +5,12 @@
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 
+from git_bash import bash
+
 HOOKS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# Windows の CreateProcess は PATH より System32 の bash.exe(WSL)を先に選ぶ。
-# PATH でも System32 が Git Bash より前にある場合は WSL になるため、Windows では Git Bash から実行する。
-BASH = shutil.which("bash") or "bash"
 READBACK = os.path.join(HOOKS, "outward-write-readback.sh")
 
 MULTILINE_PUSH = 'W="$TMPDIR/x"\nmkdir -p "$W"\ngit -C "$W" status --short\ngit -C "$W" push\n'
@@ -39,7 +37,7 @@ CASES = [
 def run(hook, command):
     payload = json.dumps({"tool_input": {"command": command},
                           "tool_response": {"stdout": "ok"}})
-    return subprocess.run([BASH, hook], input=payload, capture_output=True,
+    return subprocess.run([bash(), hook], input=payload, capture_output=True,
                           text=True, timeout=60).stdout.strip()
 
 

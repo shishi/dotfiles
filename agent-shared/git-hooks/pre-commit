@@ -75,6 +75,7 @@ while i < len(out) - 1:
     before, after = kind(blob(b"HEAD:" + old)), kind(blob(b":0:" + new))
     if before in ("crlf", "lf") and after is not None and after != before:
         changed.append(f"{new.decode(errors='replace')} ({before} -> {after})")
+sys.stderr.reconfigure(encoding="utf-8")
 for line in changed:
     print(line, file=sys.stderr)
 sys.exit(1 if changed else 0)

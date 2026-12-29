@@ -22,7 +22,8 @@ case $agent in
   *) exit 1 ;;
 esac
 # hooks は symlink で配備されるので、実体の場所から kata を探す。
-dist="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/kata/dist"
+# Git Bash は C:/ 形式のパスにある .. を symlink の解決前に畳むため、移動を 2 回に分ける。
+dist="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && cd .. && pwd)/kata/dist"
 dir="$dist/$tree/skills/kata-mode"
 # Windows では、Git Bash 以外のツールも開ける形のパスを伝える。
 shown=$dir

@@ -66,6 +66,8 @@ cp "$tmp/original" "$file"
 git add "$file"
 if command -v agy >/dev/null; then
   (cd "$HOME" && agy --settings "$repo/antigravity/settings.json" plugin list --json >/dev/null)
+else
+  echo "manual: agy 自体の動作は、導入済みの端末でだけ確かめる"
 fi
 
 # 別の checkout の読み書きに、稼働中の設定を持ち出さない。

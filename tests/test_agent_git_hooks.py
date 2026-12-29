@@ -14,7 +14,7 @@ BIN = ROOT / "agent-shared/bin"
 
 def config_hooks_supported():
     probe = subprocess.run(["git", "-c", "hook.probe.command=true", "-c", "hook.probe.event=pre-commit",
-                            "hook", "list", "pre-commit"], capture_output=True, text=True)
+                            "hook", "list", "pre-commit"], capture_output=True, encoding="utf-8")
     return probe.returncode == 0 and "probe" in probe.stdout
 
 
@@ -47,7 +47,7 @@ class AgentGitHooksTest(unittest.TestCase):
         env = dict(self.env)
         if agent:
             env[agent] = "1"
-        return subprocess.run(["git", *args], cwd=self.root, env=env, capture_output=True, text=True, check=check)
+        return subprocess.run(["git", *args], cwd=self.root, env=env, capture_output=True, encoding="utf-8", check=check)
 
     def write(self, path, text):
         target = self.root / path
@@ -207,7 +207,7 @@ class AgentGitHooksTest(unittest.TestCase):
         (other / "note2.md").write_text("S3バケットに置く。\n", encoding="utf-8")
         env = {**self.env, "CLAUDECODE": "1"}
         subprocess.run(["git", "add", "note2.md"], cwd=other, env=env, check=True)
-        result = subprocess.run(["git", "commit", "-q", "-m", "記憶を保存"], cwd=other, env=env, capture_output=True, text=True)
+        result = subprocess.run(["git", "commit", "-q", "-m", "記憶を保存"], cwd=other, env=env, capture_output=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_worktrees_subdirectories_and_odd_paths_are_checked(self):
@@ -222,7 +222,7 @@ class AgentGitHooksTest(unittest.TestCase):
         env = {**self.env, "CLAUDECODE": "1"}
         subprocess.run(["git", "add", "a.txt"], cwd=other / "sub", env=env, check=True)
         result = subprocess.run(["git", "commit", "-q", "-m", "update files"], cwd=other / "sub", env=env,
-                                capture_output=True, text=True)
+                                capture_output=True, encoding="utf-8")
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn("Conventional Commit", result.stderr)
         # 名前に空白を含む Markdown と、本文が「++ 」で始まる行の後の違反も検査する

@@ -144,8 +144,12 @@ test("sync refuses a candidate with an invalid role model or effort", (t) => {
 
 test("sync rejects a symlink in the official archive", (t) => {
   const f = fixture(t);
+  // Windows でも OS の権限なしで symlink を commit できるよう、index のモードで作る。
   const linked = join(f.remote, "skills/arena/linked.md");
-  execFileSync("ln", ["-s", "SKILL.md", linked]);
+  writeFileSync(linked, "SKILL.md");
+  const oid = git(f.remote, "hash-object", "-w", linked);
+  git(f.remote, "config", "core.symlinks", "false");
+  git(f.remote, "update-index", "--add", "--cacheinfo", `120000,${oid},pstack/skills/arena/linked.md`);
   f.commit("add an unsupported archive symlink");
   assertRefusal(f, /cannot be imported safely.*link entry/);
 });

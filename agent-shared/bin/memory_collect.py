@@ -14,6 +14,8 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
+from git_bash import bash
 import memory_extra
 import memory_sources as sources
 import memory_store as store
@@ -108,17 +110,6 @@ def private_project(label):
 def checkout(path):
     metadata = path / ".git"
     return metadata.is_file() or (metadata / "HEAD").is_file()
-
-
-@cache
-def bash():
-    if os.name != "nt":
-        return "bash"
-    # ログオン時のタスクの PATH では、System32 の bash.exe (WSL) が Git Bash より先に見つかる。
-    # usr/bin/bash.exe は PATH に基本コマンドを加えないため、bin の方を使う。
-    # git var GIT_SHELL_PATH は PATH の順で答えが変わるため、Git の導入先は --exec-path から求める。
-    core = subprocess.check_output(["git", "--exec-path"], encoding="utf-8", creationflags=NO_WINDOW)
-    return Path(core.strip()).parents[2] / "bin/bash.exe"
 
 
 @cache
@@ -674,7 +665,9 @@ class Workspaces:
 
 
 def note(path, source, *, work, cwd=None, session=None, kind="note"):
-    errors = "backslashreplace" if path.suffix in (".diff", ".patch", ".interdiff") else "strict"
+    # ツールの出力は、文字の途中で切れて保存されることがある。
+    lossy = kind == "tool" or path.suffix in (".diff", ".patch", ".interdiff")
+    errors = "backslashreplace" if lossy else "strict"
     text = path.read_bytes().decode("utf-8", errors)
     metadata = {}
     if path.suffix == ".json":
