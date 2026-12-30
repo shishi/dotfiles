@@ -12,6 +12,16 @@ label=local.agent-memory-sync-test
 plist="$HOME/Library/LaunchAgents/$label.plist"
 mkdir -p "$bin" "$state" "$(dirname "$config")" "$(dirname "$plist")" "$HOME/.agent-shared/bin"
 touch "$state/personal.active" "$bin/memory-sqlite" "$bin/memory-collector" "$bin/install-memory-collector.sh" "$HOME/.agent-shared/bin/memory-sync"
+cat > "$bin/memory-collector" <<'PYTHON'
+from pathlib import Path
+import sys
+flag = Path(__file__).with_name("registered")
+if sys.argv[1] == "enable":
+    flag.unlink(missing_ok=True)
+elif sys.argv[1] == "once":
+    assert flag.is_file()
+PYTHON
+echo 'touch "$(dirname "$0")/registered"' > "$bin/install-memory-collector.sh"
 installer="$root/agent-shared/bin/install-memory-sync.sh"
 if [ -f "$installer" ]; then cp "$installer" "$bin/"; fi
 sed -n '/^setup_memory() ($/,/^)/p' "$root/setup.sh" > "$tmp/setup"

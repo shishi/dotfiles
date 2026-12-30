@@ -56,7 +56,7 @@ plist="$HOME/Library/LaunchAgents/$label.plist"
 bash "$installer" Darwin
 bash "$installer" Darwin
 test "$(grep -Fxc "bootstrap gui/$UID $plist" "$HOME/log")" = 1
-grep -Fxq "kickstart gui/$UID/$label" "$HOME/log"
+grep -Fxq "kickstart -k gui/$UID/$label" "$HOME/log"
 python3 - "$plist" "$HOME/.agent-shared/bin/memory-collector" <<'PY'
 from pathlib import Path
 import plistlib
@@ -80,6 +80,7 @@ SH
 chmod +x "$tmp/powershell.exe"
 bash "$installer" MINGW64_NT-10.0
 grep -Fq 'New-ScheduledTaskTrigger -AtLogOn -User' "$HOME/log"
+grep -Fq 'Stop-ScheduledTask' "$HOME/log"
 grep -Fq 'Start-ScheduledTask' "$HOME/log"
 if PS_STATUS=1 bash "$installer" MSYS_NT-10.0; then exit 1; fi
 if bash "$installer" unknown; then exit 1; fi

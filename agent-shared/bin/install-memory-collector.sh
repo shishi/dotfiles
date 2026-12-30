@@ -61,7 +61,7 @@ PY
   if ! launchctl print "gui/$UID/$label" >/dev/null 2>&1; then
     launchctl bootstrap "gui/$UID" "$plist"
   fi
-  launchctl kickstart "gui/$UID/$label"
+  launchctl kickstart -k "gui/$UID/$label"
   ;;
 MINGW* | MSYS*)
   python=$(python3 -X utf8 -c 'import sys; print(sys.executable, end="")')
@@ -85,15 +85,22 @@ if (!$task) {
           !$task.Triggers[0].Enabled -or $task.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger') {
     throw "Check the existing scheduled task $name"
 }
-if ($task.State -ne 'Running') {
-    Start-ScheduledTask -InputObject $task
+if ($task.State -in 'Running', 'Queued') {
+    Stop-ScheduledTask -InputObject $task
     for ($i = 0; $i -lt 50; $i++) {
-        Start-Sleep -Milliseconds 200
         $task = Get-ScheduledTask -TaskPath '\' -TaskName $name
-        if ($task.State -eq 'Running') { break }
+        if ($task.State -notin 'Running', 'Queued') { break }
+        Start-Sleep -Milliseconds 200
     }
-    if ($task.State -ne 'Running') { throw "Could not start $name" }
+    if ($task.State -in 'Running', 'Queued') { throw "Could not stop $name" }
 }
+Start-ScheduledTask -InputObject $task
+for ($i = 0; $i -lt 50; $i++) {
+    Start-Sleep -Milliseconds 200
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName $name
+    if ($task.State -eq 'Running') { break }
+}
+if ($task.State -ne 'Running') { throw "Could not start $name" }
 PS
 )"
   ;;

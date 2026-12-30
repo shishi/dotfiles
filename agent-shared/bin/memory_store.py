@@ -190,6 +190,16 @@ def heads(db: sqlite3.Connection, project: str, key: str) -> list[dict]:
     """ + _NEWEST, (project, key)))
 
 
+def material_source(label):
+    return "material/" + sha256(label.encode()).hexdigest()
+
+
+def material_key(record):
+    source = record["source"]
+    name = source if source.startswith("material/") else material_source(source)
+    return record["project"], record["kind"], name
+
+
 def search(db: sqlite3.Connection, project: str, query: str, limit: int, *, prefer_notes=False, aliases=()) -> list[dict]:
     if limit <= 0:
         return []
@@ -209,16 +219,21 @@ def search(db: sqlite3.Connection, project: str, query: str, limit: int, *, pref
     order = " ORDER BY " + ("(e.kind = 'note') DESC, " if prefer_notes else "")
     order += "t.time DESC, e.sequence DESC"
     extra_notes = {}
-    candidates = f"""SELECT e.sequence FROM events e {index}
+    material_names = {}
+    candidates = f"""SELECT e.sequence, e.body FROM events e {index}
                      LEFT JOIN event_times t ON t.id=e.id WHERE {where}{order}"""
-    for row in db.execute(candidates, params):
-        record = next(_rows(db, "e.sequence = ?", row))
+    for sequence, body in db.execute(candidates, params):
+        record = next(_rows(db, "e.sequence = ?", (sequence,)))
         if needle not in record["body"].casefold():
             continue
-        if prefer_notes and record["kind"] == "note" and matches:
-            if record["source"] != matches[0]["source"] and len(extra_notes) < limit - 1:
-                extra_notes.setdefault(record["source"], record)
-            continue
+        if record["kind"] in ("note", "tool"):
+            key = material_key(record)
+            if material_names.setdefault((key, body), record["source"]) != record["source"]:
+                continue
+            if prefer_notes and record["kind"] == "note" and matches:
+                if key != material_key(matches[0]) and len(extra_notes) < limit - 1:
+                    extra_notes.setdefault(key, record)
+                continue
         matches.append(record)
         if len(matches) == limit:
             break

@@ -465,12 +465,15 @@ def recall(db, project, prompt, aliases):
     if not queries and prompt.strip():
         queries = [prompt.strip()]
     matches = {}
+    notes = set()
     for query in queries[:3]:
         for row in store.search(db, project, query, 3, prefer_notes=True, aliases=aliases):
             check_content(row)
-            if row["kind"] == "note" and any(r["kind"] == "note" and r["source"] == row["source"]
-                                              for r in matches.values()):
-                continue
+            if row["kind"] == "note":
+                key = store.material_key(row)
+                if key in notes:
+                    continue
+                notes.add(key)
             if row["id"] not in matches:
                 start = max(0, row["body"].casefold().find(query.casefold()) - 80)
                 matches[row["id"]] = {**row, "body": row["body"][start:start + 240]}

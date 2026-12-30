@@ -1,6 +1,7 @@
 from compression import zstd
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -690,6 +691,31 @@ class Collector(Fixture):
         self.assertCountEqual([text for project, _, text in self.events() if project != saved[0][0]],
                               ["changed", "changed"])
 
+    def use_legacy_layout(self, db, *, custom=False):
+        db.executescript("""
+            DROP TABLE collected_items;
+            DROP TABLE session_roots;
+            DELETE FROM collected_files WHERE source GLOB 'material/*';
+            CREATE TABLE session_workspaces(id TEXT PRIMARY KEY, cwd TEXT NOT NULL);
+            CREATE TABLE session_sources(source TEXT PRIMARY KEY, session_id TEXT NOT NULL);
+        """)
+        for (key,) in db.execute("SELECT id FROM sessions"):
+            cwd = self.repo.parent / "other" if key == "other" else self.repo
+            db.execute("INSERT INTO session_workspaces VALUES (?,?)", (key, str(cwd)))
+        for (source,) in db.execute("""
+            SELECT source FROM transcript_offsets UNION SELECT source FROM collection_errors
+        """):
+            db.execute("INSERT INTO session_sources VALUES (?,?)", (source, Path(source).stem))
+        for index, (project, source) in enumerate(db.execute("""
+            SELECT project,source FROM events WHERE kind='note' ORDER BY sequence
+        """).fetchall()):
+            old = f"work/{project}/docs/evidence/summary.md"
+            if custom and index == 1:
+                label = sha256(os.fsencode(self.repo) + b"\0" + os.fsencode(self.home / "custom.md")).hexdigest()
+                old = f"custom/{label}/custom.md"
+            db.execute("UPDATE events SET source=? WHERE source=?", (old, source))
+            db.execute("INSERT OR IGNORE INTO collected_files VALUES (?,?,1,0)", (old, "old"))
+
     def test_upgrade_does_not_claim_a_manual_import_when_the_collector_failed(self):
         subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
         self.select_project("current")
@@ -702,7 +728,7 @@ class Collector(Fixture):
         log.write_bytes(complete.splitlines()[0] + b'\n{"type":')
         self.assertEqual(self.collect("once", code=1)["added"], 0)
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("DROP TABLE IF EXISTS collected_items")
+            self.use_legacy_layout(db)
         log.write_bytes(complete)
         self.assertEqual(self.collect("once")["added"], 256)
         self.assertEqual(len(self.events()), 512)
@@ -723,7 +749,7 @@ class Collector(Fixture):
         log.write_bytes(complete + b'{"type":')
         self.assertEqual(self.collect("once", code=1)["added"], 0)
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("DROP TABLE IF EXISTS collected_items")
+            self.use_legacy_layout(db)
         log.write_bytes(complete)
         self.assertEqual(self.collect("once")["added"], 1)
         self.assertEqual([text for key, _, text in self.events() if key != archive], ["jasmine"])
@@ -763,7 +789,7 @@ class Collector(Fixture):
         saved = self.events()
         if upgrade:
             with closing(sqlite3.connect(self.db)) as db, db:
-                db.execute("DROP TABLE IF EXISTS collected_items")
+                self.use_legacy_layout(db)
             moved = other / original.relative_to(self.repo)
             moved.parent.parent.mkdir()
             original.parent.rename(moved.parent)
@@ -795,7 +821,7 @@ class Collector(Fixture):
         self.assertEqual(self.collect("once")["added"], 2)
         saved = self.events()
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("DROP TABLE IF EXISTS collected_items")
+            self.use_legacy_layout(db)
         self.select_project("second")
         replacement = note.with_suffix(".new")
         replacement.write_bytes(note.read_bytes())
@@ -810,7 +836,7 @@ class Collector(Fixture):
         self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "old"}})
         self.assertEqual(self.collect("once")["added"], 1)
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("DROP TABLE IF EXISTS collected_items")
+            self.use_legacy_layout(db)
         subprocess.run([sys.executable, BIN / "memory-sqlite", "init"], env=self.env, check=True,
                        capture_output=True)
         personal = self.db.with_name("personal.sqlite3")
@@ -847,7 +873,7 @@ class Collector(Fixture):
         self.assertEqual(self.collect("once")["added"], 1)
         saved = self.events()
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("DROP TABLE IF EXISTS collected_items")
+            self.use_legacy_layout(db)
         self.select_project("second")
         note.parent.rename(note.parent.with_name("previous"))
         note.parent.mkdir()
@@ -872,7 +898,7 @@ class Collector(Fixture):
         note.write_text("shared template")
         self.assertEqual(self.collect("once")["added"], 1)
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("DROP TABLE IF EXISTS collected_items")
+            self.use_legacy_layout(db)
         subprocess.run(["git", "-C", other, "config", "agentMemory.projectId", "different"],
                        env=self.env, check=True)
         new = other / "docs/evidence/summary.md"
@@ -906,7 +932,7 @@ class Collector(Fixture):
         saved = self.events()
         self.assertEqual(len(saved), 256)
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("DROP TABLE IF EXISTS collected_items")
+            self.use_legacy_layout(db)
         self.select_project("second")
         with self.claude.open("a", encoding="utf-8") as stream:
             stream.write('"}}\n')
@@ -929,8 +955,8 @@ class Collector(Fixture):
             file.write_text("old")
         self.assertEqual(self.collect("once")["added"], 2)
         with closing(sqlite3.connect(self.db)) as db, db:
+            self.use_legacy_layout(db, custom=True)
             sources = list(db.execute("SELECT source FROM events WHERE kind='note' ORDER BY source"))
-            db.execute("DROP TABLE IF EXISTS collected_items")
         for file, (source,) in zip(files, sources, strict=True):
             file.write_text("updated")
             subprocess.run([sys.executable, BIN / "memory-sqlite", "--project", "archive", "ingest", "note",
@@ -958,7 +984,7 @@ class Collector(Fixture):
         self.assertEqual(len(saved), 256)
         if upgrade:
             with closing(sqlite3.connect(self.db)) as db, db:
-                db.execute("DROP TABLE IF EXISTS collected_items")
+                self.use_legacy_layout(db)
         self.select_project("second")
         with self.claude.open("a") as stream:
             stream.write('"}}\n')
@@ -1169,6 +1195,205 @@ class Collector(Fixture):
         result.write_bytes("途中で切れた出力".encode()[:-1])
         self.assertEqual(self.collect("once")["failed"], 0)
         self.assertTrue(any("途中で切れた出" in str(event) for event in self.events()))
+
+    def test_moved_folder_does_not_reassign_materials(self):
+        other = self.repo.parent / "other"
+        other.mkdir()
+        self.register_opencode_sessions(self.repo, other)
+        self.collect("once")
+        note = self.repo / "docs/evidence/proof.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("first")
+        self.assertEqual(self.collect("once")["added"], 1)
+        (other / "docs").mkdir()
+        note.parent.rename(other / "docs/evidence")
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertEqual(len(self.events()), 1)
+
+    def test_recall_groups_material_versions_across_upgrades(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
+        self.collect("once")
+        note = self.repo / "docs/evidence/proof.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("retention previous")
+        self.assertEqual(self.collect("once")["added"], 1)
+        project = self.events()[0][0]
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE events SET source=? WHERE kind='note'", (f"work/{project}/docs/evidence/proof.md",))
+        note.write_text("retention currentversion")
+        self.assertEqual(self.collect("once")["added"], 1)
+        cli = [sys.executable, BIN / "memory-sqlite", "--project", project]
+        for prompt in ("retention", "currentversion previous"):
+            rows = subprocess.check_output([*cli, "recall"], input=prompt, env=self.env, encoding="utf-8")
+            self.assertEqual([row["body"] for row in json.loads(rows)], ["retention currentversion"])
+        results = json.loads(subprocess.check_output([*cli, "search", "retention"], env=self.env))
+        self.assertCountEqual([row["body"] for row in results], ["retention previous", "retention currentversion"])
+
+    def test_search_returns_one_version_when_a_peer_uses_the_older_material_name(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
+        self.collect("once")
+        note = self.repo / "docs/evidence/proof.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("shared version")
+        self.assertEqual(self.collect("once")["added"], 1)
+        project = self.events()[0][0]
+        peer = Fixture()
+        peer.setUp()
+        self.addCleanup(peer.doCleanups)
+        peer.collect("enable")
+        cli = [sys.executable, BIN / "memory-sqlite", "--project", project]
+        old = f"work/{project}/docs/evidence/proof.md"
+        subprocess.run([*cli, "ingest", "note", old, note], env=peer.env, capture_output=True, check=True)
+        for fixture in (peer, self, peer):
+            subprocess.run([*cli, "sync", self.home / "exchange"], env=fixture.env, capture_output=True, check=True)
+        for fixture in (self, peer):
+            result = subprocess.check_output([*cli, "search", "shared version"], env=fixture.env)
+            self.assertEqual([row["body"] for row in json.loads(result)], ["shared version"])
+
+    def test_shared_project_materials_sync_once_across_distinct_homes(self):
+        peer = Fixture()
+        peer.setUp()
+        self.addCleanup(peer.doCleanups)
+        peer.collect("enable")
+        for fixture in (self, peer):
+            subprocess.run(["git", "init", "-q", fixture.repo], env=fixture.env, check=True)
+            subprocess.run(["git", "-C", fixture.repo, "config", "agentMemory.projectId", "shared"],
+                           env=fixture.env, check=True)
+            fixture.write(fixture.codex, {"type": "session_meta", "payload": {"cwd": str(fixture.repo)}})
+            fixture.collect("once")
+            note = fixture.repo / "docs/evidence/proof.md"
+            note.parent.mkdir(parents=True)
+            note.write_text("first")
+            self.assertEqual(fixture.collect("once")["added"], 1)
+        project = self.events()[0][0]
+        sync = [sys.executable, BIN / "memory-sqlite", "--project", project, "sync", self.home / "exchange"]
+        for fixture in (self, peer, self):
+            result = subprocess.run(sync, env=fixture.env, capture_output=True, check=True)
+            self.assertEqual(json.loads(result.stdout)["added"], 0)
+            self.assertEqual(fixture.events(), [(project, "note", "first")])
+
+    def test_configured_workspace_survives_log_removal(self):
+        outside = self.home / "outside/sub"
+        outside.mkdir(parents=True)
+        custom = self.home / "custom"
+        custom.mkdir()
+        config = self.home / ".config/agent-memory/materials.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps([{"cwd": str(outside), "path": str(custom)}]))
+        self.write(self.codex, {"type": "session_meta", "payload": {"id": "recent", "cwd": str(outside)}})
+        self.collect("once")
+        subprocess.run(["git", "init", "-q", outside.parent], env=self.env, check=True)
+        self.collect("once")
+        (outside / "src").mkdir()
+        self.codex.unlink()
+        self.write(self.codex, {"type": "session_meta", "payload": {"id": "recent", "cwd": str(outside / "src")}})
+        self.collect("once")
+        note = custom / "note.md"
+        note.write_text("first")
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.codex.unlink()
+        note.write_text("second")
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertCountEqual([text for _, _, text in self.events()], ["first", "second"])
+
+        subprocess.run(["git", "init", "-q", outside], env=self.env, check=True)
+        self.collect("once")
+        (custom / "new.md").write_text("after")
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertCountEqual([text for _, _, text in self.events()], ["first", "second", "after"])
+
+    def test_standard_materials_survive_removing_a_configured_subdirectory(self):
+        subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
+        sub = self.repo / "nested"
+        sub.mkdir()
+        custom = self.home / "custom"
+        custom.mkdir()
+        config = self.home / ".config/agent-memory/materials.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps([{"cwd": str(sub), "path": str(custom)}]))
+        self.write(self.codex, {"type": "session_meta", "payload": {"id": "recent", "cwd": str(sub)}})
+        self.collect("once")
+        self.codex.unlink()
+        config.write_text("[]")
+        (custom / "other.md").write_text("unregistered")
+        note = self.repo / "docs/evidence/new.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("standard")
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertEqual([text for _, _, text in self.events()], ["standard"])
+
+    def test_status_identifies_a_broken_material_without_storing_its_name(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"id": "recent", "cwd": str(self.repo)}})
+        self.collect("once")
+        note = self.repo / "docs/evidence/broken.json"
+        note.parent.mkdir(parents=True)
+        note.write_text("{")
+        self.assertEqual(self.collect("once", code=1)["failed"], 1)
+        errors = self.collect("status")["errors"]
+        self.assertEqual(list(errors.values()), ["JSONDecodeError"])
+        self.assertIn(note.as_posix(), next(iter(errors)))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertNotIn("broken.json", db.execute("SELECT source FROM collection_errors").fetchone()[0])
+        note.write_text('{"text":"fixed"}')
+        self.assertEqual(self.collect("once")["failed"], 0)
+        self.assertFalse(self.collect("status")["errors"])
+
+    def test_material_locations_are_not_kept_after_upgrade_or_restart(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"id": "recent", "cwd": str(self.repo)}})
+        self.collect("once")
+        note = self.repo / "docs/evidence/private-folder/old-name.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("first version")
+        self.assertEqual(self.collect("once")["added"], 1)
+        saved = self.events()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS transcript_directories (source TEXT PRIMARY KEY, cwd TEXT)")
+            db.execute("INSERT INTO transcript_directories VALUES ('obsolete',?)", (str(self.repo),))
+            db.execute("CREATE TABLE IF NOT EXISTS session_workspaces (id TEXT PRIMARY KEY, cwd TEXT)")
+            db.execute("INSERT OR REPLACE INTO session_workspaces VALUES ('recent',?)", (str(self.repo),))
+            db.execute("CREATE TABLE IF NOT EXISTS session_sources (source TEXT PRIMARY KEY, session_id TEXT)")
+            db.execute("INSERT OR REPLACE INTO session_sources VALUES ('codex/rollout.jsonl','recent')")
+            db.execute("CREATE TABLE IF NOT EXISTS checked_tools (digest BLOB PRIMARY KEY, stamp TEXT)")
+            db.execute("INSERT INTO collected_files VALUES ('work/old/private-folder/unused.md','unused',0,0)")
+        for command in ("once", "once", "status"):
+            self.assertEqual(self.collect(command)["failed"], 0)
+            self.assertEqual(self.events(), saved)
+            with closing(sqlite3.connect(self.db)) as db:
+                tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                self.assertFalse(tables & {"transcript_directories", "session_workspaces", "session_sources",
+                                           "checked_tools"})
+                for table in ("collected_files", "collection_errors", "events"):
+                    for source, in db.execute(f"SELECT source FROM {table}"):
+                        self.assertNotIn("private-folder", source)
+                self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+        self.codex.unlink()
+        note.write_text("second version")
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertCountEqual([text for _, _, text in self.events()], ["first version", "second version"])
+
+    def test_a_late_write_from_the_previous_collector_is_removed(self):
+        self.collect("once")
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT INTO collected_files VALUES ('work/project/private.md','old',0,0)")
+            db.execute("INSERT INTO collection_errors VALUES ('custom/site/private.md','ValueError')")
+        self.assertEqual(self.collect("once")["failed"], 0)
+        with closing(sqlite3.connect(self.db)) as db:
+            for table in ("collected_files", "collection_errors"):
+                self.assertIsNone(db.execute(f"SELECT 1 FROM {table} WHERE source LIKE '%private.md'").fetchone())
+
+    def test_unrelated_material_does_not_leave_a_file_record(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"id": "recent", "cwd": str(self.repo)}})
+        self.collect("once")
+        note = self.repo / "docs/evidence/unrelated.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("---\nsession_id: not-active\n---\nignore")
+        for _ in range(2):
+            self.assertEqual(self.collect("once")["added"], 0)
+            with closing(sqlite3.connect(self.db)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM collected_files").fetchone(), (1,))
+            self.assertEqual(self.collect("status")["pending"], 0)
+        note.write_text("eligible")
+        self.assertEqual(self.collect("once")["added"], 1)
 
     def test_unchanged_material_does_not_require_a_live_project_lookup(self):
         subprocess.run(["git", "init", "-q", self.repo], check=True, env=self.env)

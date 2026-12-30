@@ -1066,8 +1066,8 @@ setup_memory() (
     python3 "$bin/memory-sqlite" setup
   fi
   python3 "$bin/memory-collector" enable
-  python3 "$bin/memory-collector" once
   bash "$bin/install-memory-collector.sh" "$os_name"
+  python3 "$bin/memory-collector" once
   if [ -f "$HOME/.config/agent-memory/sync.json" ]; then
     bash "$bin/install-memory-sync.sh" "$os_name"
   fi

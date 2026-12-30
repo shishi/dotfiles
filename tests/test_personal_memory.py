@@ -1,3 +1,4 @@
+from compression import zstd
 import json
 import os
 from pathlib import Path
@@ -160,7 +161,9 @@ runpy.run_path(cli, run_name="__main__")
         self.cmd(*collector, "once")
         db = sqlite3.connect(self.home / ".local/state/agent-memory/history.sqlite3")
         self.addCleanup(db.close)
-        self.assertEqual([Path(row[0]).name for row in db.execute("SELECT source FROM events")], ["new.md"])
+        rows = db.execute("SELECT source, compressed FROM events JOIN bodies ON body = number").fetchall()
+        self.assertEqual([zstd.decompress(data) for _, data in rows], [b"new"])
+        self.assertNotIn("new.md", rows[0][0])
 
     def test_corrupt_database_blocks_lookup_and_patch_without_touching_git(self):
         result = self.sql("adopt", self.m.repo)
