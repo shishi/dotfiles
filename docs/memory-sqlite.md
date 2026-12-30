@@ -257,6 +257,8 @@ systemctl --user is-active memory-collector.service memory-collector.timer
 
 ### 履歴の容量を見積もる
 
+入力時に検索が間に合うかは、[索引の行数と検索時間](../agent-shared/skills/memory-retrieval/references/performance.md)から別に見積もります。
+
 各端末の目標は、同期した全履歴と検索索引を合わせて 20 年後に 30 GB 以内です。今の履歴 DB の容量を 300 億バイトから引き、7,305 日で割ると 1 日当たりの増加分の目安が分かります。個人記憶・開発メモ、一時ファイル、バックアップは含めません。容量を理由に会話を削除したり要約したりはしません。
 
 1. 全端末で同期します。各端末で `python3 ~/.agent-shared/bin/memory-collector capacity --usage` を実行し、結果を端末ごとに非公開のファイルに保存します。結果には会話の本文は含まれません。
@@ -275,7 +277,7 @@ python3 agent-shared/bin/memory-sqlite revisions
 python3 agent-shared/bin/memory-sqlite restore <戻したい版> --base <現在の版>
 ```
 
-バックアップの出力先には新しいファイル名を指定します。復元は過去の内容を新しい版として保存します。読み取り不能なら書き込みを止め、破損した DB と付随ファイルを別の非公開ディレクトリに保全します。検証済みのバックアップを `personal.sqlite3` として所有者だけが読み書きできる状態で戻します。`personal.active` が欠けている場合は同じ権限で空ファイルを作り、`status` で版を確認してから再開します。
+バックアップの出力先には新しいファイル名を指定します。`restore` は正常な DB で過去の内容を新しい版として保存する操作です。読み取り不能な場合や `personal.active` が欠けた場合は、[保全と復旧](../agent-shared/skills/memory-retrieval/references/recovery.md)に従って書き込みを止めてください。元の一式を保全し、別の場所で復旧候補を検査してください。
 
 ## 会話と作業資料を取り込む
 
@@ -397,4 +399,4 @@ python3 agent-shared/bin/memory-sqlite backup ~/history-backup.sqlite3
 python3 agent-shared/bin/memory-sqlite --db ~/history-backup.sqlite3 --project demo search 記憶
 ```
 
-出力先には新しいローカルファイルを指定します。バックアップには全プロジェクトの履歴が含まれます。復旧時は収集と同期を止め、バックアップを新しいパスにコピーします。`--db` と `AGENT_HISTORY_DB` をそのパスに切り替え、復旧後の記録を確認してから収集を再開します。
+出力先には新しいローカルファイルを指定します。バックアップには全プロジェクトの履歴が含まれます。既定以外の保存先を使う場合は `memory-sqlite` の `backup` の前に `--db` で元の DB を指定してください。復旧時は[保全と復旧](../agent-shared/skills/memory-retrieval/references/recovery.md)に従い、収集と同期を止め、別の場所で全本文を検査します。シェルだけで保存先を切り替えても、定期実行中の収集や同期には反映されません。
