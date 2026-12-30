@@ -673,11 +673,17 @@ class Workspaces:
 def note(path, source, *, work, cwd=None, session=None, kind="note"):
     # ツールの出力は、文字の途中で切れて保存されることがある。
     lossy = kind == "tool" or path.suffix in (".diff", ".patch", ".interdiff")
-    errors = "backslashreplace" if lossy else "strict"
     raw = path.read_bytes()
     if not lossy and b"\0" in raw[:8192]:
         return
-    text = raw.decode("utf-8", errors)
+    if lossy:
+        text = raw.decode("utf-8", "backslashreplace")
+    else:
+        start = 0
+        if path.suffix.lower() in (".md", ".txt", ".log", ".tsv"):
+            while start < min(3, len(raw)) and 0x80 <= raw[start] < 0xC0:
+                start += 1
+        text = raw[:start].decode("utf-8", "backslashreplace") + raw[start:].decode("utf-8")
     metadata = {}
     if path.suffix == ".json":
         metadata = sources.object_of(json.loads(text))

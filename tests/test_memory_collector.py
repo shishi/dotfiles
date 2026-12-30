@@ -1247,6 +1247,18 @@ class Collector(Fixture):
         self.assertEqual([e[2] for e in self.events()], ["result"])
         self.assertEqual(self.collect("once")["added"], 0)
 
+    def test_review_excerpt_starting_inside_a_character_keeps_the_rest(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
+        stage = self.repo / "notes/stage-1"
+        (stage / "review").mkdir(parents=True)
+        for name in ("spec.md", "acceptance.md"):
+            (stage / name).touch()
+        path = stage / "review/result.md"
+        path.write_bytes(b"\xb8" + "確認結果\n".encode())
+        self.assertEqual(self.collect("once")["failed"], 0)
+        self.assertIn("\\xb8確認結果\n", [text for _, _, text in self.events()])
+        self.assertEqual(self.collect("once")["added"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
