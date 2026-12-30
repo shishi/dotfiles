@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
+import personal_memory as memory
+from memory_snapshot import scan
+from personal_sync import inspect
+
+
+def main():
+    parser = argparse.ArgumentParser(description="プロジェクトごとの非公開文書を管理します。")
+    parser.add_argument("--project", required=True)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("list")
+    commands.add_parser("search").add_argument("query")
+    commands.add_parser("get").add_argument("name")
+    save = commands.add_parser("put")
+    save.add_argument("name")
+    save.add_argument("--file", type=Path)
+    save.add_argument("--base")
+    remove = commands.add_parser("remove")
+    remove.add_argument("name")
+    remove.add_argument("--base", required=True)
+    args = parser.parse_args()
+    memory.validate_path(args.project)
+    if "/" in args.project:
+        parser.error("プロジェクトの識別子を 1 つ指定してください。")
+    prefix = f"notebooks/{args.project}/"
+    if hasattr(args, "name"):
+        memory.validate_path(args.name)
+        path = prefix + args.name
+    if args.action in ("list", "search", "get"):
+        with memory.connect() as db:
+            revision = memory.current(db)
+            if args.action == "get":
+                text = memory.read(db, revision, [path])[path]
+                scan(text)
+                sys.stdout.buffer.write(text.encode())
+                return
+            names = []
+            for key, oid in memory.tree(db, revision).items():
+                if key.startswith(prefix):
+                    name = key[len(prefix):]
+                    if args.action == "search" and args.query.casefold() not in name.casefold():
+                        if args.query.casefold() not in memory.body(db, oid).casefold():
+                            continue
+                    names.append(name)
+            scan("\n".join(names))
+            print(json.dumps(dict(revision=revision, names=names), ensure_ascii=False))
+            return
+    if args.action == "put":
+        if args.file and (args.file.is_symlink() or not args.file.is_file()):
+            parser.error("取り込むテキストファイルを直接指定してください。")
+        text = (args.file.read_bytes() if args.file else sys.stdin.buffer.read()).decode()
+
+    def edit(db, previous):
+        files = previous.copy()
+        if args.action == "remove":
+            if path not in files:
+                raise ValueError("削除する文書が見つかりません。")
+            del files[path]
+        else:
+            if path in files and not args.base:
+                raise ValueError("既存の文書です。内容を確認し、list で得た版を --base に指定してください。")
+            files[path] = text
+        inspect(files)
+        return files
+
+    revision = memory.update(args.base, "memory: " + args.action + " project note", edit)
+    print(json.dumps(dict(revision=revision)))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        main()
+    except (OSError, ValueError, sqlite3.Error) as error:
+        sys.exit(f"memory-note: {error}")

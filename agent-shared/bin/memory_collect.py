@@ -304,11 +304,47 @@ def record_error(db, source, error):
 
 def enable(db):
     since = enable_conversations(db)
+    store.enable_compact(db)
+    for source, project in prior_reviews(db):
+        with db:
+            row = sources.entry(project, "unknown", "guardian_review/" + source, "",
+                                "guardian_review", ("guardian_review", source))
+            store.check_content(row)
+            store.put(db, row)
+            db.execute("UPDATE transcript_offsets SET user_role='guardian_review' WHERE source=?", (source,))
     try:
         initialize_materials(db)
     except ERRORS as error:
         record_error(db, "material-baseline", error)
     return since
+
+
+def prior_reviews(db):
+    offsets = {name: (project, count, digest) for name, project, count, digest in db.execute("""
+        SELECT source, project, byte_count, digest FROM transcript_offsets
+        WHERE source GLOB 'codex/*' AND user_role='unknown'
+    """)}
+    if not offsets:
+        return
+    for source, path, fmt in conversations():
+        if fmt != "codex" or source not in offsets:
+            continue
+        project, count, digest = offsets[source]
+        try:
+            with sources.open_transcript(path) as stream:
+                header = sources.object_of(json.loads(next((line for line in stream if line.strip()), b"{}")))
+                if (header.get("type") != "session_meta" or
+                        sources.object_of(header.get("payload")).get("thread_source") != "guardian_review"):
+                    continue
+                stream.seek(0)
+                checksum = sha256()
+                while count and (chunk := stream.read(min(1024 * 1024, count))):
+                    count -= len(chunk)
+                    checksum.update(chunk)
+                if not count and checksum.digest() == digest:
+                    yield source, project
+        except ERRORS as error:
+            print(json.dumps(dict(source=source, error=type(error).__name__)), file=sys.stderr)
 
 
 def enable_conversations(db):
@@ -945,8 +981,7 @@ def previous_items(db):
         if source not in errors:
             yield version
             continue
-        data, = db.execute("SELECT compressed FROM bodies WHERE number=?", (number,)).fetchone()
-        size = len(zstd.decompress(data).decode())
+        size = len(next(store._rows(db, "e.sequence=?", (sequence,)))["body"])
         interrupted.setdefault((source, project), []).append(((line, int(item)), size, version))
 
     for (source, project), rows in interrupted.items():
@@ -1013,7 +1048,18 @@ def put_collected(db, row, group, origin):
     first = db.execute("""
         SELECT id, project FROM collected_items JOIN events USING(sequence) WHERE item=?
     """, (key,)).fetchone()
-    if first:
+    if group == "extra" and row["kind"] == "tool":
+        project = first[1] if first else row["project"]
+        raw = memory_extra.record(project, "tool", row["source"], row["time"], row["body"])
+        if next(store._rows(db, "e.id=?", (raw["id"],)), None) == raw:
+            return False
+        item = ({"status": "failed", "error": sources.short(row["body"], 300)}
+                if row.get("failure") else sources.operation(row["body"]))
+        row = dict(raw, body=sources.json_body(item))
+        store.check_content(row)
+        if first:
+            return store.put(db, row)
+    elif first:
         if origin is not None:
             return False
         event, project = first
@@ -1031,11 +1077,66 @@ def put_collected(db, row, group, origin):
     return added
 
 
+def operation_batch(rows):
+    first = rows[0]
+    operations = []
+    for row in rows:
+        _, line, position = row["source"].rsplit(":", 2)
+        item = sources.operation(row["body"])
+        item["at"] = [int(line), int(position)]
+        if row["time"]:
+            item["time"] = row["time"]
+        operations.append(item)
+    calls = Counter(item["call"] for item in operations if "call" in item)
+    local = {}
+    for item in operations:
+        call = item.get("call")
+        if calls[call] == 2:
+            item["call"] = local.setdefault(call, len(local) + 1)
+    return sources.entry(first["project"], "tool", first["source"], "",
+                         sources.json_body({"operations": operations}), ("operations", first["source"]))
+
+
+def save_operations(db, rows, final):
+    while rows:
+        first = rows[0]
+        prior = next(store._rows(db, "e.sequence=(SELECT sequence FROM collected_items WHERE item=?)",
+                                 (message_id(first["source"], "tool"),)), None)
+        if prior:
+            old = prior["body"]
+            if old == first["body"]:
+                del rows[0]
+                continue
+            count = len(sources.object_of(sources.decoded(old)).get("operations", []))
+            if count > len(rows) and not final:
+                return 0
+            if not count or operation_batch(rows[:count])["body"] != old:
+                raise ValueError("保存済みの操作と一致しません。取り込み元を確認してください。")
+            del rows[:count]
+            continue
+        row = operation_batch(rows)
+        store.check_content(row)
+        rows.clear()
+        return put_collected(db, row, "sessions", None)
+    return 0
+
+
 def save(db, rows, group, origin):
-    def commit(batch):
+    operations = []
+
+    def commit(batch, final=False):
         with db:
             db.execute("BEGIN IMMEDIATE")
-            return sum(put_collected(db, row, group, origin) for row in batch)
+            added = 0
+            for row in batch:
+                if group == "sessions" and row["kind"] == "tool":
+                    operations.append(row)
+                else:
+                    if group == "tools" and len(row["body"]) > 300:
+                        row = dict(row, body=sources.json_body(sources.operation(row["body"])))
+                        store.check_content(row)
+                    added += put_collected(db, row, group, origin)
+            return added + save_operations(db, operations, final)
 
     added = accepted = skipped = 0
     batch = []
@@ -1053,8 +1154,8 @@ def save(db, rows, group, origin):
             accepted += len(batch)
             batch.clear()
             size = 0
-    if batch:
-        added += commit(batch)
+    if batch or operations:
+        added += commit(batch, final=True)
     return added, accepted + len(batch), skipped
 
 

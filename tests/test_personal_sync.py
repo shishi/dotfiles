@@ -9,6 +9,17 @@ import unittest
 import test_memory_decision as decisions
 
 SQLITE = decisions.CLI.parent / "memory-sqlite"
+WRITE_NOTE = """
+import io, json, os, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import memory_sync_personal as ssh
+import personal_sync as folder
+os.umask(0o077)
+def write_note():
+    subprocess.run([sys.executable, ssh.BIN / "memory-note", "--project", "demo", "put", "draft"],
+                   input=b"offline", check=True)
+"""
 
 
 class PersonalSyncTest(unittest.TestCase):
@@ -234,6 +245,99 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual((self.b / "copy/local.md").read_text(), "unsent")
         self.assertEqual((self.b / "copy/remote.md").read_text(), "updated")
 
+    def test_local_save_during_folder_io_invalidates_pending_sync(self):
+        self.sync(self.a)
+        self.patch(self.a, {"pending.md": "unsent"})
+        latest = self.exchange / "personal/latest.zst"
+        before = latest.read_bytes()
+        for step in ("read", "publish"):
+            with self.subTest(step=step):
+                script = WRITE_NOTE + """
+def during_io(*args):
+    write_note()
+    return read_latest(*args)
+read_latest = folder.read_latest
+if sys.argv[3] == "read":
+    folder.read_latest = during_io
+try:
+    folder.sync(Path(sys.argv[2]), False, None, before_publish=(
+        None if sys.argv[3] == "read" else lambda *_: write_note()))
+except ValueError:
+    sys.exit(0)
+sys.exit(2)
+"""
+                result = self.run_cli(self.a, script, SQLITE.parent, self.exchange, step, cli="-c")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(latest.read_bytes(), before)
+                self.patch(self.a, {"notebooks/demo/draft": None})
+        self.sync(self.a)
+        self.sync(self.b)
+        self.sql(self.b, "checkout", self.b / "copy")
+        self.assertEqual((self.b / "copy/pending.md").read_text(), "unsent")
+
+    def test_retry_preserves_withdrawal_during_folder_replace(self):
+        self.sync(self.a)
+        self.patch(self.b, {"remote.md": "received"})
+        self.sync(self.b)
+        self.patch(self.a, {"notebooks/demo/draft": "withdraw me"})
+        script = WRITE_NOTE + """
+replace = os.replace
+def withdraw(source, target):
+    with ssh.memory.connect() as db:
+        revision = ssh.memory.current(db)
+    subprocess.run([sys.executable, ssh.BIN / "memory-note", "--project", "demo",
+                    "remove", "draft", "--base", revision], check=True)
+    replace(source, target)
+os.replace = withdraw
+try:
+    folder.sync(Path(sys.argv[2]), False, None)
+except ValueError as error:
+    sys.stderr.buffer.write(str(error).encode())
+    sys.exit(1)
+"""
+        result = self.run_cli(self.a, script, SQLITE.parent, self.exchange, cli="-c")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("再実行", result.stderr)
+        self.sync(self.a)
+        self.sync(self.b)
+        for home in (self.a, self.b):
+            self.sql(home, "checkout", home / "copy")
+            self.assertFalse((home / "copy/notebooks/demo/draft").exists())
+            self.assertEqual((home / "copy/remote.md").read_text(), "received")
+
+    def test_local_save_during_ssh_ack_survives_retry(self):
+        script = WRITE_NOTE + """
+ssh.config = lambda: {"peer": "example", "id": "demo"}
+with ssh.memory.connect() as db:
+    revision = ssh.memory.current(db)
+    files = ssh.memory.read(db, revision)
+def line(data):
+    return json.dumps(data).encode() + b"\\n"
+ssh.client(io.BytesIO(line(dict(digest=ssh.memory.manifest(files), revision=revision))), io.BytesIO())
+files["remote.md"] = "received"
+digest = ssh.memory.manifest(files)
+class Peer(io.BytesIO):
+    def readline(self):
+        if self.tell():
+            write_note()
+        return super().readline()
+reply = line(dict(files=files, digest=digest))
+ack = line(dict(revision="next", digest=digest))
+try:
+    ssh.client(Peer(reply + ack), io.BytesIO())
+except ValueError:
+    pass
+else:
+    sys.exit(2)
+files["notebooks/demo/draft"] = "offline"
+ssh.client(io.BytesIO(reply + line(dict(revision="final", digest=ssh.memory.manifest(files)))), io.BytesIO())
+"""
+        result = self.run_cli(self.a, script, SQLITE.parent, cli="-c")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.sql(self.a, "checkout", self.a / "copy")
+        self.assertEqual((self.a / "copy/notebooks/demo/draft").read_text(), "offline")
+        self.assertEqual((self.a / "copy/remote.md").read_text(), "received")
+
     def test_concurrent_writers_can_retry_without_losing_edits(self):
         self.patch(self.a, {"a.md": "first"})
         self.patch(self.b, {"b.md": "second"})
@@ -251,6 +355,28 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.sql(home, "checkout", home / "copy")
             self.assertEqual((home / "copy/a.md").read_text(), "first")
             self.assertEqual((home / "copy/b.md").read_text(), "second")
+
+    def test_interrupted_publication_can_retry(self):
+        self.sync(self.a)
+        self.patch(self.a, {"local.md": "retry"})
+        latest = self.exchange / "personal/latest.zst"
+        before = latest.read_bytes()
+        script = """
+import os, runpy, sys
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+def interrupted(source, target):
+    os._exit(37)
+os.replace = interrupted
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        result = self.run_cli(self.a, script, SQLITE, "sync-personal", self.exchange, cli="-c")
+        self.assertEqual(result.returncode, 37, result.stderr)
+        self.assertEqual(latest.read_bytes(), before)
+        self.sync(self.a)
+        self.sync(self.b)
+        self.sql(self.b, "checkout", self.b / "copy")
+        self.assertEqual((self.b / "copy/local.md").read_text(), "retry")
 
     def test_refuses_truncation_missing_file_and_legacy_exchange(self):
         self.failed_sync(self.a, "--receive-only")

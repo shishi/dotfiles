@@ -23,10 +23,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
+      - name: 同期テスト用に gitleaks を用意する
+        run: |
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) archive=linux_x64.tar.gz; sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+            Windows-X64) archive=windows_x64.zip; sha=d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e ;;
+            macOS-ARM64) archive=darwin_arm64.tar.gz; sha=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 ;;
+            macOS-X64) archive=darwin_x64.tar.gz; sha=dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709 ;;
+            *) exit 1 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          mkdir scanner
+          curl --fail --location --retry 3 -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_$archive"
+          python -c 'import hashlib, sys; sys.exit(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest() != sys.argv[2])' "$archive" "$sha"
+          case "$archive" in
+            *.zip) unzip "$archive" gitleaks.exe -d scanner ;;
+            *) tar -xzf "$archive" -C scanner gitleaks ;;
+          esac
+          echo "$RUNNER_TEMP/scanner" >> "$GITHUB_PATH"
       - name: 個人記憶の検索・保存・移行と各製品の呼び出しを確認する
         run: >-
           python -B tests/run-all.py --jobs 2
           tests/test_personal_memory.py
+          tests/test_memory_documents.py
+          tests/test_memory_save.py
+          tests/test_memory_sync.py
+          tests/test_memory_peer.py
           tests/test_memory_decision.py
           tests/test_memory_collector.py
           tests/test_memory_extra.py

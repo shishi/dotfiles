@@ -30,6 +30,66 @@ class StoreTest(unittest.TestCase):
         with closing(connect(self.path)) as other:
             self.assertEqual(list(records(other, "demo")), [NOTE, NOTE | dict(id="b", time=TODAY)])
 
+    def test_records_by_id_are_returned_in_original_project_order(self):
+        with self.db:
+            for i in range(3):
+                put(self.db, NOTE | dict(id=str(i)))
+            put(self.db, NOTE | dict(id="other", project="other"))
+        self.assertFalse(list(records(self.db, "demo", ids=[])))
+        selected = records(self.db, "demo", ids=["2", "other", "0"])
+        self.assertEqual([row["id"] for row in selected], ["0", "2"])
+
+    def test_compact_history_reads_old_and_new_text_after_backup(self):
+        import memory_store
+        import random
+        text = random.Random(1).randbytes(24000).hex()
+        original = NOTE | dict(time=YESTERDAY)
+        first = NOTE | dict(id="b", time=TODAY, body=text + "日本語の記録")
+        second = NOTE | dict(id="c", time=TODAY, body=text + "日本語の記録を追記")
+        with self.db:
+            put(self.db, original)
+        memory_store.enable_compact(self.db)
+        memory_store.enable_compact(self.db)
+        with self.db:
+            put(self.db, first)
+            put(self.db, second)
+        size = self.db.execute("SELECT sum(length(compressed)) FROM bodies").fetchone()[0]
+        self.assertLess(size, len(text))
+        with closing(connect(self.path.with_name("copy.db"))) as copy:
+            self.db.backup(copy)
+            self.assertEqual(list(records(copy, "demo")), [original, first, second])
+            self.assertEqual(search(copy, "demo", "日本語", 3), [second, first, original])
+            self.assertEqual(search(copy, "demo", "追記", 3), [second])
+            self.assertFalse(put(copy, second))
+            self.assertEqual(copy.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_upgrade_preserves_timestamps_and_searches_old_and_new_rows(self):
+        from memory_store import _APPLICATION_ID
+        import hashlib
+        from compression import zstd
+        path = self.path.with_name("old.db")
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript(f"""
+                PRAGMA application_id = {_APPLICATION_ID};
+                PRAGMA user_version = 2;
+                CREATE TABLE events(sequence INTEGER PRIMARY KEY,id TEXT UNIQUE,project,kind,source,body);
+                CREATE TABLE bodies(number INTEGER PRIMARY KEY,digest BLOB UNIQUE,compressed BLOB);
+                CREATE TABLE decisions(id,key);
+                CREATE TABLE event_times(id TEXT PRIMARY KEY,time);
+                CREATE INDEX by_body ON events(body, project);
+                CREATE VIRTUAL TABLE terms USING fts5(text,content='',tokenize='trigram case_sensitive 1',detail=none);
+                INSERT INTO events VALUES(1,'a','demo','note','file',1);
+            """)
+            raw = NOTE["body"].encode()
+            db.execute("INSERT INTO bodies VALUES(1,?,?)", (hashlib.sha256(raw).digest(), zstd.compress(raw)))
+            db.execute("INSERT INTO event_times VALUES('a',?)", (YESTERDAY,))
+            db.execute("INSERT INTO terms(rowid,text) VALUES(1,?)", ("日本語の記録\n日\x01本\x01語\x01の\x01記\x01録",))
+        with closing(connect(path)) as db, db:
+            put(db, NOTE | dict(id="b", body="日本語の記録を検索", time=TODAY))
+            self.assertEqual(list(records(db, "demo"))[0], NOTE | dict(time=YESTERDAY))
+            for term in ["日本", "日本語", "語の記録"]:
+                self.assertEqual([r["id"] for r in search(db, "demo", term, 5)], ["b", "a"])
+
     def test_collision_rolls_back_the_batch(self):
         with self.db:
             put(self.db, NOTE)
@@ -102,6 +162,29 @@ class StoreTest(unittest.TestCase):
             put(self.db, NOTE | dict(id="b", body="different"))
             self.db.execute("UPDATE bodies SET compressed = x'00' WHERE number=(SELECT body FROM events WHERE id='b')")
         self.assertEqual(search(self.db, "demo", "記録", 3), [NOTE])
+
+    def test_compact_search_skips_scattered_query_characters(self):
+        from memory_store import enable_compact
+        enable_compact(self.db)
+        match = NOTE | dict(body="Find QQZXexample here")
+        with self.db:
+            put(self.db, match)
+            put(self.db, NOTE | dict(id="b", body="q q z x e x a m p l e " * 36))
+            self.db.execute("UPDATE bodies SET compressed = x'00' WHERE number=(SELECT body FROM events WHERE id='b')")
+        self.assertEqual(search(self.db, "demo", "qqzxexample", 1), [match])
+
+    def test_long_search_skips_unrelated_text_and_matches_across_blocks(self):
+        from memory_store import enable_compact
+        enable_compact(self.db)
+        from random import Random
+        body = "".join(Random(1).choices("設計の検証と導入設定対象に含まれる記憶の総数を数えて数字で状況を知りたい作業履歴保存場所変更日時", k=10000))
+        query = "QQZXexample"
+        match = NOTE | dict(body=("あ" * 765) + query)
+        with self.db:
+            put(self.db, match)
+            put(self.db, NOTE | dict(id="b", body=body))
+            self.db.execute("UPDATE bodies SET compressed = x'00' WHERE number=(SELECT body FROM events WHERE id='b')")
+        self.assertEqual(search(self.db, "demo", query, 1), [match])
 
     def test_search_checks_original_text_before_applying_limit(self):
         body = '月曜の "ABC" と日本語'

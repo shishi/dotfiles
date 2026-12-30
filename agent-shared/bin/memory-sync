@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from memory_sync_config import BIN, FLAGS, WORK
+from memory_sync_config import BIN, FLAGS, WORK, SharedFolder
 
 os.umask(0o077)
 python = Path(sys.executable).with_name("python.exe") if os.name == "nt" else sys.executable
@@ -42,7 +42,22 @@ def run(name, script):
         log.error("%s %s", name, type(error).__name__)
         return 1
 
-log.info("start")
-personal = run("personal_sync_job", "memory_sync_personal.py")
-history = run("history_sync", "memory_sync_history.py")
-sys.exit(int(bool(personal or history)))
+def main():
+    args = sys.argv[1:]
+    if len(args) in (1, 2) and args[0] == "--prepare-folder":
+        try:
+            print(json.dumps({"folder_id": SharedFolder().prepare(args[1] if len(args) == 2 else None)}))
+            return 0
+        except (KeyError, OSError, TypeError, ValueError):
+            sys.exit("共有フォルダーを登録できません。設定と接続、既に登録した識別子を確認してください。")
+    if args == ["--personal-conflicts"] or len(args) == 2 and args[0] == "--resolve-personal":
+        return subprocess.call([python, BIN / "memory_sync_personal.py", *args], creationflags=FLAGS)
+    if args:
+        sys.exit("使い方: memory-sync [--prepare-folder [FOLDER_ID] | --personal-conflicts | --resolve-personal FILE]")
+    log.info("start")
+    personal = run("personal_sync_job", "memory_sync_personal.py")
+    history = run("history_sync", "memory_sync_history.py")
+    return int(bool(personal or history))
+
+
+sys.exit(main())

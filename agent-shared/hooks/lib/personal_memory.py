@@ -51,6 +51,10 @@ PRAGMA user_version=1;
 """
 
 
+class RevisionConflict(ValueError):
+    pass
+
+
 def active():
     for path in (MARKER, DATABASE, *STATE.glob("personal.sqlite3-*")):
         try:
@@ -276,10 +280,11 @@ def patched(files, base, patch, paths=None):
 
 def update(base, message, edit):
     with connect(write=True) as db:
-        if current(db) != base:
-            raise ValueError("編集中に確定版が変わりました。最新版で変更を確認し直してください。")
-        files = read(db, base)
+        latest = current(db)
+        if base is not None and latest != base:
+            raise RevisionConflict("編集中に確定版が変わりました。最新版で変更を確認し直してください。")
+        files = read(db, latest)
         after = edit(db, files)
         if after == files:
-            return base
+            return latest
         return append(db, uuid.uuid4().hex, after, message)

@@ -773,7 +773,8 @@ def main():
     import personal_memory
 
     with personal_memory.connect() as db:
-        documents = personal_memory.read(db, args.revision)
+        paths = [p for p in personal_memory.tree(db, args.revision) if not p.startswith("notebooks/")]
+        documents = personal_memory.read(db, args.revision, paths)
     home = Path.home()
     since = args.since or ("" if args.review_batch else "2026-01-01")
     report = build_report(documents, args.revision, [str(home / ".claude/projects")], [str(home / ".codex/sessions")], since,

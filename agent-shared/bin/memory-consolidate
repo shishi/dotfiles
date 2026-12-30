@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+from datetime import datetime, timezone
+import json
+from logging.handlers import RotatingFileHandler
+import logging
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
+import personal_memory as memory
+from memory_snapshot import FENCE, decision_paths, decisions
+
+
+def consolidate(text):
+    lines = text.splitlines(keepends=True)
+    result = []
+    end = None
+    seen = set()
+    previous = None
+    for index, line in enumerate(lines):
+        following = lines[index+1] if index+1 < len(lines) else ""
+        start = index == 0 or not lines[index-1].strip()
+        if end:
+            if end.search(line):
+                end = None
+        elif index == 0 and line.strip() == "---":
+            end = re.compile(r"^---\s*$")
+        elif fence := FENCE.match(line):
+            mark = fence[1]
+            end = re.compile(r"^ {0,3}" + mark + mark[0] + r"*\s*$")
+        elif "<!--" in line:
+            if "-->" not in line:
+                end = re.compile("-->")
+        elif tag := re.match(r"^ *<(pre|script|style|textarea|code)\b", line, re.I):
+            closing = re.compile(f"</{tag[1]}>", re.I)
+            if not closing.search(line):
+                end = closing
+        elif line.startswith(("- ", "* ", "+ ")) and line[2:].strip():
+            if (start or seen) and (not following.strip() or following.startswith(line[:2])):
+                previous = None
+                if line in seen:
+                    continue
+                seen.add(line)
+                result.append(line)
+                continue
+        elif not line.strip():
+            seen.clear()
+            result.append(line)
+            continue
+        elif start and not following.strip() and line[0].isalnum():
+            seen.clear()
+            if line == previous:
+                while result and not result[-1].strip():
+                    result.pop()
+                continue
+            previous = line
+            result.append(line)
+            continue
+        previous = None
+        seen.clear()
+        result.append(line)
+    return "".join(result)
+
+
+def run():
+    with memory.connect() as db:
+        base = memory.current(db)
+        files = memory.read(db, base)
+    changes = {}
+    for path in decision_paths(files["MEMORY.md"]):
+        if path not in files or path.startswith("notebooks/"):
+            continue
+        before = files[path]
+        after = consolidate(before)
+        if after != before:
+            original = decisions({path: before})
+            updated = decisions({path: after})
+            if {k: v.value for k, v in updated.items()} != {k: v.value for k, v in original.items()}:
+                raise ValueError("整理前後で決定が異なります。")
+            changes[path] = after
+    revision = memory.update(base, "memory: remove repeated entries", lambda db, old: old | changes) if changes else base
+    return dict(status="ok", revision=revision, changed=len(changes))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    memory.private(memory.STATE, True)
+    log = logging.getLogger("consolidate")
+    log.setLevel(logging.INFO)
+    log.addHandler(RotatingFileHandler(memory.STATE / "consolidate.log", maxBytes=1048576, backupCount=2))
+    try:
+        result = run()
+    except (OSError, ValueError, sqlite3.Error) as error:
+        result = dict(status="failed", error=type(error).__name__)
+    line = json.dumps(dict(time=datetime.now(timezone.utc).isoformat(), **result))
+    log.info(line)
+    if sys.stdout:
+        print(line)
+    sys.exit(int(result["status"] != "ok"))

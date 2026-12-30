@@ -11,16 +11,9 @@ import subprocess
 import sys
 import tempfile
 
-from memory_sync_config import BASH, BIN, FLAGS, WORK, ssh_command
+from memory_sync_config import BASH, BIN, FLAGS, WORK, SharedFolder, config, ssh_command
 
 DB = Path(os.getenv("AGENT_HISTORY_DB") or Path.home() / ".local/state/agent-memory/history.sqlite3").resolve()
-
-
-def cli(db, *args):
-    result = subprocess.run([sys.executable, BIN / "memory-sqlite", "--db", db, *args],
-                            stdin=subprocess.DEVNULL, capture_output=True, check=True,
-                            cwd=WORK, creationflags=FLAGS)
-    return json.loads(result.stdout)
 
 
 def inventory(db, project):
@@ -106,6 +99,14 @@ def outgoing(db, project, folder, own, other):
             pending[key] = row
         if pending.keys() != missing:
             raise ValueError
+        return checked_packet(db, project, folder, pending, held)
+    except Exception:
+        return {"state": stage, "held": sorted(held)}, b""
+
+
+def checked_packet(db, project, folder, pending, held):
+    stage = "export"
+    try:
         while pending:
             stage = "export"
             for key, row in pending.items():
@@ -207,11 +208,13 @@ def sync(peer, reader, writer, tmp):
     hello = {"version": 5}
     if exchange(peer, reader, writer, hello) != (hello, b""):
         raise ValueError
-    backup = tmp / "history.sqlite3"
-    if cli(DB, "backup", backup) != {"ok": True}:
+    if not DB.is_file():
         raise ValueError
     failed = False
-    with contextlib.closing(sqlite3.connect(backup.as_uri() + "?mode=ro", uri=True)) as db:
+    with contextlib.closing(api["store"].connect(DB)) as db:
+        # 収集を止めず、照合から書き出しまで同じ版を読む。
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
         rows = db.execute("SELECT DISTINCT project FROM events")
         own_ids = {sha256(name.encode()).hexdigest(): name for name, in rows}
         metadata = {"projects": sorted(own_ids)}
@@ -273,6 +276,10 @@ def main():
         with tempfile.TemporaryDirectory(dir=WORK, prefix="history-") as tmp:
             if peer:
                 return sync(True, sys.stdin.buffer, sys.stdout.buffer, Path(tmp))
+            if "folder" in config():
+                from memory_sync_folder_history import sync_folder
+                stage = "folder"
+                return sync_folder(SharedFolder(), DB, api, checked_packet, Path(tmp))
             stage = "transport"
             with subprocess.Popen(ssh_command("memory_sync_history.py", "--peer"), cwd=WORK,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,

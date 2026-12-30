@@ -15,6 +15,7 @@ import unittest
 
 
 BIN = Path(__file__).resolve().parents[1] / "agent-shared/bin"
+sys.path.insert(0, str(BIN))
 
 
 class Fixture(unittest.TestCase):
@@ -596,21 +597,22 @@ class Collector(Fixture):
         note.parent.mkdir(parents=True)
         note.write_text("選択理由", encoding="utf-8")
         self.assertEqual(self.events(), [])
-        self.assertEqual(self.collect("once")["added"], 5)
+        self.assertEqual(self.collect("once")["added"], 4)
         events = {body: (project, kind) for project, kind, body in self.events()}
-        self.assertEqual(len(events), 5)
+        self.assertEqual(len(events), 4)
         for project, _ in events.values():
             self.assertRegex(project, r"^[0-9a-f]{64}$")
         self.assertEqual(events["依頼"][0], events["選択理由"][0])
         self.assertNotEqual(events["依頼"][0], events["子の回答"][0])
         self.assertEqual(events["子の回答"][1], "assistant")
-        self.assertEqual({json.loads(k)["type"] for k, v in events.items() if v[1] == "tool"},
+        self.assertEqual({op["type"] for k, v in events.items() if v[1] == "tool"
+                          for op in json.loads(k)["operations"]},
                          {"function_call", "function_call_output"})
         self.assertEqual(self.collect("status")["skipped"], 1)
         self.assertEqual(self.collect("once")["added"], 0)
         note.write_text("変更理由", encoding="utf-8")
         self.assertEqual(self.collect("once")["added"], 1)
-        self.assertEqual(len(self.events()), 6)
+        self.assertEqual(len(self.events()), 5)
 
     def test_archive_and_append_preserve_event_identity(self):
         self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}},
@@ -1068,6 +1070,17 @@ class Collector(Fixture):
         self.assertIn(original, self.events())
         self.assertEqual({item[2] for item in self.events() if item[0] != original[0]}, {"second"})
 
+    def test_replaying_antigravity_keeps_one_record_per_operation(self):
+        log = self.home / ".gemini/antigravity-cli/brain/demo/.system_generated/logs/transcript_full.jsonl"
+        event = dict(created_at="2099-01-01T00:00:00Z", type="ERROR_MESSAGE")
+        self.write(log, dict(event, step_index=1, content="Missing file " + "x" * 5000))
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.write(log, dict(event, step_index=2, content="Missing repository"))
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertIn("Missing file", str(self.events()))
+        self.assertIn("failed", str(self.events()))
+        self.assertNotIn("x" * 500, str(self.events()))
+
     def test_history_keeps_its_project_when_personal_memory_starts(self):
         def run(*args):
             return subprocess.check_output(args, cwd=self.repo, env=self.env, stdin=subprocess.DEVNULL, encoding="utf-8")
@@ -1146,6 +1159,158 @@ class Collector(Fixture):
                                                                      "content": "task"}})
         self.collect("once")
         self.assertEqual(self.events()[0][1], "unknown")
+
+    def test_automatic_review_context_never_becomes_a_user_request_on_resume(self):
+        meta = {"content_item_kinds": ["user.text", "user.image"],
+                "content_item_metadata": [{"provenance": {"type": "user"}}] * 2}
+        prompt = "レビューしてください。\n" * 5000
+        message = {"type": "response_item", "payload": {"type": "message", "role": "user",
+                   "internal_chat_message_metadata_passthrough": meta,
+                   "content": [{"type": "input_text", "text": prompt},
+                               {"type": "input_image", "image_url": "data:image/png;base64,AAAA"}]}}
+        self.write(self.codex, {"type": "session_meta", "payload": {"thread_source": "guardian_review",
+                   "source": {"subagent": "guardian_review"}, "cwd": str(self.repo)}})
+        self.collect("once")
+        self.write(self.codex, message)
+        self.write(self.codex.with_name("user.jsonl"), {"type": "session_meta",
+                   "payload": {"thread_source": "user", "cwd": str(self.repo)}}, message)
+        self.collect("once")
+        self.assertEqual([(k, len(t)) for _, k, t in self.events()], [("user", len(prompt))])
+        self.assertEqual(self.events()[0][2], prompt)
+
+    def test_operation_log_keeps_commands_and_failed_exit_status_after_replay(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}},
+                   {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec",
+                    "call_id": "call1", "input": 'text(await tools.exec_command({cmd:"cat missing.txt",workdir:"/project"}))'}},
+                   {"type": "response_item", "payload": {"type": "custom_tool_call_output",
+                    "call_id": "call1", "output": [{"type": "input_text", "text": json.dumps(
+                        {"exit_code": 1, "output": "cat: missing.txt: No such file\n" + "x" * 50000})}]}})
+        self.collect("once")
+        events = self.events()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0][1], "tool")
+        self.assertIn("cat missing.txt", events[0][2])
+        self.assertIn("/project", events[0][2])
+        self.assertIn("No such file", events[0][2])
+        self.assertIn('"exit_code":1', events[0][2])
+        self.assertLess(len(events[0][2]), 1000)
+        self.codex.write_bytes(self.codex.read_bytes().replace(b'{"type":', b'{ "type":'))
+        self.write(self.codex, {"type": "response_item", "payload": {"type": "message",
+                   "role": "assistant", "content": "完了"}})
+        self.assertEqual(self.collect("once")["added"], 1)
+        self.assertEqual(len(self.events()), 2)
+
+    def test_operation_targets_and_structured_outcomes(self):
+        from memory_sources import operation
+        target = dict(owner="team", repo="lib", path="file", ref="version")
+        self.assertEqual(operation(json.dumps({"arguments": target}))["action"], target)
+        for result in (dict(exit_code=0, output="Error: example"), dict(status="success"),
+                       dict(isError=False, output="Failed test"), dict(is_error=False)):
+            self.assertEqual(operation(json.dumps({"output": json.dumps(result)}))["status"], "success")
+
+    def test_parallel_calls_keep_their_targets_and_failures(self):
+        from memory_sources import operation
+        call = 'tools.exec_command({cmd:"read a",workdir:"here"}), tools.exec_command({cmd:"read b"})'
+        self.assertEqual(operation(json.dumps({"input": call}))["action"], call)
+        long_call = call.replace("read a", "read a" + "x" * 1000)
+        summary = operation(json.dumps({"input": long_call}))["action"]
+        self.assertLess(summary.index("read a"), summary.index("here"))
+        self.assertLess(summary.index("here"), summary.index("read b"))
+        literal = """tools.exec_command({cmd:"rg 'exec_command(' src",workdir:"checkout"})"""
+        self.assertIn("rg 'exec_command(' src", str(operation(json.dumps({"input": literal}))["action"]))
+        example = "Chunk ID: abc123\nWall time: 0.01 seconds\nProcess exited with code 0\nOutput:\nProcess exited with code 1\n"
+        self.assertEqual(operation(json.dumps({"output": example}))["status"], "success")
+        ok = "Process exited with code 0\nOutput:\n" + "x"*500
+        failed = "Process exited with code 1\nOutput:\nmissing b"
+        old = "Exit code: 0\nWall time: 0.01 seconds\nOutput:\nExit code: 1"
+        self.assertEqual(operation(json.dumps({"output": old}))["status"], "success")
+        for output in ([ok, failed], [{"text": ok}, {"text": failed}]):
+            result = operation(json.dumps({"output": output}))
+            self.assertEqual(result["exit_code"], [0, 1])
+            self.assertEqual(result["status"], "failed")
+            self.assertIn("missing b", result["error"])
+
+    def test_capacity_combines_different_observation_periods(self):
+        earlier = self.codex.with_name("existing.jsonl")
+        self.write(earlier, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE collection_start SET since=?", (time.time()-2*86400,))
+            db.execute("INSERT INTO earlier_sessions VALUES (?)", (sha256(b"existing").digest(),))
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}},
+                   {"type": "response_item", "payload": {"type": "message", "role": "user", "content": "hello"}})
+        self.collect("once")
+        usage = self.collect("capacity", "--usage")
+        size = self.codex.stat().st_size
+        self.assertEqual(usage["bytes"]["codex"], size)
+        peer = self.home / "peer.json"
+        peer.write_text(json.dumps(dict(usage, days=1)), encoding="utf-8")
+        result = self.collect("capacity", "--peer-usage", peer)
+        self.assertAlmostEqual(result["daily_source_bytes"]["codex"], size*1.5, delta=1)
+
+    def test_projection_replays_saved_rows_without_writing_history(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}},
+                   {"type": "response_item", "payload": {"type": "message", "role": "user",
+                                                        "content": "保存した依頼"}},
+                   {"type": "response_item", "payload": {"type": "message", "role": "assistant",
+                    "content": json.dumps(dict(outcome="ok", rationale="example", risk_level=0, user_authorization=1))}})
+        self.collect("once")
+        with sqlite3.connect(self.db) as db:
+            db.execute("DELETE FROM transcript_offsets")
+        before = self.db.read_bytes()
+        result = self.collect("capacity")
+        self.assertEqual(result["records"]["assistant"], 1)
+        self.assertEqual(result["records"]["user"], 1)
+        self.assertEqual(result["baseline_bytes"], len(before))
+        self.assertGreater(result["projected_bytes"], len(before))
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_operation_batches_resume_across_changed_read_boundaries(self):
+        calls = [{"type": "response_item", "payload": {"type": "function_call", "name": "read",
+                  "call_id": str(i), "arguments": json.dumps({"path": f"{i}.md"})}} for i in range(300)]
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}}, *calls[:100])
+        self.collect("once")
+        self.write(self.codex, *calls[100:])
+        self.collect("once")
+        self.codex.write_bytes(self.codex.read_bytes().replace(b'{"type":', b'{ "type":'))
+        self.assertEqual(self.collect("once")["added"], 0)
+        self.assertEqual(sum(len(json.loads(t)["operations"]) for _, _, t in self.events()), 300)
+
+    def test_claude_operation_does_not_store_attachment_data(self):
+        self.write(self.claude, {"type": "user", "cwd": str(self.repo), "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "call", "content": [{"type": "image",
+                "source": {"type": "base64", "data": "encoded"}}]},
+        ]}})
+        self.collect("once")
+        self.assertNotIn("encoded", str(self.events()))
+        self.assertIn("success", str(self.events()))
+
+    def test_enable_marks_confirmed_review_context_for_search_after_sync(self):
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo),
+                   "thread_source": "guardian_review", "source": {"subagent": "guardian_review"}}},
+                   {"type": "response_item", "payload": {"type": "message", "role": "user",
+                    "internal_chat_message_metadata_passthrough": {
+                        "content_item_kinds": ["user.text"],
+                        "content_item_metadata": [{"provenance": {"type": "user"}}]},
+                    "content": "過去の審査"}})
+        self.codex.write_bytes(b"\n" + self.codex.read_bytes())
+        self.collect("once")
+        cli = [sys.executable, BIN / "memory-sqlite", "--project"]
+        with closing(sqlite3.connect(self.db)) as db, db:
+            source, project = db.execute("SELECT source, project FROM transcript_offsets").fetchone()
+            db.execute("UPDATE transcript_offsets SET user_role='unknown'")
+            db.execute("UPDATE collected_files SET accepted=1")
+        cli.append(project)
+        subprocess.check_output([*cli, "ingest", "codex", source, self.codex], env=self.env)
+        self.assertEqual(len(json.loads(subprocess.check_output([*cli, "search", "審査"], env=self.env))), 1)
+        self.collect("enable")
+        self.collect("enable")
+        packet = self.home / "records.zst"
+        subprocess.check_output([*cli, "export", packet], env=self.env)
+        cli[2:2] = ["--db", self.home / "copy.db"]
+        subprocess.check_output([*cli, "merge", packet], env=self.env)
+        self.assertEqual(json.loads(subprocess.check_output([*cli, "search", "審査"], env=self.env)), [])
+        all_rows = json.loads(subprocess.check_output([*cli, "search", "審査", "--all"], env=self.env))
+        self.assertEqual([r["body"] for r in all_rows], ["過去の審査"])
 
     def test_only_explicit_project_materials_and_configured_files_are_collected(self):
         self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}})

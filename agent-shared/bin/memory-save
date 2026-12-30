@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+import argparse
+import contextlib
+import errno
+import io
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import sqlite3
+import subprocess
+import sys
+import uuid
+
+BIN = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(BIN.parent / "hooks/lib"), str(BIN)]
+import personal_memory as memory
+from personal_sync import exchange_lock
+
+RECEIPTS = memory.STATE / "save-receipts"
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, _message):
+        self.exit(2, "memory-save: 引数を確認してください。使い方は --help で表示できます。\n")
+
+
+def parse():
+    parser = Parser(description="記憶の保存を受け付け、後から結果を確認します。", allow_abbrev=False)
+    commands = parser.add_subparsers(dest="command", required=True)
+    decision = commands.add_parser("decision", allow_abbrev=False)
+    actions = decision.add_subparsers(dest="action", required=True)
+    for name in ("set", "unset"):
+        action = actions.add_parser(name, allow_abbrev=False)
+        action.add_argument("key")
+        action.add_argument("--scope", required=True)
+        if name == "set":
+            action.add_argument("--file")
+    patch = commands.add_parser("patch", allow_abbrev=False)
+    patch.add_argument("base")
+    patch.add_argument("file", type=Path)
+    patch.add_argument("message", help="変更理由。'-' の場合は標準入力から読み取ります。")
+    patch.add_argument("paths", nargs="+")
+    note = commands.add_parser("note", allow_abbrev=False)
+    note.add_argument("--project", required=True)
+    actions = note.add_subparsers(dest="action", required=True)
+    for name in ("put", "remove"):
+        action = actions.add_parser(name, allow_abbrev=False)
+        action.add_argument("name")
+        action.add_argument("--base", required=name == "remove")
+        if name == "put":
+            action.add_argument("--file", type=Path)
+    commands.add_parser("status", allow_abbrev=False).add_argument("id")
+    return parser.parse_args()
+
+
+def stage(request, args):
+    fields = vars(args).copy()
+    if args.command == "decision":
+        with memory.connect() as db:
+            fields["revision"] = memory.current(db)
+    source = None if args.command == "decision" else fields.pop("file", None)
+    if args.command == "patch" and args.message == "-":
+        fields["message"] = sys.stdin.buffer.read().decode()
+    request.write(json.dumps(fields).encode() + b"\n")
+    if source is not None:
+        if not source.is_file() or (args.command == "note" and source.is_symlink()):
+            raise ValueError("通常ファイルを指定してください。")
+        with source.open("rb") as stream:
+            shutil.copyfileobj(stream, request)
+    elif fields.get("action") in ("set", "put"):
+        shutil.copyfileobj(sys.stdin.buffer, request)
+
+
+def job_path(ticket):
+    if not re.fullmatch(r"[0-9a-f]{32}", ticket):
+        raise ValueError("受付 ID を確認してください。")
+    path = RECEIPTS / ticket
+    memory.private(memory.STATE, True)
+    memory.private(RECEIPTS, True)
+    memory.private(path, True)
+    return path
+
+
+def submit(args):
+    memory.private(memory.STATE, True)
+    memory.private(memory.MARKER)
+    memory.private(memory.DATABASE)
+    RECEIPTS.mkdir(mode=0o700, exist_ok=True)
+    memory.private(RECEIPTS, True)
+    ticket = uuid.uuid4().hex
+    job = RECEIPTS / ticket
+    job.mkdir(mode=0o700)
+    try:
+        with (job / "request").open("xb") as request:
+            stage(request, args)
+        detach = ({"creationflags": subprocess.DETACHED_PROCESS} if os.name == "nt"
+                  else {"start_new_session": True})
+        subprocess.Popen([sys.executable, BIN / "memory-save", "--worker", ticket], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **detach)
+    except BaseException:
+        (job / "request").unlink(missing_ok=True)
+        job.rmdir()
+        raise
+    print(ticket)
+
+
+def invoke(name, args, **kwargs):
+    script = BIN / name
+    sys.argv = [str(script), *args]
+    with io.TextIOWrapper(io.BytesIO(), encoding="utf-8") as output, contextlib.redirect_stdout(output):
+        result = runpy.run_path(str(script))["main"](**kwargs)
+        output.seek(0)
+        if name == "memory-decision":
+            return output.read().strip()
+        return (result if name == "memory-sqlite" else json.load(output))["revision"]
+
+
+def save(job, request):
+    match request["command"]:
+        case "decision":
+            action = request["action"]
+            if action in ("set", "unset"):
+                args = [action, "--scope=" + request["scope"], "--revision"]
+                if request.get("file") is not None:
+                    args.append("--file=" + request["file"])
+                return invoke("memory-decision", [*args, "--", request["key"]], expected_revision=request["revision"])
+        case "patch":
+            with (job / "change.patch").open("xb") as patch:
+                shutil.copyfileobj(sys.stdin.buffer, patch)
+            args = ["patch", "--", request["base"], patch.name, request["message"], *request["paths"]]
+            return invoke("memory-sqlite", args)
+        case "note":
+            action = request["action"]
+            if action in ("put", "remove"):
+                args = ["--project=" + request["project"], action]
+                if request["base"] is not None:
+                    args.append("--base=" + request["base"])
+                return invoke("memory-note", [*args, "--", request["name"]])
+    raise ValueError("保存操作を確認してください。")
+
+
+def execute(job):
+    try:
+        request = json.loads(sys.stdin.buffer.readline())
+        revision = save(job, request)
+        status = f"saved {revision}" if re.fullmatch(r"[0-9a-f]{32,64}", revision) else "failed internal"
+    except memory.RevisionConflict:
+        status = "failed conflict"
+    except ValueError:
+        status = "failed invalid-input"
+    except sqlite3.Error as error:
+        code = getattr(error, "sqlite_errorcode", 0) & 0xff
+        status = "failed locked" if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) else "failed database"
+    except OSError:
+        status = "failed local-io"
+    except SystemExit as error:
+        status = "failed invalid-input" if error.code == 2 else "failed internal"
+    except Exception:
+        status = "failed internal"
+    return status
+
+
+def run_job(ticket, *, worker=False):
+    job = job_path(ticket)
+    result = job / "result"
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(exchange_lock(job / "lock"))
+        except ValueError as error:
+            if isinstance(error.__cause__, OSError) and error.__cause__.errno in (errno.EACCES, errno.EAGAIN):
+                return "pending"
+            raise
+        if result.exists():
+            return result.read_text(encoding="ascii").rstrip("\n")
+        request = job / "request"
+        running = job / "running"
+        status = "failed interrupted"
+        if request.exists():
+            memory.private(request)
+            if not worker:
+                try:
+                    memory.private(memory.DATABASE)
+                    uri = memory.DATABASE.as_uri() + "?mode=rw"
+                    with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
+                        db.execute("BEGIN IMMEDIATE")
+                except sqlite3.Error as error:
+                    if getattr(error, "sqlite_errorcode", 0) & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                        return "pending"
+                    raise
+            request.rename(running)
+            with running.open(encoding="utf-8") as stream:
+                sys.stdin = stream
+                status = execute(job)
+        running.unlink(missing_ok=True)
+        (job / "change.patch").unlink(missing_ok=True)
+        temp = job / "result.tmp"
+        temp.unlink(missing_ok=True)
+        with temp.open("x", encoding="ascii") as stream:
+            print(status, file=stream)
+        temp.replace(result)
+        return status
+
+
+def main():
+    os.umask(0o077)
+    if len(sys.argv) == 3 and sys.argv[1] == "--worker":
+        run_job(sys.argv[2], worker=True)
+        return 0
+    args = parse()
+    try:
+        if args.command != "status":
+            submit(args)
+            return 0
+        state = run_job(args.id)
+        print(state)
+        return 1 if state.startswith("failed ") else 0
+    except (OSError, ValueError, sqlite3.Error):
+        print("memory-save: 入力、保存先、または受付 ID を確認してください。", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

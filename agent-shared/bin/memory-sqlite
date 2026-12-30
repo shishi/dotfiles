@@ -636,6 +636,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         sys.exit(130)
     except (OSError, sqlite3.Error, zstd.ZstdError, EOFError, ValueError, subprocess.SubprocessError) as exc:
-        if type(exc) in (ValueError, SensitiveRecord):
+        if type(exc) in (ValueError, SensitiveRecord, primary.RevisionConflict):
             sys.exit(f"memory-sqlite: {exc}")
         sys.exit(f"memory-sqlite: {type(exc).__name__}。保存先の権限と空き容量、入力形式、SQLite の FTS5 対応を確認してください。")

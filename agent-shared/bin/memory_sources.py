@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 
 
 CODEX_STATE = frozenset({
@@ -100,12 +101,14 @@ def legacy_context(text):
                for tag in LEGACY_CONTEXT_TAGS)
 
 
-def message_items(content, role, metadata=None, *, user_role="user"):
+def message_items(content, role, metadata=None, *, user_role="user", automatic=False):
     for position, value in enumerate(items(content)):
         if private_item(value):
             continue
         item = object_of(value)
         item_type = item.get("type")
+        if automatic and item_type in ("input_image", "image", "file", "input_file", "document", "audio"):
+            continue
         kind = role
         if role == "user":
             kind = codex_user_role(metadata, position) if metadata is not None else user_role
@@ -122,7 +125,8 @@ def message_items(content, role, metadata=None, *, user_role="user"):
 
 
 class CodexTranscript:
-    def __init__(self):
+    def __init__(self, automatic=False):
+        self.automatic = automatic
         self.user_role = "user"
 
     def __call__(self, record):
@@ -132,6 +136,8 @@ class CodexTranscript:
         if record_type == "session_meta":
             subagent = payload.get("thread_source") == "subagent" or "subagent" in object_of(payload.get("source"))
             self.user_role = "unknown" if subagent else "user"
+            if self.automatic and payload.get("thread_source") == "guardian_review":
+                self.user_role = "guardian_review"
             return
         if record_type in CODEX_STATE or private_item(payload):
             return
@@ -142,13 +148,13 @@ class CodexTranscript:
                 return
             if item_type == "message":
                 role = payload.get("role")
-                if role in ("developer", "system"):
+                if role in ("developer", "system") or self.user_role == "guardian_review":
                     return
                 if role in ("user", "assistant"):
                     metadata = object_of(payload.get("internal_chat_message_metadata_passthrough"))
                     has_provenance = "content_item_kinds" in metadata or "content_item_metadata" in metadata
                     yield from message_items(payload.get("content"), role, metadata if has_provenance else None,
-                                             user_role=self.user_role)
+                                             user_role=self.user_role, automatic=self.automatic)
                     return
             if item_type.endswith(("_call", "_call_output")):
                 yield 1, "tool", tool_body(payload)
@@ -156,7 +162,7 @@ class CodexTranscript:
         yield 1, "unknown", json_body(public_fields(record))
 
 
-def claude_items(record):
+def claude_items(record, automatic=False):
     role = string_of(record.get("type"))
     if role in CLAUDE_STATE or any(record.get(flag) for flag in (
             "isMeta", "isCompactSummary", "isSynthetic", "isVisibleInTranscriptOnly")):
@@ -172,7 +178,7 @@ def claude_items(record):
                 or (role == "user" and record.get("isSidechain") and origin != "human")):
             role = "unknown"
         if "content" in message:
-            yield from message_items(message["content"], role)
+            yield from message_items(message["content"], role, automatic=automatic)
             return
     yield 1, "unknown", json_body(public_fields(record))
 
@@ -211,9 +217,12 @@ def automatic_items(record, parse, format):
         attachment = object_of(record.get("attachment"))
         if (attachment.get("type") == "queued_command" and
                 object_of(attachment.get("origin")).get("kind") == "human"):
-            yield from message_items(attachment.get("prompt"), "user")
+            yield from message_items(attachment.get("prompt"), "user", automatic=True)
         return
-    yield from parse(record)
+    for pos, kind, body in parse(record) if format == "codex" else claude_items(record, automatic=True):
+        if format == "codex" and kind == "user" and parse.user_role == "unknown":
+            kind = "unknown"
+        yield pos, kind, body
 
 
 @dataclass
@@ -280,7 +289,7 @@ def transcript(path, project, source, format, parse, *, automatic=False, cursor=
 
 
 def read(path: Path, project: str, source: str, format: str, *, automatic=False, cursor=None) -> Iterator[dict]:
-    parsers = {"claude": claude_items, "codex": CodexTranscript()}
+    parsers = {"claude": claude_items, "codex": CodexTranscript(automatic)}
     try:
         if format == "note":
             data = path.read_bytes()
@@ -292,3 +301,108 @@ def read(path: Path, project: str, source: str, format: str, *, automatic=False,
             raise ValueError("取り込み形式を codex、claude、note から指定してください。")
     except (OSError, EOFError, UnicodeError, RecursionError, zstd.ZstdError):
         raise ValueError("取り込み元を UTF-8 のデータとして読み込めません。") from None
+
+
+def short(text, limit=180):
+    return text if len(text) <= limit else text[:limit // 2] + "…" + text[-limit // 2:]
+
+
+def decoded(value):
+    if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+        try:
+            return json.loads(value)
+        except (ValueError, RecursionError):
+            pass
+    return value
+
+
+def action(value):
+    value = decoded(value)
+    if isinstance(value, dict):
+        keys = ("cmd", "command", "path", "file", "file_path", "target", "url", "query", "pattern",
+                "owner", "repo", "ref", "branch", "workdir", "cwd", "session_id", "id", "operation", "description")
+        selected = {k: short(str(value[k])) for k in keys if k in value}
+        if selected:
+            return selected
+        value = json_body(public_fields(value))
+    if not isinstance(value, str):
+        value = json_body(public_fields(value))
+    files = re.findall(r"^\*\*\* ((?:Update File|Add File|Delete File|Move to): .+)$", value, re.M)
+    if "exec_command" in value:
+        literals = r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`"""
+        excerpt = re.sub(literals, lambda token: short(token[0], 180), value)
+        excerpt = short(excerpt, 1024)
+        return {"script": excerpt, "files": files} if files else excerpt
+    if files:
+        return {"files": files}
+    return short(value)
+
+
+def result(value, output):
+    parts = output if isinstance(output, list) else [output]
+    status = value.get("status")
+    errors = []
+    codes = []
+    if value.get("error"):
+        errors.append(str(value["error"]))
+    for part in parts:
+        part = decoded(object_of(part).get("text", part))
+        data = object_of(part)
+        text = string_of(data.get("output", part))
+        code = data.get("exit_code")
+        failed = data.get("isError", data.get("is_error", value.get("is_error")))
+        reported = data.get("status", value.get("status"))
+        if reported in ("success", "completed", "failed", "error", "running"):
+            status = reported
+        if code is None and failed is None and not reported:
+            if text.startswith(("Chunk ID:", "Wall time:", "Process exited with code ", "Exit code: ")):
+                header, _, detail = text.partition("\nOutput:")
+                match = re.search(r"^(?:Process exited with code |Exit code: )(-?\d+)", header, re.M)
+                if match:
+                    code = int(match[1])
+                    text = detail or text
+        if isinstance(code, int):
+            codes.append(code)
+        if data.get("error"):
+            errors.append(str(data["error"]))
+        elif code or failed or reported in ("failed", "error") or (
+                code is None and failed is None and not reported and text.startswith(("Error:", "Failed ", "Traceback ", "Script failed"))):
+            errors.append(text or str(part))
+        elif isinstance(code, int) or failed is False:
+            status = "success"
+        elif data.get("session_id") or text.startswith("Script running"):
+            status = "running"
+        elif text.startswith("Script completed"):
+            status = "completed"
+    answer = {}
+    if codes:
+        answer["exit_code"] = codes[0] if len(codes) == 1 else codes
+    if errors or value.get("is_error") or status in ("failed", "error"):
+        answer.update(status="failed", error=short("\n".join(errors), 300))
+    elif status:
+        answer["status"] = status
+    elif codes or value.get("is_error") is False or value.get("type") == "tool_result":
+        answer["status"] = "success"
+    else:
+        answer["status"] = "returned"
+        if isinstance(output, str) and len(output) < 100:
+            answer["result"] = output
+    return answer
+
+
+def operation(body):
+    data = object_of(decoded(body))
+    if not data:
+        return {"type": "output", "result": short(body)}
+    op = {"type": data.get("type", "tool")}
+    if name := data.get("name"):
+        op["name"] = name
+    if call := string_of(data.get("call_id") or data.get("tool_use_id") or data.get("id")):
+        op["call"] = call
+    for key in ("input", "arguments", "args", "action"):
+        if key in data:
+            op["action"] = action(data[key])
+            break
+    if any(k in data for k in ("output", "content", "error", "status", "is_error")):
+        op.update(result(data, data.get("output", data.get("content"))))
+    return op

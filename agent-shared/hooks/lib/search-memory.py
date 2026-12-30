@@ -286,7 +286,8 @@ def main():
     try:
         with (nullcontext() if identify and not personal.active() else personal.connect()) as db:
             snapshot = personal.current(db) if db is not None else None
-            paths = personal.tree(db, snapshot) if db is not None else {}
+            paths = {p: oid for p, oid in personal.tree(db, snapshot).items()
+                     if not p.startswith("notebooks/")} if db is not None else {}
             project = project_path(db, paths, identity, slug_path)
             history = history_projects(project, identity)
             if identify:

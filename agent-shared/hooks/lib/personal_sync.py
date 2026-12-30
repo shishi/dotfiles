@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from compression import zstd
 import json
 import ntpath
@@ -9,6 +10,26 @@ import uuid
 
 from memory_store import check_content
 import personal_memory as memory
+
+
+@contextmanager
+def exchange_lock(path):
+    try:
+        memory.private(path)
+    except FileNotFoundError:
+        pass
+    with path.open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, 1)
+        except OSError as exc:
+            raise ValueError("交換フォルダーをロックできません。接続と別の同期の終了を確認してから再実行してください。") from exc
+        yield
 
 
 def unique_keys(pairs):
@@ -84,7 +105,7 @@ def merge_hashes(base, local, shared):
     return merged, conflicts
 
 
-def sync(directory, show_conflicts, resolution, *, receive_only=False):
+def sync(directory, show_conflicts, resolution, *, receive_only=False, before_publish=None, folder_id=None):
     folder = directory / "personal"
     try:
         memory.private(directory, directory=True)
@@ -98,33 +119,51 @@ def sync(directory, show_conflicts, resolution, *, receive_only=False):
             folder.mkdir(mode=0o700, exist_ok=True)
             memory.private(folder, directory=True)
         if show_conflicts or receive_only:
-            with memory.connect(write=not show_conflicts) as db:
-                return exchange(db, folder, show_conflicts, resolution, receive_only)
-        lock = folder / ".sync"
-        try:
-            lock.mkdir(mode=0o700)
-        except FileExistsError:
-            raise ValueError("交換フォルダーは使用中です。同期の終了を確認してから再実行してください。") from None
-        try:
-            with memory.connect(write=True) as db:
-                return exchange(db, folder, show_conflicts, resolution, receive_only)
-        finally:
-            (lock / "snapshot").unlink(missing_ok=True)
-            lock.rmdir()
+            return exchange(folder, show_conflicts, resolution, receive_only, before_publish, folder_id)
+        with exchange_lock(directory / ".personal-sync.lock"):
+            legacy_lock = folder / ".sync"
+            if legacy_lock.exists() or legacy_lock.is_symlink():
+                raise ValueError("旧版の同期を確認してください。同期が終わってから再実行してください。")
+            candidate = folder / ".snapshot-pending"
+            try:
+                memory.private(candidate)
+            except FileNotFoundError:
+                pass
+            else:
+                candidate.unlink()
+            try:
+                return exchange(folder, show_conflicts, resolution, receive_only, before_publish, folder_id)
+            finally:
+                candidate.unlink(missing_ok=True)
     except OSError as exc:
         raise ValueError("交換フォルダーを使用できません。接続とアクセス権、空き容量を確認してください。") from exc
 
 
-def exchange(db, folder, show_conflicts, resolution, receive_only):
-    revision = memory.current(db)
-    local = memory.read(db, revision)
+def exchange(folder, show_conflicts, resolution, receive_only, before_publish, folder_id):
+    if folder_id is None:
+        table, slot, declaration = "personal_sync_base", 1, "INTEGER NOT NULL PRIMARY KEY CHECK(slot=1)"
+    else:
+        table, slot, declaration = "personal_folder_sync_base", folder_id, "TEXT NOT NULL PRIMARY KEY"
+
+    def checkpoint(db):
+        if db.execute("SELECT 1 FROM sqlite_schema WHERE name=?", (table,)).fetchone():
+            return db.execute(f"SELECT origin,hashes FROM {table} WHERE slot=?", (slot,)).fetchone()
+
+    with memory.connect() as db:
+        revision = memory.current(db)
+        local = memory.read(db, revision)
+        first = memory.first_revision(db)
+        initial = memory.read(db, first)
+        previous = checkpoint(db)
+
+    def verify_local(db, *, published=False):
+        changed = memory.current(db) != revision
+        if checkpoint(db) != previous or (changed and not published):
+            raise ValueError("同期中に端末の記憶が変わりました。同期を再実行してください。")
+        return changed
+
     inspect(local)
-    first = memory.first_revision(db)
-    initial = memory.read(db, first)
     origin = memory.manifest([first, initial])
-    previous = None
-    if db.execute("SELECT 1 FROM sqlite_schema WHERE name='personal_sync_base'").fetchone():
-        previous = db.execute("SELECT origin,hashes FROM personal_sync_base").fetchone()
     if folder.exists() and any(re.fullmatch(r"[0-9]{16}\.zst", path.name) for path in folder.iterdir()):
         raise ValueError("旧形式の交換ファイルがあります。交換フォルダーを確認してください。")
     target = folder / "latest.zst"
@@ -144,7 +183,10 @@ def exchange(db, folder, show_conflicts, resolution, receive_only):
         raise ValueError("共有した版がありません。交換フォルダーを確認してください。")
     else:
         merged, conflicts = local, {}
-    expected = memory.manifest([revision, previous, origin, shared])
+    context = [revision, previous, origin, shared]
+    if folder_id is not None:
+        context.append(folder_id)
+    expected = memory.manifest(context)
     if show_conflicts:
         return dict(base=expected, conflicts=conflicts)
     if resolution:
@@ -160,19 +202,33 @@ def exchange(db, folder, show_conflicts, resolution, receive_only):
         inspect(merged)
     elif conflicts:
         raise ValueError("文書が競合しています。--conflicts で両方の内容を確認してください。")
-    if merged != local:
-        memory.append(db, uuid.uuid4().hex, merged, "別の端末と個人記憶を同期")
-    db.execute("""CREATE TABLE IF NOT EXISTS personal_sync_base(
-        slot INTEGER NOT NULL PRIMARY KEY CHECK(slot=1),
-        origin TEXT NOT NULL, hashes TEXT NOT NULL)""")
-    synced = shared if receive_only else merged
-    db.execute("INSERT OR REPLACE INTO personal_sync_base VALUES(1,?,?)", (origin, json.dumps(hashes(synced))))
-    if not receive_only and merged != shared:
+    publish = not receive_only and merged != shared
+    if publish:
         record = dict(origin=origin, files=merged)
         record["digest"] = memory.manifest(record)
-        candidate = folder / ".sync" / "snapshot"
-        candidate.write_bytes(zstd.compress(json.dumps(record, ensure_ascii=False).encode()))
+        payload = json.dumps(record, ensure_ascii=False).encode()
+        if before_publish is not None:
+            before_publish(payload, merged)
+        with memory.connect() as db:
+            verify_local(db)
+        candidate = folder / ".snapshot-pending"
+        with candidate.open("xb") as out:
+            out.write(zstd.compress(payload))
         if read_latest(candidate) != (origin, merged):
             raise ValueError("書き出した版が一致しません。交換フォルダーを確認してください。")
+        with memory.connect() as db:
+            verify_local(db)
         os.replace(candidate, target)
+    with memory.connect(write=True) as db:
+        changed = verify_local(db, published=publish)
+        if not changed and merged != local:
+            memory.append(db, uuid.uuid4().hex, merged, "別の端末と個人記憶を同期")
+        synced = shared if receive_only else merged
+        values = (slot, origin, json.dumps(hashes(local if changed else synced)))
+        db.execute(f"""CREATE TABLE IF NOT EXISTS {table}(
+            slot {declaration},
+            origin TEXT NOT NULL, hashes TEXT NOT NULL)""")
+        db.execute(f"INSERT OR REPLACE INTO {table} VALUES(?,?,?)", values)
+    if changed:
+        raise ValueError("共有先への書き込み中に端末の記憶が変わりました。同期を再実行してください。")
     return dict(current=merged == synced)

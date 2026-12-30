@@ -34,11 +34,15 @@ def antigravity(path, source, project, since):
             if not kind:
                 continue
             if isinstance(step.get("content"), str):
-                yield record(project, kind, origin, timestamp, step["content"])
+                row = record(project, kind, origin, timestamp, step["content"])
+                if step["type"] == "ERROR_MESSAGE":
+                    row["failure"] = "error"
+                yield row
             for i, call in enumerate(step.get("tool_calls", [])):
                 yield record(project, "tool", f"{origin}:call:{i}", timestamp, json_body(public_fields(call)))
             if step.get("error"):
-                yield record(project, "tool", origin + ":error", timestamp, json_body(public_fields(step["error"])))
+                yield dict(record(project, "tool", origin + ":error", timestamp, json_body(public_fields(step["error"]))),
+                           failure="error")
 
 
 def readonly(path):

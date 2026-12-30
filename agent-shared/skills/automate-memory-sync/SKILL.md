@@ -1,54 +1,37 @@
 ---
 name: automate-memory-sync
-description: 個人記憶と作業履歴の端末間同期を自動化するよう明示されたときに、Windows・macOS・Linux のスケジューラーへ同期スクリプトを登録し、動作を確認します。登録済みの同期の確認・変更・停止にも使います。手動同期や自動化の相談では登録しません。
+description: 個人記憶・開発メモと作業履歴の一括同期を定期実行するよう依頼されたときに使います。Windows・macOS・Linux での登録・状態確認・変更・停止・解除を扱います。手動同期や相談だけでは登録しません。
 ---
 
 # 個人記憶と作業履歴を定期同期する
 
 ## 既存の同期を確かめる
 
-登録の確認だけなら設定と直近の実行記録を読みます。停止・解除だけなら該当 OS の停止・解除手順を使います。いずれも同期を新たに起動しません。
+1. [同期する相手と範囲](../memory-sync/SKILL.md#相手と対象を確かめる)を確認します。状態確認・停止・解除だけなら同期を起動しません。定時整理と履歴収集の設定や開始時刻は変更しません。
+2. 実行ユーザーと登録名を確認し、設定と直近の実行結果を照合します。既存の登録を再利用し、更新する設定とジョブ定義は先に控えます。別のジョブを置き換えません。
+3. [同期の設定](../../../docs/memory-sqlite.md#両方の-db-をまとめて同期する)に従います。接続情報は非公開の設定に置き、認証は既存の仕組みを使います。共有フォルダーは実際のマウントと識別子を確認してから登録します。切断中に同名の場所を作ったり、登録先を自動で変更したりしません。
+4. 有効化前に本人の実行環境で [手動同期](../memory-sync/SKILL.md) と再実行を確かめます。隔離した共有先で接続不能・秘密情報の疑い・検査失敗時の非公開も確認します。実際に指定された時刻や周期が既定と異なる場合は、登録後もその条件を満たすかを照合します。
 
-1. [端末間の同期手順](../memory-sync/SKILL.md)で、実行する端末と利用者を確かめます。同期相手と共有先を確認し、各端末で手動同期を試します。個人記憶の全文と全プロジェクトの作業履歴を扱います。
-2. 指定された実行時刻・間隔とログイン条件を使います。指定がなければ必要な更新頻度、同期の実測時間、共有先が使える時間から決めて報告します。ログアウト中やスリープ中の実行は、依頼と端末の条件に照らして設定します。
-3. 同期専用の登録名を決め、既存の登録と設定ファイルを確認します。内容が一致する既存の同期ジョブは再利用します。変更を依頼されたジョブは元の定義を保管して更新します。`memory-collector` のタスク・サービス・収集開始時刻・設定には手を加えません。
+## 登録と実行結果を確かめる
 
-## スケジューラーから呼び出すスクリプトを用意する
+同期は `sync`、[個人記憶の定時整理](../memory-consolidate/SKILL.md#定時整理を設定する)は `consolidate` です。以下の `KIND` は依頼された一方だけに置き換えます。`JOB` はその設定ファイルの登録名です。
 
-- 端末には接続設定を置き、実行用のコードは dotfiles から直接読み込みます。[定期同期の設定](../../../docs/memory-sqlite.md#ssh-で定期的に同期する)に従い、既存の登録を更新します。実行する利用者の権限で保存先と共有先にアクセスできることを確認します。認証情報は OS や既存の認証手段で扱い、スクリプト・ジョブ定義・ログに書きません。
-- 毎回、スケジューラーの実行主体から承認済みの共有先にアクセスできることを確かめてから同期します。マウントを使う場合はマウント先も照合します。切断時に同じパスへ空のローカル交換先を作ると、その端末だけが別の交換先を使うため、失敗として終了します。DB は端末内に置きます。
-- 一つのスクリプトで、[検査した版だけを交換する手順](../memory-sync/SKILL.md#検査した版だけを交換する)を実行します。SSH での同期には dotfiles の `~/.agent-shared/bin/memory-sync` を使います。個人記憶と全プロジェクトの作業履歴を順に同期します。共有先に書き出す前に端末内で展開検査し、検査した版だけを転送します。送信先や検査結果を確認できない場合は送信しません。競合は両方を保全して手動の統合に回します。独立した処理は続け、一部でも未達ならその回は失敗として返します。
-- 閲覧権限を制限した端末内ログに、実行時刻と処理ごとの終了結果を記録します。個人記憶が最新かどうかと、履歴の送受信件数も残します。失敗時は失敗した工程と公開してよい原因を残します。本文や生のコマンド出力は保存せず、ログはサイズか期間を制限します。スケジューラーは同じジョブを重複起動しない設定にし、手動の即時実行にも登録済みのジョブを使います。
-- 有効化前に、実行主体・作業ディレクトリ・環境変数を登録時にそろえて同期を実行し、各処理の終了結果と再実行を確かめます。隔離したデータと交換先を使い、共有先に到達できない場合、秘密情報に見える試験データが混ざった場合、検査自体に失敗した場合に公開されないことも確かめます。
+```sh
+bash ~/.agent-shared/bin/install-memory-sync.sh "$(uname -s)" KIND
+```
 
-## 実行する OS に登録する
+Windows では上のコマンドを Git Bash で実行します。登録後に定義と次回時刻を読み戻し、本人の権限で登録済みのジョブを起動します。次の発火まで長い場合は、隔離データの短い検証用トリガーで確認し、検証用登録を取り除いて本番の設定を読み戻します。確認のためにログアウトや再起動はしません。
 
-### Windows
+- Windows は PowerShell の `Get-ScheduledTask -TaskName JOB` で実行主体・トリガー・実行先を照合します。`Start-ScheduledTask -TaskName JOB` で起動し、`Get-ScheduledTaskInfo -TaskName JOB` の今回の実行時刻・終了結果・次回時刻を確認します。一時停止と再開は `Disable-ScheduledTask` と `Enable-ScheduledTask` を使います。
+- macOS は `launchctl print "gui/$UID/JOB"` で登録を確認し、`launchctl kickstart "gui/$UID/JOB"` で起動します。今回の終了結果と plist の周期を照合します。一時停止は `launchctl disable` と実行終了後の `launchctl bootout`、再開は `launchctl enable` と上の登録コマンドを使います。
+- Linux は `systemctl --user cat JOB.service JOB.timer` と `systemctl --user list-timers JOB.timer` で確認します。`systemctl --user start JOB.service` で起動し、`systemctl --user show JOB.service -p Result -p ExecMainStatus` を確認します。一時停止は `systemctl --user disable --now JOB.timer`、再開は `systemctl --user enable --now JOB.timer` です。WSL ではディストリビューションの稼働中に実行します。
 
-PowerShell の `New-ScheduledTaskAction`、`New-ScheduledTaskTrigger`、`Register-ScheduledTask` を使います。本人がログイン中に通常権限で実行する場合は `New-ScheduledTaskPrincipal` の `-LogonType Interactive -RunLevel Limited` を使います。`MultipleInstances` は `IgnoreNew` にします。実行ファイル・引数・作業ディレクトリを個別に設定し、空白や日本語を含むパスで引数の受け渡しを試します。[Microsoft のタスク登録](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/register-scheduledtask)、[実行主体](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtaskprincipal)、[実行設定](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtasksettingsset)
+同期は [両端末の内容](../memory-sync/SKILL.md#完了を確認する) と `~/.local/state/agent-memory/sync/sync.log` を照合します。整理は変更前後の版と `~/.local/state/agent-memory/consolidate.log` を照合します。実行のたびに成功と保留を区別します。実行中に同じジョブを重ねて起動しません。
 
-画面を出さずに実行する場合は、例えば `pythonw.exe` でラッパーを起動します。`memory-sqlite` は標準入出力を使うため、ラッパーから `python.exe` の標準入力を `DEVNULL`、標準出力と標準エラーを `PIPE` につなぎ、`CREATE_NO_WINDOW` を指定して実行します。[Python の標準入出力](https://docs.python.org/3.14/library/sys.html#sys.__stdout__)、[子プロセスの起動設定](https://docs.python.org/3.14/library/subprocess.html#subprocess.CREATE_NO_WINDOW)
+解除するときは実行終了を待ち、次のコマンドで登録を外します。元の設定を退避し、同期の解除では手動用の接続設定が残ること、次回の自動起動が止まったことを確認します。Linux の手製の同期ユニットはこのコマンドでは削除しません。依頼があれば対象を照合し、停止して両定義を退避し、`systemctl --user daemon-reload` の後で同じ解除コマンドを実行します。共有済みのデータを削除しません。
 
-`Get-ScheduledTask` で実行主体・トリガー・実行先を読み戻します。`Start-ScheduledTask` で起動し、`Get-ScheduledTaskInfo` の今回の `LastRunTime`・`LastTaskResult`・`NextRunTime` と実行ログを照合します。停止は該当タスクの `Disable-ScheduledTask`、登録解除は `Unregister-ScheduledTask` を使います。更新時は定義の控えを取って実行終了後に登録を更新します。解除時も実行完了を待ちます。[Microsoft の実行情報](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/get-scheduledtaskinfo)
+```sh
+bash ~/.agent-shared/bin/install-memory-sync.sh "$(uname -s)" KIND remove
+```
 
-### macOS
-
-`~/Library/LaunchAgents` に同期専用の plist を置きます。`Label` に登録名を設定します。`ProgramArguments` に実行ファイルの絶対パスと引数を並べ、周期には `StartInterval` または `StartCalendarInterval` を使います。スリープ中に過ぎたカレンダー実行は復帰時にまとめて一度実行されます。ログイン中の本人の GUI ドメインで作業します。登録済みのラベルを更新する場合は新定義の検査後、実行終了を待って旧定義を `launchctl bootout "gui/$uid/$label"` で外します。再登録に失敗したら控えを戻し、元の定義を登録し直します。`plutil -lint "$plist"` が通った定義を `launchctl bootstrap "gui/$uid" "$plist"` で登録します。`uid` は本人の `id -u` で得ます。[Apple の LaunchAgent](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)、対象端末の `man launchctl` と `man launchd.plist`
-
-`launchctl print "gui/$uid/$label"` で実効設定を読み戻します。`launchctl kickstart "gui/$uid/$label"` で起動し、今回の終了結果と実行ログを確認します。停止・登録解除時は実行完了を待ち、`launchctl bootout "gui/$uid/$label"` の後に plist を `LaunchAgents` の外へ退避します。ファイルが残ると次のログインで読み込まれます。
-
-### Linux・WSL
-
-systemd のユーザーマネージャーが動く環境では、`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/` に `Type=oneshot` の `.service` と同名の `.timer` を置きます。サービスの `ExecStart` に絶対パスの実行先を指定し、タイマーを `timers.target` に組み込みます。定刻で起動する `OnCalendar=` を使い、タイマー停止中の実行を補う必要がある場合は `Persistent=true` を設定します。`systemctl --user daemon-reload` の後に `systemctl --user enable --now agent-memory-sync.timer` でタイマーを有効化します。[systemd.timer の仕様](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
-
-`systemctl --user cat agent-memory-sync.service agent-memory-sync.timer` と `systemctl --user list-timers` で定義と次回時刻を読み戻します。`systemctl --user start agent-memory-sync.service` で起動し、`systemctl --user show agent-memory-sync.service` の `Result`・`ExecMainStatus` と今回の実行ログを照合します。停止・登録解除時は `systemctl --user disable --now agent-memory-sync.timer` で今後の起動を止め、実行完了を待ちます。登録解除では定義を退避し、再度 `daemon-reload` します。[systemctl の仕様](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
-
-systemd がない Linux では利用中のユーザースケジューラーを確認します。稼働中の cron を使う場合は、既存エントリを保ったまま本人の crontab に同期ジョブを追加します。ほかの経路との同時起動をロックで防ぎ、cron が同じジョブを起動した結果をログで確認します。停止時は登録した行だけを取り除きます。[Cronie の crontab 仕様](https://man7.org/linux/man-pages/man5/crontab.5.html)
-
-WSL のタイマーはディストリビューションが稼働している間に使えます。停止中にも開始する依頼なら、Windows のタスクから `wsl.exe --distribution <名前> --user <利用者> --exec <Linux 側スクリプト>` を実行します。同じ DB に対し Windows と WSL の両方から起動する設定を重ねず、DB は WSL のローカル領域に置きます。[Microsoft の WSL と systemd](https://learn.microsoft.com/en-us/windows/wsl/systemd)、[WSL のコマンド](https://learn.microsoft.com/en-us/windows/wsl/basic-commands)
-
-## 登録した入口で結果を確かめる
-
-対象端末ごとに、予定の実行主体・時刻・実行先が登録されていることと、再起動せずスケジューラーから同期が完了したことを確かめます。終了コードに加え、共有先と両端末の同期結果を[手動の同期手順](../memory-sync/SKILL.md)に従って照合します。相手が書き出した後の取り込みと差分なしの再実行を確かめます。定期トリガーは次の発火で確認します。長く待つ周期なら、隔離した交換先で短い検証用トリガーを使い、検証用登録を取り除いた後で本番設定と次回時刻を読み戻します。収集の稼働と開始時刻も登録前の状態と照合します。
-
-結果を報告するときは、端末ごとに設定した周期とログイン条件、ジョブ名、同期結果、次回時刻、ログの確認先、停止・解除方法を伝えます。停止・解除の依頼では今後の起動が止まったことを読み戻します。同期ジョブの停止は共有済みのデータの削除を伴いません。
+端末ごとに登録名・ログイン条件・周期・実行結果・次回時刻・ログの場所・停止方法を伝えます。

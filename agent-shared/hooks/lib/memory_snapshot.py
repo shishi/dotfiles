@@ -117,7 +117,7 @@ def decision_paths(index):
     links = set(re.findall(r"^- \[[^\]]+\]\(([^)]+\.md)\)", index, re.MULTILINE))
     links.add("CORE.md")
     return {path for path in links if path not in ("CONVENTIONS.md", "MEMORY.md")
-            and not path.startswith("archives/")}
+            and not path.startswith(("archives/", "notebooks/"))}
 
 
 def pinned_command(snapshot, path):

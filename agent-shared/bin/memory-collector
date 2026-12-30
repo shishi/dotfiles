@@ -27,6 +27,9 @@ def main():
     commands.add_parser("workspace").add_argument("cwd", type=Path)
     commands.add_parser("once")
     commands.add_parser("status")
+    sizing = commands.add_parser("capacity").add_mutually_exclusive_group()
+    sizing.add_argument("--usage", action="store_true")
+    sizing.add_argument("--peer-usage", type=Path, action="append", default=[])
     commands.add_parser("watch").add_argument("--interval", type=int, default=60)
     args = parser.parse_args()
     if args.command == "workspace":
@@ -39,6 +42,10 @@ def main():
             print(json.dumps(dict(enabled=False)))
             return 0
         parser.error("自動収集は無効です。先に enable で開始時刻を記録してください。")
+    if args.command == "capacity":
+        from memory_capacity import capacity
+        print(json.dumps(capacity(args.db, args.usage, args.peer_usage)))
+        return 0
     args.db.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     with closing(memory_store.connect(args.db)) as db:
         db.executescript(collector.SCHEMA)

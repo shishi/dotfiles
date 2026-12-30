@@ -15,7 +15,7 @@ import personal_memory as personal
 from memory_snapshot import KEY, SCOPE, block_end, decision_paths, decisions, file_scope, scope_order
 
 
-def main():
+def main(expected_revision=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("get", "list", "audit", "set", "unset"):
@@ -24,6 +24,8 @@ def main():
             sub.add_argument("key")
         if name != "audit":
             sub.add_argument("--scope", default="global", required=name in ("set", "unset"))
+        if name in ("set", "unset"):
+            sub.add_argument("--revision", action="store_true", help="print the resulting revision")
         if name == "audit":
             sub.add_argument("--patch", type=Path, help="check a patch against the current revision")
         if name == "set":
@@ -33,6 +35,22 @@ def main():
         parser.error("invalid decision key")
     if hasattr(args, "scope") and not re.fullmatch(SCOPE, args.scope):
         parser.error("invalid scope")
+    if args.command in ("set", "unset"):
+        value = sys.stdin.buffer.read().decode() if args.command == "set" else None
+
+        def edit(db, files):
+            key = (args.scope, args.key)
+            local = personal.inspect_files(files).get(key)
+            if expected_revision is not None and expected_revision != personal.current(db):
+                previous = personal.inspect_files(personal.read(db, expected_revision)).get(key)
+                if (previous and (previous.path, previous.value)) != (local and (local.path, local.value)):
+                    raise personal.RevisionConflict("編集中に決定が変わりました。最新版を確認してください。")
+            return edit_decision(args, files, local, value)
+
+        snapshot = personal.update(None, "memory: update scoped decision", edit)
+        if args.revision:
+            print(snapshot)
+        return 0
     with personal.connect() as db:
         snapshot = personal.current(db)
         bodies = personal.read(db, snapshot)
@@ -49,7 +67,6 @@ def main():
         for key, entry in sorted(effective.items()):
             print(key, entry.scope, f"{entry.path}:{entry.start + 1}", sep="\t")
         return 0
-    local = entries.get((args.scope, args.key))
     if args.command == "get":
         effective = next((entries[(scope, args.key)] for scope in reversed(scope_order(args.scope))
                           if (scope, args.key) in entries), None)
@@ -57,8 +74,11 @@ def main():
             return 1
         sys.stdout.buffer.write(effective.value.encode() + b"\n")
         return 0
+
+
+def edit_decision(args, bodies, local, value):
     if args.command == "unset" and local is None:
-        return 0
+        return bodies
     if local:
         path = local.path
         if args.command == "set" and args.file and args.file != path:
@@ -75,7 +95,7 @@ def main():
         del lines[local.start:local.end]
         after = "".join(lines)
     else:
-        value = sys.stdin.buffer.read().decode().replace("\r\n", "\n").rstrip("\n")
+        value = value.replace("\r\n", "\n").rstrip("\n")
         value_lines = value.split("\n")
         if not value or block_end(value_lines, 0) != len(value_lines):
             raise ValueError("一つの段落または箇条書きの一項目を標準入力で指定してください")
@@ -91,9 +111,7 @@ def main():
         parsed = decisions({path: after}).get((args.scope, args.key))
         if not parsed or parsed.value != value:
             raise ValueError("保存先で決定の本文を一意に読み取れません")
-    if before != after:
-        personal.update(snapshot, "memory: update scoped decision", lambda db, files: {**files, path: after})
-    return 0
+    return {**bodies, path: after}
 
 
 if __name__ == "__main__":

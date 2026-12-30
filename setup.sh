@@ -1068,9 +1068,13 @@ setup_memory() (
   python3 "$bin/memory-collector" enable
   bash "$bin/install-memory-collector.sh" "$os_name"
   python3 "$bin/memory-collector" once
-  if [ -f "$HOME/.config/agent-memory/sync.json" ]; then
-    bash "$bin/install-memory-sync.sh" "$os_name"
-  fi
+  schedule_status=0
+  for memory_job in sync consolidate; do
+    if [ -f "$HOME/.config/agent-memory/$memory_job.json" ]; then
+      bash "$bin/install-memory-sync.sh" "$os_name" "$memory_job" || schedule_status=$?
+    fi
+  done
+  exit "$schedule_status"
 )
 
 if [ "${REMOTE_CONTAINERS:-}" = true ] || [ -d /.jbdevcontainer ]; then
@@ -1079,7 +1083,7 @@ else
   setup_memory
   memory_status=$?
   if [ "$memory_status" -ne 0 ]; then
-    echo "setup.sh: 個人記憶の移行または自動保存の設定が完了していません。" >&2
+    echo "setup.sh: 個人記憶の移行、収集、定期実行のいずれかの設定が完了していません。" >&2
     exit "$memory_status"
   fi
 fi
