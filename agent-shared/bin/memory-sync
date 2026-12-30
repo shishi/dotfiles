@@ -51,7 +51,8 @@ def main():
         except (KeyError, OSError, TypeError, ValueError):
             sys.exit("共有フォルダーを登録できません。設定と接続、既に登録した識別子を確認してください。")
     if args == ["--personal-conflicts"] or len(args) == 2 and args[0] == "--resolve-personal":
-        return subprocess.call([python, BIN / "memory_sync_personal.py", *args], creationflags=FLAGS)
+        return subprocess.call([python, BIN / "memory_sync_personal.py", *args],
+                               stdout=sys.stdout, stderr=sys.stderr, creationflags=FLAGS)
     if args:
         sys.exit("使い方: memory-sync [--prepare-folder [FOLDER_ID] | --personal-conflicts | --resolve-personal FILE]")
     log.info("start")

@@ -1254,7 +1254,7 @@ class Collector(Fixture):
                    {"type": "response_item", "payload": {"type": "message", "role": "assistant",
                     "content": json.dumps(dict(outcome="ok", rationale="example", risk_level=0, user_authorization=1))}})
         self.collect("once")
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM transcript_offsets")
         before = self.db.read_bytes()
         result = self.collect("capacity")
