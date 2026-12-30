@@ -537,12 +537,7 @@ def execute(db, args):
         case "search":
             if not args.query or args.limit < 1:
                 raise ValueError("検索語と正の表示件数を指定してください。")
-            if not args.all:
-                return store.search(db, project, args.query, args.limit, aliases=args.aliases)
-            from itertools import islice
-            hits = (r for r in store.records(db, project, aliases=args.aliases)
-                    if args.query.casefold() in r["body"].casefold())
-            return list(islice(hits, args.limit))
+            return store.search(db, project, args.query, args.limit, aliases=args.aliases, include_all=args.all)
 
 
 def main():

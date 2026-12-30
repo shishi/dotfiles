@@ -63,6 +63,24 @@ class StoreTest(unittest.TestCase):
             self.assertFalse(put(copy, second))
             self.assertEqual(copy.execute("PRAGMA foreign_key_check").fetchall(), [])
 
+    def test_history_upgrade_checks_the_original_before_switching_indexes(self):
+        from memory_store import _SCHEMA, enable_compact
+        from compression import zstd
+        db = self.enterContext(closing(sqlite3.connect(self.path.with_name("legacy.db"))))
+        db.executescript(_SCHEMA)
+        with db:
+            put(db, NOTE)
+            db.execute("UPDATE bodies SET compressed=?", (zstd.compress(b"wrong"),))
+        with self.assertRaises(ValueError):
+            enable_compact(db)
+        with db:
+            db.execute("UPDATE bodies SET compressed=?", (zstd.compress(NOTE["body"].encode()),))
+        self.assertEqual(search(db, "demo", "記録", 1), [NOTE])
+        enable_compact(db)
+        enable_compact(db)
+        self.assertEqual(search(db, "demo", "記録", 1), [NOTE])
+        self.assertEqual(list(records(db, "demo")), [NOTE])
+
     def test_upgrade_preserves_timestamps_and_searches_old_and_new_rows(self):
         from memory_store import _APPLICATION_ID
         import hashlib

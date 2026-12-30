@@ -53,6 +53,7 @@ jobs:
           tests/test_memory_collector.py
           tests/test_memory_extra.py
           tests/test_memory_store.py
+          tests/test_memory_search.py
           tests/test_memory_sources.py
           tests/test_memory_sqlite.py
           tests/test_memory_usage_report.py

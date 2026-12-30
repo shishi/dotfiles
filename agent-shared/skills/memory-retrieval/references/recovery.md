@@ -37,7 +37,7 @@ with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         for count, (rev,) in enumerate(db.execute("SELECT revision FROM revisions"), 1):
             personal.read(db, rev)
         print("revisions", count)
-    elif app == history._APPLICATION_ID and version in (1, 2, 3):
+    elif history.supported(app, version):
         sql = "SELECT digest,compressed,NULL FROM bodies"
         if history.compact(db):
             sql = "SELECT digest,compressed,dictionary FROM bodies LEFT JOIN dictionary_uses USING(number)"

@@ -10,13 +10,13 @@ import struct
 
 
 _APPLICATION_ID = 0x4D454D31
+_INDEXED_ID = 0x4D454D32
 _VERSION = 2
 _pattern = (Path(__file__).resolve().parents[1] / "hooks/lib/memory-secret-pattern.ere").read_text(encoding="utf-8").strip()
 if not _pattern:
     raise SystemExit("秘密情報の検査設定が空です。")
 SECRET = re.compile(_pattern.replace("[:alnum:]", "a-zA-Z0-9").replace("[:space:]", r"\s").encode(), re.I)
 _SCHEMA = f"""
-BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS bodies (
     number INTEGER PRIMARY KEY NOT NULL,
     digest BLOB NOT NULL UNIQUE,
@@ -54,7 +54,48 @@ CREATE TABLE IF NOT EXISTS parents (
 );
 PRAGMA application_id = {_APPLICATION_ID};
 PRAGMA user_version = {_VERSION};
-COMMIT;
+"""
+
+
+_INDEX_SCHEMA = """
+CREATE TABLE IF NOT EXISTS event_clock (
+    sequence INTEGER PRIMARY KEY NOT NULL REFERENCES events(sequence),
+    time TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bigram_masks (
+    mask INTEGER PRIMARY KEY NOT NULL,
+    b0 INTEGER NOT NULL, b1 INTEGER NOT NULL, b2 INTEGER NOT NULL, b3 INTEGER NOT NULL,
+    b4 INTEGER NOT NULL, b5 INTEGER NOT NULL, b6 INTEGER NOT NULL, b7 INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bigrams (
+    mask INTEGER NOT NULL REFERENCES bigram_masks(mask),
+    number INTEGER NOT NULL REFERENCES bodies(number),
+    PRIMARY KEY(mask, number)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS dictionaries (
+    number INTEGER PRIMARY KEY NOT NULL REFERENCES bodies(number),
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS by_dictionary ON dictionaries(project,kind);
+CREATE TABLE IF NOT EXISTS dictionary_uses (
+    number INTEGER PRIMARY KEY NOT NULL REFERENCES bodies(number),
+    dictionary INTEGER NOT NULL REFERENCES dictionaries(number),
+    CHECK(dictionary < number)
+);
+CREATE INDEX IF NOT EXISTS by_review ON events(source)
+    WHERE kind='unknown' AND source GLOB 'guardian_review/codex/*';
+CREATE TABLE IF NOT EXISTS search_ranges (
+    id INTEGER PRIMARY KEY NOT NULL,
+    first INTEGER NOT NULL REFERENCES events(sequence),
+    last INTEGER NOT NULL REFERENCES events(sequence),
+    project TEXT NOT NULL,
+    category INTEGER NOT NULL,
+    newest TEXT NOT NULL
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS range_terms USING fts5(
+    text, content='', tokenize='trigram case_sensitive 1', detail=none, columnsize=0
+);
 """
 
 
@@ -72,19 +113,46 @@ def check_content(record):
                 raise SensitiveRecord("秘密情報の疑いがあります。入力を確認してください。")
 
 
+def supported(app, version):
+    return (app == _APPLICATION_ID and version in (1, _VERSION, 3)) or (app, version) == (_INDEXED_ID, 3)
+
+
+def _header(db):
+    return db.execute("""
+        SELECT application_id, user_version, page_count
+        FROM pragma_application_id, pragma_user_version, pragma_page_count
+    """).fetchone()
+
+
 def connect(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(path)
     try:
         db.execute("PRAGMA foreign_keys = ON")
-        app, version, pages = db.execute("""
-            SELECT application_id, user_version, page_count
-            FROM pragma_application_id, pragma_user_version, pragma_page_count
-        """).fetchone()
-        if (app, version, pages) == (0, 0, 0):
-            db.executescript(_SCHEMA)
-        elif app != _APPLICATION_ID or version not in (1, _VERSION, 3):
+        app, version, pages = _header(db)
+        new = (app, version, pages) == (0, 0, 0)
+        if new:
+            # executescript の暗黙のコミットで、再確認と作成の間にロックを離さない。
+            db.autocommit = True
+            db.execute("BEGIN IMMEDIATE")
+            app, version, pages = _header(db)
+            new = app == version == 0 and pages <= 1 and not db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
+            if new:
+                db.executescript(_SCHEMA + _INDEX_SCHEMA)
+                _activate_index(db)
+            db.execute("COMMIT")
+            db.autocommit = sqlite3.LEGACY_TRANSACTION_CONTROL
+        if not new and not supported(app, version):
             raise ValueError("記憶 DB の形式が異なります。パスとバージョンを確認してください。")
-        if db.execute("PRAGMA journal_mode = WAL").fetchone() != ("wal",):
+        try:
+            mode = db.execute("PRAGMA journal_mode = WAL").fetchone()
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            # 別の接続が WAL に切り替える間は書き込みロックの解放を待つ。
+            db.execute("BEGIN IMMEDIATE")
+            db.rollback()
+            mode = db.execute("PRAGMA journal_mode = WAL").fetchone()
+        if mode != ("wal",):
             raise ValueError("WAL モードを使用できません。ローカルの DB ファイルを指定してください。")
         return db
     except BaseException:
@@ -93,44 +161,34 @@ def connect(path: Path) -> sqlite3.Connection:
 
 
 def enable_compact(db):
-    if db.execute("PRAGMA user_version").fetchone()[0] == 1:
+    if indexed(db) or db.execute("PRAGMA user_version").fetchone()[0] == 1:
         return
-    db.executescript("""
-        BEGIN IMMEDIATE;
-        CREATE TABLE IF NOT EXISTS event_clock (
-            sequence INTEGER PRIMARY KEY NOT NULL REFERENCES events(sequence),
-            time TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS bigram_masks (
-            mask INTEGER PRIMARY KEY NOT NULL,
-            b0 INTEGER NOT NULL, b1 INTEGER NOT NULL, b2 INTEGER NOT NULL, b3 INTEGER NOT NULL,
-            b4 INTEGER NOT NULL, b5 INTEGER NOT NULL, b6 INTEGER NOT NULL, b7 INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS bigrams (
-            mask INTEGER NOT NULL REFERENCES bigram_masks(mask),
-            number INTEGER NOT NULL REFERENCES bodies(number),
-            PRIMARY KEY(mask, number)
-        ) WITHOUT ROWID;
-        CREATE TABLE IF NOT EXISTS dictionaries (
-            number INTEGER PRIMARY KEY NOT NULL REFERENCES bodies(number),
-            project TEXT NOT NULL,
-            kind TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS by_dictionary ON dictionaries(project,kind);
-        CREATE TABLE IF NOT EXISTS dictionary_uses (
-            number INTEGER PRIMARY KEY NOT NULL REFERENCES bodies(number),
-            dictionary INTEGER NOT NULL REFERENCES dictionaries(number),
-            CHECK(dictionary < number)
-        );
-        CREATE INDEX IF NOT EXISTS by_review ON events(source)
-            WHERE kind='unknown' AND source GLOB 'guardian_review/codex/*';
-        PRAGMA user_version = 3;
-        COMMIT;
-    """)
+    db.executescript("BEGIN IMMEDIATE;\n" + _INDEX_SCHEMA + "COMMIT;")
+    while not indexed(db):
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if indexed(db):
+                continue
+            if _add_page(db, _page(db, _indexed_through(db))) is not None:
+                continue
+            db.execute("INSERT INTO terms(terms) VALUES('delete-all')")
+            _clear_tail(db)
+            _activate_index(db)
+
+
+def _activate_index(db):
+    db.execute("DROP INDEX IF EXISTS by_body")
+    # 起動済みの収集処理は版 3 のときだけ時刻と圧縮辞書を読む。
+    db.execute("PRAGMA user_version = 3")
+    db.execute(f"PRAGMA application_id = {_INDEXED_ID}")
 
 
 def compact(db):
     return db.execute("PRAGMA user_version").fetchone()[0] == 3
+
+
+def indexed(db):
+    return db.execute("PRAGMA application_id").fetchone()[0] == _INDEXED_ID
 
 
 def dictionary(db, number):
@@ -139,9 +197,10 @@ def dictionary(db, number):
 
 
 def save_body(db, digest, raw, record):
-    data = zstd.compress(raw, level=12)
+    data = zstd.compress(raw, level=17 if indexed(db) else 12)
     shared = None
-    eligible = 16384 <= len(raw) <= 1048576 and record["kind"] not in _EXCLUDED and compact(db)
+    large_text = len(raw) >= 16384 and record["kind"] not in _EXCLUDED
+    eligible = 512 <= len(raw) <= 1048576 and (indexed(db) or (large_text and compact(db)))
     if eligible:
         base = db.execute("""
             SELECT number FROM dictionaries WHERE project=? AND kind=? ORDER BY number DESC LIMIT 1
@@ -150,7 +209,8 @@ def save_body(db, digest, raw, record):
             delta = zstd.compress(raw, options={zstd.CompressionParameter.compression_level: 12,
                                                 zstd.CompressionParameter.checksum_flag: 1},
                                   zstd_dict=dictionary(db, base[0]))
-            if len(delta) < len(data) // 2:
+            threshold = len(data) // 2 if large_text else len(data) - 64
+            if len(delta) < threshold:
                 data, shared = delta, base[0]
     number = db.execute("INSERT INTO bodies(digest,compressed) VALUES (?,?)", (digest, data)).lastrowid
     if shared:
@@ -218,6 +278,8 @@ def _validate(db, record):
 
 INDEX_BLOCK = 768
 QUERY_PREFIX = 16
+PAGE_EVENTS = 512
+_KANJI = {i: chr(33 + i % 90) for i in range(ord("一"), ord("龯") + 1)}
 
 
 def bigram_masks(text):
@@ -226,6 +288,120 @@ def bigram_masks(text):
         word, bit = divmod((left * 131 + right) % (63 * len(masks)), 63)
         masks[word] |= 1 << bit
     return masks
+
+
+def _mask_candidates(needle, params):
+    masks = bigram_masks(needle[:QUERY_PREFIX].replace("\0", "\n"))
+    tests = []
+    for i, mask in enumerate(masks):
+        if mask:
+            tests.append(f"(b{i} & ?) = ?")
+            params.extend((mask, mask))
+    return "SELECT number FROM bigrams WHERE mask IN (SELECT mask FROM bigram_masks WHERE " + " AND ".join(tests) + ")"
+
+
+def _indexed_through(db):
+    row = db.execute("SELECT last FROM search_ranges ORDER BY id DESC LIMIT 1").fetchone()
+    return row[0] if row else 0
+
+
+def _page(db, last):
+    return db.execute("""
+        SELECT e.sequence,e.project,e.kind,coalesce(c.time,t.time,''),b.digest,b.compressed,u.dictionary
+        FROM events e LEFT JOIN bodies b ON b.number=e.body
+        LEFT JOIN event_times t ON t.id=e.id
+        LEFT JOIN event_clock c ON c.sequence=e.sequence
+        LEFT JOIN dictionary_uses u ON u.number=e.body
+        WHERE e.sequence>? ORDER BY e.sequence LIMIT ?
+    """, (last, PAGE_EVENTS))
+
+
+def _category(kind):
+    return 2 if kind in _EXCLUDED else int(kind == "note")
+
+
+def _add_page(db, rows):
+    last = None
+    size = 0
+    groups = {}
+    for sequence, project, kind, stamp, digest, data, base in rows:
+        if data is None:
+            raise ValueError(f"検索索引に必要な履歴 {sequence} の本文がありません。")
+        raw = unpack_body(db, data, base)
+        if sha256(raw).digest() != digest:
+            raise ValueError(f"検索索引の作成中に履歴 {sequence} の本文の不一致を検出しました。")
+        text = raw.decode().casefold().replace("\0", "\n")
+        scope = (project, _category(kind))
+        if groups and size + len(raw) > 8 * 1024 * 1024 and text not in groups.get(scope, {}):
+            _write_ranges(db, first, last, groups)
+            groups = {}
+            size = 0
+        if not groups:
+            first = sequence
+        last = sequence
+        entries = groups.setdefault(scope, {})
+        if text not in entries:
+            size += len(raw)
+        entries[text] = max(stamp, entries.get(text, ""))
+    if groups:
+        _write_ranges(db, first, last, groups)
+    return last
+
+
+def _write_ranges(db, first, last, groups):
+    for (project, category), entries in groups.items():
+        newest = max(entries.values())
+        key = db.execute("""
+            INSERT INTO search_ranges(first,last,project,category,newest) VALUES (?,?,?,?,?)
+        """, (first, last, project, category, newest)).lastrowid
+        # 区切りを挟むと 1 文字も隣接する 2 文字も FTS5 の 3 文字で引ける。
+        text = "\n".join(entries)
+        chunks = ("\x01".join(text[i:i + 8192]) for i in range(0, len(text), 8192))
+        pairs = "\x01" + "\x01".join(chunks) + "\x01"
+        # 漢字の 3 文字は索引でだけ短く表し、衝突は本文照合で除く。
+        triples = "\x02".join(re.findall("[a-z][a-z0-9]{2,}|[一-龯]{3,}", text))
+        terms = pairs + "\x02" + triples.translate(_KANJI)
+        db.execute("INSERT INTO range_terms(rowid,text) VALUES(?,?)", (key, terms))
+
+
+def _clear_tail(db):
+    db.execute("DELETE FROM bigrams")
+    db.execute("DELETE FROM bigram_masks")
+
+
+def _range_query(needle):
+    prefix = needle[:QUERY_PREFIX].replace("\0", "\n")
+    grams = [a + "\x01" + b for a, b in pairwise(prefix)] or ["\x01" + prefix + "\x01"]
+    grams.extend(t.translate(_KANJI) for t in re.findall("(?=([a-z][a-z0-9]{2}|[一-龯]{3}))", prefix))
+    return " AND ".join('"' + gram.replace('"', '""') + '"' for gram in dict.fromkeys(grams))
+
+
+def search_ranges(db, projects, needle, prefer_notes, include_all):
+    args = list(projects)
+    match = ""
+    if needle:
+        match = "AND id IN (SELECT rowid FROM range_terms WHERE range_terms MATCH ?)"
+        args.append(_range_query(needle))
+    args.extend((_indexed_through(db), *projects))
+    condition = ""
+    if not include_all:
+        condition = " AND e.kind NOT IN ('tool','unknown')"
+        if len(needle) >= 2:
+            # 旧版の監視処理は既存の本文を再利用するときマスクを作らない。
+            condition += f" AND (e.body IN ({_mask_candidates(needle, args)}) OR e.body NOT IN (SELECT number FROM bigrams))"
+    order = "first" if include_all else ("category DESC, " if prefer_notes else "") + "newest DESC, last DESC"
+    return db.execute(f"""
+        SELECT first,last,project,category,newest FROM search_ranges e
+        WHERE {project_filter(projects)} {match}
+          {'AND category<>2' if not include_all else ''}
+        UNION ALL
+        SELECT e.sequence,e.sequence,e.project,
+               CASE WHEN e.kind IN ('tool','unknown') THEN 2 WHEN e.kind='note' THEN 1 ELSE 0 END,
+               coalesce(c.time,'')
+        FROM events e NOT INDEXED LEFT JOIN event_clock c ON c.sequence=e.sequence
+        WHERE e.sequence>? AND {project_filter(projects)} {condition}
+        ORDER BY {order}
+    """, args)
 
 
 def put(db: sqlite3.Connection, record: dict) -> bool:
@@ -254,7 +430,7 @@ def put(db: sqlite3.Connection, record: dict) -> bool:
         blocks = compact(db)
         lookup = ("SELECT 1 FROM events WHERE body=? AND kind NOT IN ('tool', 'unknown')" if blocks
                   else "SELECT 1 FROM terms WHERE rowid=?")
-        if not found or not db.execute(lookup, (number,)).fetchone():
+        if not found or indexed(db) or not db.execute(lookup, (number,)).fetchone():
             text = record["body"].casefold().replace("\0", "\n")
             if blocks:
                 for start in range(0, len(text), INDEX_BLOCK):
@@ -284,6 +460,12 @@ def put(db: sqlite3.Connection, record: dict) -> bool:
         db.execute("INSERT INTO decisions VALUES (?, ?)", (event, record["key"]))
         db.executemany("INSERT INTO parents VALUES (?, ?, ?)",
                        ((event, parent, i) for i, parent in enumerate(record["parents"])))
+    if indexed(db):
+        last = _indexed_through(db)
+        while sequence - last >= PAGE_EVENTS:
+            last = _add_page(db, _page(db, last))
+            if last == sequence:
+                _clear_tail(db)
     return True
 
 
@@ -319,11 +501,91 @@ def material_key(record):
     return record["project"], record["kind"], name
 
 
-def search(db: sqlite3.Connection, project: str, query: str, limit: int, *, prefer_notes=False, aliases=()) -> list[dict]:
+def search(db: sqlite3.Connection, project: str, query: str, limit: int, *,
+           prefer_notes=False, aliases=(), include_all=False) -> list[dict]:
+    from itertools import islice
+
     if limit <= 0:
         return []
     needle = query.casefold()
-    projects = (project, *aliases)
+    projects = tuple(dict.fromkeys((project, *aliases)))
+    db.execute("SAVEPOINT history_search")
+    try:
+        if indexed(db):
+            groups = _candidate_groups(db, projects, needle, prefer_notes and not include_all, include_all)
+        elif include_all:
+            hits = (r for r in records(db, project, aliases=projects[1:]) if needle in r["body"].casefold())
+            return list(islice(hits, limit))
+        else:
+            groups = [(False, _legacy_candidates(db, projects, needle, prefer_notes))]
+        return _matches(db, groups, needle, limit, prefer_notes, include_all)
+    finally:
+        if db.in_transaction:
+            db.execute("RELEASE history_search")
+
+
+def _candidate_groups(db, projects, needle, prefer_notes, include_all):
+    from itertools import groupby
+
+    ranges = search_ranges(db, projects, needle, prefer_notes, include_all)
+    for notes_only, group in groupby(ranges, key=lambda r: prefer_notes and r[3] == 1):
+        yield notes_only, _ranked_candidates(db, group, include_all)
+
+
+def _ranked_candidates(db, ranges, include_all):
+    from heapq import heappop_max, heappush_max
+
+    filters = ["e.kind NOT IN ('note','tool','unknown')", "e.kind='note'", "e.kind IN ('tool','unknown')"]
+    if not include_all:
+        filters[0] += """ AND (e.kind NOT IN ('user','assistant') OR NOT EXISTS (
+            SELECT 1 FROM events g WHERE g.kind='unknown' AND g.source GLOB 'guardian_review/codex/*'
+            AND g.source='guardian_review/' || substr(e.source,1,instr(e.source,':')-1)))"""
+    sql = f"""SELECT e.sequence, e.body, coalesce(c.time,t.time,'') FROM events e NOT INDEXED
+              LEFT JOIN event_times t ON t.id=e.id {_CLOCK}
+              WHERE e.project=? AND e.sequence BETWEEN ? AND ? AND """
+    pending = []
+    for first, last, project, category, newest in ranges:
+        # 未読範囲の上限を超えた候補だけ順位が確定する。
+        bound = ("", -first) if include_all else (newest, last)
+        while pending and pending[0][0] >= bound:
+            yield heappop_max(pending)[1:]
+        for sequence, body, time in db.execute(sql + filters[category], (project, first, last)):
+            rank = ("", -sequence) if include_all else (time, sequence)
+            heappush_max(pending, (rank, sequence, body))
+    while pending:
+        yield heappop_max(pending)[1:]
+
+
+def _matches(db, groups, needle, limit, prefer_notes, include_all):
+    matches = []
+    extra_notes = {}
+    material_names = {}
+    excluded_bodies = set()
+    for notes_only, candidates in groups:
+        for sequence, body in candidates:
+            if body in excluded_bodies:
+                continue
+            record = next(_rows(db, "e.sequence = ?", (sequence,)))
+            if needle not in record["body"].casefold():
+                excluded_bodies.add(body)
+                continue
+            if not include_all and record["kind"] == "note":
+                key = material_key(record)
+                if material_names.setdefault((key, body), record["source"]) != record["source"]:
+                    continue
+                if prefer_notes and matches:
+                    if key != material_key(matches[0]) and len(extra_notes) < limit - 1:
+                        extra_notes.setdefault(key, record)
+                    if notes_only and len(extra_notes) == limit - 1:
+                        break
+                    continue
+            matches.append(record)
+            if len(matches) == limit:
+                return matches
+    return (matches + list(extra_notes.values()))[:limit]
+
+
+def _legacy_candidates(db, projects, needle, prefer_notes):
     where = project_filter(projects) + " AND e.kind NOT IN (?, ?)"
     where += """ AND (e.kind NOT IN ('user','assistant') OR
         'guardian_review/' || substr(e.source,1,instr(e.source,':')-1) NOT IN (
@@ -339,38 +601,11 @@ def search(db: sqlite3.Connection, project: str, query: str, limit: int, *, pref
         indexed = "SELECT rowid FROM terms WHERE terms MATCH ?"
         params.append('"' + legacy_token.replace('"', '""') + '"')
         if compact(db):
-            masks = bigram_masks(needle[:QUERY_PREFIX].replace("\0", "\n"))
-            indexed += " UNION ALL SELECT number FROM bigrams WHERE mask IN (SELECT mask FROM bigram_masks WHERE "
-            indexed += " AND ".join(f"(b{i} & ?) = ?" for i, mask in enumerate(masks) if mask) + ")"
-            for mask in masks:
-                if mask:
-                    params.extend((mask, mask))
+            indexed += " UNION ALL " + _mask_candidates(needle, params)
         where += f" AND e.body IN ({indexed})"
-    matches = []
     order = " ORDER BY " + ("(e.kind = 'note') DESC, " if prefer_notes else "")
     clock, timestamp = (_CLOCK, _TIME) if compact(db) else ("", "t.time")
     order += timestamp + " DESC, e.sequence DESC"
-    extra_notes = {}
-    material_names = {}
     candidates = f"""SELECT e.sequence, e.body FROM events e {index}
                      LEFT JOIN event_times t ON t.id=e.id {clock} WHERE {where}{order}"""
-    excluded_bodies = set()
-    for sequence, body in db.execute(candidates, params):
-        if body in excluded_bodies:
-            continue
-        record = next(_rows(db, "e.sequence = ?", (sequence,)))
-        if needle not in record["body"].casefold():
-            excluded_bodies.add(body)
-            continue
-        if record["kind"] in ("note", "tool"):
-            key = material_key(record)
-            if material_names.setdefault((key, body), record["source"]) != record["source"]:
-                continue
-            if prefer_notes and record["kind"] == "note" and matches:
-                if key != material_key(matches[0]) and len(extra_notes) < limit - 1:
-                    extra_notes.setdefault(key, record)
-                continue
-        matches.append(record)
-        if len(matches) == limit:
-            break
-    return (matches + list(extra_notes.values()))[:limit]
+    return db.execute(candidates, params)
