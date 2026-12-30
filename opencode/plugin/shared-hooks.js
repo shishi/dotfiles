@@ -20,7 +20,7 @@ function memoryEnabled(model) {
 function run(script, args, input, timeout = 10000) {
   const file = join(shared, "hooks", script)
   return new Promise((resolve, reject) => {
-    const child = execFile(bash, [file, ...args], {cwd:input.cwd, timeout, windowsHide:true}, (error, stdout) => {
+    const child = execFile(bash, [file, ...args], {cwd:input?.cwd, timeout, windowsHide:true}, (error, stdout) => {
       if (error) return reject(new Error(script + " failed (" + error.code + ")"))
       try {
         resolve(JSON.parse(stdout).hookSpecificOutput?.additionalContext ?? "")
@@ -28,7 +28,9 @@ function run(script, args, input, timeout = 10000) {
         resolve(stdout.trim())
       }
     })
-    child.stdin.on("error", reject)
+    child.stdin.on("error", error => {
+      if (error.code !== "EPIPE") reject(error)
+    })
     child.stdin.end(JSON.stringify(input))
   })
 }
@@ -40,7 +42,7 @@ export default Plugin.define({
     const sessions = new Map()
     const reminders = new Map()
     let kata, activeRoot
-    const herdr = process.env.HC_TERMINAL_ID ? await run("herdr-skill-nudge.sh", [], {cwd}) : ""
+    const herdr = process.env.HC_TERMINAL_ID ? await run("herdr-skill-nudge.sh", []) : ""
 
     // 子の会話は同じサーバー内で動き、環境変数では見分けられない。親 ID は途中で変わらないので一度だけ調べる。
     const children = new Map()

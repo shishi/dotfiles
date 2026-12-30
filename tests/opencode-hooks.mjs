@@ -56,6 +56,8 @@ try {
     const bash = join(execFileSync("git", ["--exec-path"]).toString().trim(), "../../../bin/bash.exe")
     source = source.replace('join(homedir(), "scoop/apps/git/current/bin/bash.exe")', JSON.stringify(bash))
   }
+  const nudge = join(shared, "hooks/herdr-skill-nudge.sh")
+  writeFileSync(nudge, 'test -z "$(cat)" || exit 1\n' + readFileSync(nudge, "utf8"))
   const plugin = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))
   const continuations = []
   await plugin.default.setup({ location: { directory: root }, session: { hook: register, synthetic: async input => continuations.push(input), get: async ({sessionID}) => ({id:sessionID, parentID: sessionID === "child" ? "one" : undefined}) }, tool: { hook: register } })
@@ -115,11 +117,11 @@ with sqlite3.connect(sys.argv[1]) as db:
   assert.match(tool.result.content[0].text, /コメント本文は未取得/)
 
   process.env.OPENCODE_MEMORY_MODEL = "example/model"
-  async function send(id, prompt, model = event.model) {
+  async function send(id, prompt, model = event.model, sessionID = event.sessionID) {
     const messages = [{role:"user", id, content:[{type:"text", text:prompt}]}]
     const original = structuredClone(messages)
     const system = []
-    await hooks.context({...event, model, messages, system})
+    await hooks.context({...event, sessionID, model, messages, system})
     assert.deepEqual(messages, original)
     return system.map(part => part.text).join("\n")
   }
@@ -158,6 +160,10 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert.equal(output.match(/AZALEA_814/g)?.length, 1)
     assert.match(output, /語句検索の候補: cove\.md/)
   }
+  const state = join(home, ".local/state/agent-memory")
+  renameSync(state, join(home, "uninitialized"))
+  assert.doesNotMatch(await send("empty", "a".repeat(4 * 1024 * 1024), event.model, "new"), /AZALEA_814|記憶検索/)
+  renameSync(join(home, "uninitialized"), state)
   await checkDisabled({providerID:"other", id:"model"})
   await checkDisabled({providerID:"example", id:"model-v2"})
   for (const value of ["Disable", "false", "", "typo"]) {
