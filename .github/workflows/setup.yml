@@ -37,7 +37,7 @@ jobs:
           curl --fail --location --retry 3 -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_$archive"
           python -c 'import hashlib, sys; sys.exit(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest() != sys.argv[2])' "$archive" "$sha"
           case "$archive" in
-            *.zip) unzip "$archive" gitleaks.exe -d scanner ;;
+            *.zip) python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("gitleaks.exe", "scanner")' "$archive" ;;
             *) tar -xzf "$archive" -C scanner gitleaks ;;
           esac
           echo "$RUNNER_TEMP/scanner" >> "$GITHUB_PATH"
