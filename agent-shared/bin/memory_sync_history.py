@@ -173,8 +173,8 @@ def apply(project_id, project, folder, own, other, message, payload):
                 raise ValueError
             if any(own[key] != other[key] for key in own.keys() & other.keys()):
                 return {"state": "conflict", "added": added}
-            keys = db.execute("SELECT DISTINCT key FROM decisions JOIN events USING(id) WHERE project=?",
-                              (project,))
+            where = api["store"].project_filter((project,), db=db)
+            keys = db.execute(f"SELECT DISTINCT key FROM decisions JOIN events e USING(id) WHERE {where}", (project,))
             for key, in keys:
                 if len(api["store"].heads(db, project, key)) != 1:
                     stage = "conflict"

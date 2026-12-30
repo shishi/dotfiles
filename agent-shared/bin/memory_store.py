@@ -1,5 +1,7 @@
 from collections.abc import Iterator
 from compression import zstd
+from contextlib import contextmanager
+from functools import lru_cache, partial
 from hashlib import sha256
 from itertools import pairwise
 import json
@@ -192,8 +194,22 @@ def indexed(db):
 
 
 def dictionary(db, number):
-    data, = db.execute("SELECT compressed FROM bodies WHERE number=?", (number,)).fetchone()
-    return zstd.ZstdDict(zstd.decompress(data), is_raw=True)
+    data, digest = db.execute("SELECT compressed,digest FROM bodies WHERE number=?", (number,)).fetchone()
+    try:
+        raw = zstd.decompress(data)
+    except zstd.ZstdError:
+        if number >= 0:
+            raise
+        raw = None
+    if raw is not None and sha256(raw).digest() == digest:
+        return zstd.ZstdDict(raw, is_raw=True)
+    if number < 0:
+        import memory_parity
+        check, = db.execute("SELECT protection FROM dictionary_protection WHERE number=?", (number,)).fetchone()
+        raw = zstd.decompress(memory_parity.recover(data, check))
+        if sha256(raw).digest() == digest:
+            return zstd.ZstdDict(raw, is_raw=True)
+    raise ValueError("圧縮辞書の本文が一致しません。バックアップを確認してください。")
 
 
 def save_body(db, digest, raw, record):
@@ -220,8 +236,14 @@ def save_body(db, digest, raw, record):
     return number
 
 
-def unpack_body(db, data, base):
-    return zstd.decompress(data, zstd_dict=dictionary(db, base)) if base else zstd.decompress(data)
+def dictionary_cache(db):
+    return lru_cache(maxsize=8)(partial(dictionary, db))
+
+
+def unpack_body(db, data, base, lookup=None):
+    if not base:
+        return zstd.decompress(data)
+    return zstd.decompress(data, zstd_dict=lookup(base) if lookup else dictionary(db, base))
 
 
 _SELECT = """
@@ -235,7 +257,29 @@ _CLOCK = "LEFT JOIN event_clock c ON c.sequence=e.sequence"
 _TIME = "coalesce(c.time,t.time)"
 
 
-def _rows(db, where, params):
+@contextmanager
+def read_snapshot(db):
+    if db.in_transaction:
+        yield
+        return
+    changes = db.total_changes
+    db.execute("BEGIN")
+    try:
+        yield
+    finally:
+        if db.in_transaction and db.total_changes == changes:
+            db.rollback()
+
+
+def _rows(db, where, params, lookup=None):
+    # 最終行を受け取った後の辞書と親の読み取りも同じ時点にそろえる。
+    with read_snapshot(db):
+        yield from _snapshot_rows(db, where, params, lookup)
+
+
+def _snapshot_rows(db, where, params, lookup):
+    if lookup is None:
+        lookup = dictionary_cache(db)
     if compact(db):
         query = _SELECT.format(time=_TIME, base="u.dictionary",
                                joins=_CLOCK + " LEFT JOIN dictionary_uses u ON u.number=e.body")
@@ -248,7 +292,7 @@ def _rows(db, where, params):
                 "SELECT parent FROM parents WHERE child = ? ORDER BY position", (event,)
             )]
         yield dict(id=event, project=project, kind=kind, source=source, time=time or "",
-                   key=key or "", parents=parents, body=unpack_body(db, data, base).decode())
+                   key=key or "", parents=parents, body=unpack_body(db, data, base, lookup).decode())
 
 
 _EXCLUDED = ("tool", "unknown")
@@ -321,13 +365,14 @@ def _category(kind):
 
 
 def _add_page(db, rows):
+    lookup = dictionary_cache(db)
     last = None
     size = 0
     groups = {}
     for sequence, project, kind, stamp, digest, data, base in rows:
         if data is None:
             raise ValueError(f"検索索引に必要な履歴 {sequence} の本文がありません。")
-        raw = unpack_body(db, data, base)
+        raw = unpack_body(db, data, base, lookup)
         if sha256(raw).digest() != digest:
             raise ValueError(f"検索索引の作成中に履歴 {sequence} の本文の不一致を検出しました。")
         text = raw.decode().casefold().replace("\0", "\n")
@@ -469,16 +514,23 @@ def put(db: sqlite3.Connection, record: dict) -> bool:
     return True
 
 
-def project_filter(projects):
-    return "e.project IN (" + ",".join("?" for _ in projects) + ")"
+def project_filter(projects, *, db=None):
+    exact = "e.project IN (" + ",".join("?" for _ in projects) + ")"
+    if db is not None:
+        column = db.execute("PRAGMA index_info(by_project)").fetchone()
+        if column and column[1] == -2:
+            suffixes = ",".join(f"substr(?{i},-6)" for i in range(1, len(projects) + 1))
+            return f"+{exact} AND substr(e.project,-6) IN ({suffixes})"
+    return exact
 
 
 def records(db: sqlite3.Connection, project: str, *, aliases=(), ids=None) -> Iterator[dict]:
     projects = (project, *aliases)
-    where = project_filter(projects)
-    if ids is not None:
+    if ids is None:
+        where = project_filter(projects, db=db)
+    else:
         # ID を指定した同期でプロジェクト全件の索引走査を繰り返さない。
-        where = "+" + where + " AND e.id IN (SELECT value FROM json_each(?))"
+        where = "+" + project_filter(projects) + " AND e.id IN (SELECT value FROM json_each(?))"
         projects += (json.dumps(list(ids)),)
     return _rows(db, where + " ORDER BY e.sequence", projects)
 
@@ -556,19 +608,63 @@ def _ranked_candidates(db, ranges, include_all):
         yield heappop_max(pending)[1:]
 
 
+def _dictionary_texts(db, number, base):
+    # 同期履歴で辞書がキャッシュに収まらなくなったら、同じ辞書の本文を一緒に調べる。
+    for key, data in db.execute("""
+        SELECT number,compressed FROM dictionary_uses JOIN bodies USING(number)
+        WHERE dictionary=?
+    """, (number,)):
+        try:
+            text = zstd.decompress(data, zstd_dict=base).decode()
+        except (zstd.ZstdError, UnicodeDecodeError):
+            # 破損は、その本文が実際に検索対象になったときに報告する。
+            continue
+        yield key, text
+
+
 def _matches(db, groups, needle, limit, prefer_notes, include_all):
+    excluded_bodies = set()
+    checked = set()
+    matched = {}
+
+    @lru_cache(maxsize=8)
+    def lookup(number):
+        base = dictionary(db, number)
+        cache = lookup.cache_info()
+        if number < 0 and number not in checked and cache.currsize == cache.maxsize:
+            checked.add(number)
+            for key, text in _dictionary_texts(db, number, base):
+                if needle in text.casefold():
+                    matched[key] = number
+                else:
+                    excluded_bodies.add(key)
+        return base
+
+    def results(selected):
+        # 順位を確定してから、返す本文だけを辞書順に読み、元の順序に戻す。
+        pending = [(item["dictionary"], i, item["sequence"]) for i, item in enumerate(selected)
+                   if "dictionary" in item]
+        for _, i, sequence in sorted(pending):
+            selected[i] = next(_rows(db, "e.sequence = ?", (sequence,), lookup))
+        return selected
+
     matches = []
     extra_notes = {}
     material_names = {}
-    excluded_bodies = set()
     for notes_only, candidates in groups:
         for sequence, body in candidates:
             if body in excluded_bodies:
                 continue
-            record = next(_rows(db, "e.sequence = ?", (sequence,)))
-            if needle not in record["body"].casefold():
-                excluded_bodies.add(body)
-                continue
+            if body in matched:
+                project, kind, source = db.execute(
+                    "SELECT project,kind,source FROM events WHERE sequence=?", (sequence,)
+                ).fetchone()
+                record = dict(project=project, kind=kind, source=source, sequence=sequence, dictionary=matched[body])
+            else:
+                record = next(_rows(db, "e.sequence = ?", (sequence,), lookup))
+                if needle not in record["body"].casefold():
+                    excluded_bodies.add(body)
+                    continue
             if not include_all and record["kind"] == "note":
                 key = material_key(record)
                 if material_names.setdefault((key, body), record["source"]) != record["source"]:
@@ -581,8 +677,8 @@ def _matches(db, groups, needle, limit, prefer_notes, include_all):
                     continue
             matches.append(record)
             if len(matches) == limit:
-                return matches
-    return (matches + list(extra_notes.values()))[:limit]
+                return results(matches)
+    return results((matches + list(extra_notes.values()))[:limit])
 
 
 def _legacy_candidates(db, projects, needle, prefer_notes):

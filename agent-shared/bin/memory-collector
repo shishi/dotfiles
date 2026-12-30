@@ -11,6 +11,7 @@ sys.dont_write_bytecode = True
 
 try:
     import memory_collect as collector
+    import memory_pack
     import memory_store
 except ImportError:
     sys.exit("sqlite3 と compression.zstd を含む Python 3.14 以降で実行してください。")
@@ -71,6 +72,11 @@ def main():
         while True:
             started = time.monotonic()
             result = collector.collect(db, since)
+            try:
+                memory_pack.pack(db)
+            except collector.ERRORS as error:
+                print(f"memory-collector: 履歴の圧縮に失敗しました ({type(error).__name__})。", file=sys.stderr)
+                result["failed"] += 1
             print(json.dumps(result), flush=True)
             if args.command == "once":
                 return int(bool(result["failed"]))

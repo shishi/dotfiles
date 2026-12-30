@@ -136,7 +136,8 @@ def sync(db, project, folder):
                 check_content(row)
                 added += store.put(db, row)
                 db.execute("INSERT OR IGNORE INTO shared VALUES (?)", (row["id"],))
-        total = db.execute("SELECT count(*) FROM events WHERE project=?", (project,)).fetchone()[0]
+        where = store.project_filter((project,), db=db)
+        total = db.execute(f"SELECT count(*) FROM events e WHERE {where}", (project,)).fetchone()[0]
         exported = total - db.execute("SELECT count(*) FROM shared").fetchone()[0]
         if exported or (packets and latest not in packets):
             with tempfile.TemporaryDirectory(dir=folder) as tmp:

@@ -17,6 +17,7 @@
 ```sh
 python3 -I -B - "$COPY" <<'PY'
 import hashlib, sqlite3, sys
+from functools import lru_cache, partial
 from contextlib import closing
 from pathlib import Path
 
@@ -38,20 +39,29 @@ with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             personal.read(db, rev)
         print("revisions", count)
     elif history.supported(app, version):
-        sql = "SELECT digest,compressed,NULL FROM bodies"
+        sql = "SELECT number,digest,compressed,NULL FROM bodies"
         if history.compact(db):
-            sql = "SELECT digest,compressed,dictionary FROM bodies LEFT JOIN dictionary_uses USING(number)"
+            sql = "SELECT number,digest,compressed,dictionary FROM bodies LEFT JOIN dictionary_uses USING(number)"
+        lookup = lru_cache(maxsize=8)(partial(history.dictionary, db))
         count = 0
-        for count, (digest, data, base) in enumerate(db.execute(sql), 1):
-            raw = history.unpack_body(db, data, base)
+        for count, (number, digest, data, base) in enumerate(db.execute(sql), 1):
+            raw = history.unpack_body(db, data, base, lookup)
             if hashlib.sha256(raw).digest() != digest:
                 sys.exit("履歴本文のハッシュが一致しません。")
-            raw.decode("utf-8")
+            if number < 0:
+                import memory_parity
+                check, = db.execute("SELECT protection FROM dictionary_protection WHERE number=?", (number,)).fetchone()
+                if memory_parity.protect(data) != check:
+                    sys.exit("共有辞書の復元用データが一致しません。")
+            else:
+                raw.decode("utf-8")
         print("bodies", count, "events", db.execute("SELECT count(*) FROM events").fetchone()[0])
     else:
         sys.exit("対象外の DB 形式です。")
 PY
 ```
+
+共有辞書を使う履歴では、本文のほかに辞書も `bodies` の検査件数に含まれます。圧縮した辞書の中で連続した 4,096 バイト以内のデータが壊れた場合、復元用データが正常なら検索時に辞書をメモリー上で復元し、ハッシュを照合します。ファイルは修復されません。SQLite の構造や辞書の長さが壊れた場合も対象外です。検索できても上の全件検査に失敗したバックアップは採用しません。
 
 この検査では、消えた行や検索漏れまでは分かりません。次の操作は候補の複製で試します。読み書きの試験に使ったコピーを本番に戻しません。
 
@@ -62,7 +72,7 @@ PY
 
 ### 圧縮した過去の履歴を検証する場合だけ
 
-ページごとの復旧データを持つ方式は試作段階です。現行の DB にこの処理は使えません。試作では同じ世代の復旧データを検査し、保存した SHA-256 と各ページを照合します。同じ組で壊れたページが 1 枚なら、残ったページと復旧用のパリティの排他的論理和で別のコピーに復元します。ページとファイル全体のハッシュ、SQLite の整合性を確認します。圧縮を解いた全本文と検索・同期の結果まで照合します。復旧データが壊れた場合や同じ組で 2 枚以上が壊れた場合は、検証済みの別のコピーを使います。
+共有辞書の保護データで SQLite のページや索引は修復できません。DB の整合性検査に失敗した場合は、検証済みのバックアップを使います。
 
 ## 切り替えと再開
 

@@ -17,6 +17,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
 from git_bash import bash
 import memory_extra
+import memory_pack
 import memory_sources as sources
 import memory_store as store
 import personal_memory as personal
@@ -305,6 +306,7 @@ def record_error(db, source, error):
 def enable(db):
     since = enable_conversations(db)
     store.enable_compact(db)
+    memory_pack.enable(db)
     for source, project in prior_reviews(db):
         with db:
             row = sources.entry(project, "unknown", "guardian_review/" + source, "",

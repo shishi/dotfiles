@@ -548,6 +548,21 @@ class Collector(Fixture):
         super().setUp()
         self.collect("enable")
 
+    def test_collection_packs_new_bodies(self):
+        import memory_store as store
+        import memory_pack
+        with closing(store.connect(self.db)) as db:
+            with db:
+                for i in range(memory_pack.BATCH):
+                    store.put(db, dict(id=f"item-{i}", project="demo", kind="tool", source="test",
+                                       time="", key="", parents=[], body=f"保存の確認 {i}"))
+        self.assertEqual(self.collect("once")["failed"], 0)
+        with closing(store.connect(self.db)) as db:
+            self.assertGreater(db.execute("SELECT count(*) FROM dictionary_uses WHERE dictionary<0").fetchone()[0], 0)
+            self.assertEqual([r["body"] for r in store.records(db, "demo")],
+                             [f"保存の確認 {i}" for i in range(memory_pack.BATCH)])
+            self.assertTrue(store.search(db, "demo", "保存の確認 100", 1, include_all=True))
+
     def test_new_session_never_collects_unrelated_or_earlier_materials(self):
         other = self.repo.parent / "other"
         subprocess.run(["git", "init", "-q", other], env=self.env, check=True)

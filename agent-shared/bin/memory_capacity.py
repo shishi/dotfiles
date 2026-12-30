@@ -8,6 +8,7 @@ import time
 
 import memory_collect as collector
 import memory_extra
+import memory_pack
 import memory_sources as sources
 import memory_store as store
 
@@ -113,15 +114,22 @@ def size(db):
     return db.execute("SELECT page_size*page_count FROM pragma_page_size,pragma_page_count").fetchone()[0]
 
 
+def used(db):
+    return db.execute("""
+        SELECT page_size*(page_count-freelist_count)
+        FROM pragma_page_size,pragma_page_count,pragma_freelist_count
+    """).fetchone()[0]
+
+
 def metadata(db, sample):
-    initial = size(sample)
+    initial = used(sample)
     sample.executescript(collector.SCHEMA)
     for table in ("sessions", "session_parents", "session_roots", "resumed_workspaces", "workspace_baselines",
                   "collected_files", "transcript_offsets", "collection_errors"):
         rows = db.execute("SELECT * FROM " + table)
         sample.executemany(f"INSERT INTO {table} VALUES ({','.join('?' * len(rows.description))})", rows)
     sample.commit()
-    return size(sample) - initial
+    return used(sample) - initial
 
 
 def capacity(path, usage_only, peers):
@@ -140,11 +148,20 @@ def capacity(path, usage_only, peers):
         if any(profile["days"] <= 0 for profile in profiles):
             raise ValueError("収集期間を確認してください。")
         samples = {name: store.connect(Path(tmp) / (name + ".sqlite3")) for name in ("codex", "claude", "other")}
+        packing = memory_pack.enabled(db)
         for sample in samples.values():
             stack.callback(sample.close)
             store.enable_compact(sample)
+            if packing:
+                memory_pack.enable(sample)
         metrics = replay(db, samples, bool(peers))
-        costs = {name: size(sample) for name, sample in samples.items()}
+        reserve = 0
+        if packing:
+            for sample in samples.values():
+                memory_pack.pack(sample, finish=True)
+            # 空きページは次の保存に使えるため、未圧縮の一回分とともに一度だけ数える。
+            reserve = memory_pack.BATCH_BYTES + sum(size(b) - used(b) for b in samples.values())
+        costs = {name: used(sample) if packing else size(sample) for name, sample in samples.items()}
         costs["metadata"] = metadata(db, samples["other"])
         full = sum(costs.values())
         rates = {}
@@ -159,7 +176,7 @@ def capacity(path, usage_only, peers):
                 else:
                     growth += value / days
             rates[period] = dict(daily_source_bytes=inputs, bytes_per_day=round(growth),
-                                 projected_bytes=baseline + round(growth * 7305))
-        return dict(metrics, days=days, baseline_bytes=baseline, sample_bytes=full,
+                                 projected_bytes=baseline + reserve + round(growth * 7305))
+        return dict(metrics, days=days, baseline_bytes=baseline, reserve_bytes=reserve, sample_bytes=full,
                     components=costs, **rates[0], adjusted_bytes=rates[91]["projected_bytes"],
                     periods={str(n): rates[n] for n in PERIODS})

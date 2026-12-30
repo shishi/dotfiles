@@ -111,9 +111,10 @@ def receive(db, identity, project, path, folder, api):
 
 
 def unshared_rows(db, identity, project, after, api):
-    sequences = dict(db.execute("""
+    where = api["store"].project_filter((project,), db=db)
+    sequences = dict(db.execute(f"""
         SELECT e.id, e.sequence FROM events e
-        WHERE e.project=? AND e.sequence>? AND NOT EXISTS (
+        WHERE {where} AND e.sequence>? AND NOT EXISTS (
           SELECT 1 FROM folder_history_events f WHERE f.folder=? AND f.sequence=e.sequence
         ) AND NOT EXISTS (
           SELECT 1 FROM folder_history_conflicts f WHERE f.folder=? AND f.event=e.id
@@ -210,9 +211,10 @@ def sync_project(endpoint, identity, db, path, project, folder, api, checked_pac
     report["held_receive"] = db.execute("""
         SELECT count(*) FROM folder_history_conflicts WHERE folder=? AND project=?
     """, (identity, path.name)).fetchone()[0]
-    divergent = db.execute("""
+    where = api["store"].project_filter((project,), db=db)
+    divergent = db.execute(f"""
         SELECT 1 FROM decisions d JOIN events e USING(id)
-        WHERE e.project=? AND NOT EXISTS (SELECT 1 FROM parents p WHERE p.parent=d.id)
+        WHERE {where} AND NOT EXISTS (SELECT 1 FROM parents p WHERE p.parent=d.id)
         GROUP BY d.key HAVING count(*) > 1 LIMIT 1
     """, (project,)).fetchone()
     if report["held_receive"] or divergent:
