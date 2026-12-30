@@ -257,8 +257,6 @@ systemctl --user is-active memory-collector.service memory-collector.timer
 
 ### 履歴の容量を見積もる
 
-入力時に検索が間に合うかは、[索引の行数と検索時間](../agent-shared/skills/memory-retrieval/references/performance.md)から別に見積もります。
-
 各端末の目標は、同期した全履歴と検索索引を合わせて 20 年後に 30 GB 以内です。今の履歴 DB の容量を 300 億バイトから引き、7,305 日で割ると 1 日当たりの増加分の目安が分かります。個人記憶・開発メモ、一時ファイル、バックアップは含めません。容量を理由に会話を削除したり要約したりはしません。
 
 1. 全端末で同期します。各端末で `python3 ~/.agent-shared/bin/memory-collector capacity --usage` を実行し、結果を端末ごとに非公開のファイルに保存します。結果には会話の本文は含まれません。
