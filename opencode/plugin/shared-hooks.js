@@ -29,7 +29,7 @@ function run(script, args, input, timeout = 10000) {
       }
     })
     child.stdin.on("error", error => {
-      if (error.code !== "EPIPE") reject(error)
+      if (error.code !== "EPIPE" && error.code !== "EOF") reject(error)
     })
     child.stdin.end(JSON.stringify(input))
   })
