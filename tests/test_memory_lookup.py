@@ -16,6 +16,8 @@ from git_bash import bash
 
 class MemoryLookupTest(unittest.TestCase):
     def setUp(self):
+        previous_mask = os.umask(0o077)
+        self.addCleanup(os.umask, previous_mask)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
