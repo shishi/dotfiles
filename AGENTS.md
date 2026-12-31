@@ -28,6 +28,7 @@ Windows では PowerShell からの `setup.ps1` と `git-bash.exe .\setup.sh`、
 
 - `setup.sh` とそこから読み込む Bash コードでは、対話モードで履歴展開される書き方を禁止します。二重引用符の中でも `!` は履歴展開の対象です。`<!--` などの固定文字列は単一引用符で囲み、変数を展開する部分だけを分けます。起動時に履歴展開を無効にしていても、この規則を守ります。変更時は履歴展開を有効にした対話 Bash と非対話 Bash の両方で検査します。
 - スクリプトは原則 sh / bash で書きます。それで難しい理由がある場合だけ python など普及した言語を使います。
+- Windows 用に処理本体を複製しません。PowerShell から Bash を呼ぶときは `agent-shared/bin/git-bash.ps1` だけを挟み、Python では `agent-shared/hooks/lib/git_bash.py` の `bash()` で実行ファイルを選びます。Git Bash・macOS・Linux では直接呼びます。同じ入力で直接実行と Windows 経由の引数・標準入出力・終了コード・処理結果を比較します。制限環境でも使う処理は、共通の本体を MSYS なしで呼べるようにします。
 - `codex/config.toml` は Codex 自身も書き換えます。clean フィルターが端末ごとの値を除きますが、commit 前に差分に余計な行が混ざっていないか確認します。
 - `codex/hooks.json` の hook を追加・変更すると、利用者が Codex の `/hooks` で信頼し直すまで動きません。
 - skill を編集する前に[由来と編集先](docs/agents.md#skill-の由来と編集先)を確かめます。外部から本文や節を取り込むときは、取り込み時に出典を残します。

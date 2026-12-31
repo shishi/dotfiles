@@ -1,6 +1,13 @@
 local wezterm = require('wezterm')
 local act = wezterm.action
 
+local function bash_command(command)
+  if wezterm.target_triple:match('windows') then
+    return { 'pwsh.exe', '-NoProfile', '-File', wezterm.home_dir .. '/.agent-shared/bin/git-bash.ps1', '-lc', command }
+  end
+  return { 'bash', '-lc', command }
+end
+
 local function append_table(table, other)
   for k, v in pairs(other) do
     table[k] = v
@@ -228,11 +235,9 @@ local config = {
         local target_pane_id = tostring(pane:pane_id())
 
         -- Try to resume existing editor pane
-        local success, _stdout, _stderr = wezterm.run_child_process({
-          'bash',
-          '-lc',
-          string.format('npx editprompt --resume --mux wezterm --target-pane %s', target_pane_id),
-        })
+        local success = wezterm.run_child_process(bash_command(
+          string.format('npx editprompt --resume --mux wezterm --target-pane %s', target_pane_id)
+        ))
 
         -- If resume failed, create new editor pane
         if not success then
@@ -241,14 +246,10 @@ local config = {
               direction = 'Down',
               size = { Cells = 10 },
               command = {
-                args = {
-                  'bash',
-                  '-lc',
-                  string.format(
-                    'npx editprompt --editor nvim --always-copy --mux wezterm --target-pane %s',
-                    target_pane_id
-                  ),
-                },
+                args = bash_command(string.format(
+                  'npx editprompt --editor nvim --always-copy --mux wezterm --target-pane %s',
+                  target_pane_id
+                )),
               },
             }),
             pane

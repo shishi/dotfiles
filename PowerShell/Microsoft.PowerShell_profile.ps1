@@ -57,7 +57,12 @@ if (Get-Module PSReadLine) {
     }
 }
 
-$env:CLAUDE_CODE_GIT_BASH_PATH = "$HOME\scoop\shims\git-bash.exe"
+if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') {
+    $launcher = Join-Path $HOME '.agent-shared/bin/git-bash.ps1'
+    if (Test-Path -LiteralPath $launcher) {
+        $env:CLAUDE_CODE_GIT_BASH_PATH = & $launcher -Resolve
+    }
+}
 
 Set-Alias which Get-Command
 Set-Alias sudo gsudo

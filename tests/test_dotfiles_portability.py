@@ -9,11 +9,11 @@ import tempfile
 import unittest
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent-shared/hooks/lib"))
+from git_bash import bash
+
 ROOT = Path(__file__).resolve().parents[1]
-# Windows では、コマンド名だけを渡すと PATH より先に System32 が探され、WSL の bash が選ばれる。
-# WSL の bash は Windows のパスを読めないので、PATH の順で見つかる bash (Git Bash) を使う。
-# PATH でも System32 が Git Bash より前にあると、ここでも WSL の bash になる
-BASH = shutil.which('bash') or 'bash'
+BASH = bash()
 
 
 class PortabilityTest(unittest.TestCase):

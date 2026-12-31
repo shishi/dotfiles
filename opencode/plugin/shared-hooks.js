@@ -1,10 +1,12 @@
 import { Plugin } from "@opencode/plugin"
-import { execFile } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
 const shared = join(homedir(), ".agent-shared")
-const bash = process.platform === "win32" ? join(homedir(), "scoop/apps/git/current/bin/bash.exe") : "bash"
+const bash = process.platform === "win32"
+  ? resolve(execFileSync("git", ["--exec-path"], {encoding:"utf8", windowsHide:true}).trim(), "../../../bin/bash.exe")
+  : "bash"
 
 function memoryEnabled(model) {
   const models = process.env.OPENCODE_MEMORY_MODELS

@@ -5,7 +5,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/outward-write-readback.sh",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/outward-write-readback.sh'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/outward-write-readback.sh'; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -14,7 +14,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/task-monitor.sh codex post-bash",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex post-bash'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex post-bash; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -23,7 +23,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/task-monitor.sh codex post-wait",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex post-wait'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex post-wait; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -32,7 +32,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/task-monitor.sh codex post-followup",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex post-followup'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex post-followup; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -41,7 +41,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/task-monitor.sh codex post-close",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex post-close'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex post-close; exit $LASTEXITCODE"
     ]
    ]
   ]
@@ -52,7 +52,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/pre-tool-use.sh codex",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/pre-tool-use.sh codex'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/pre-tool-use.sh' codex; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -61,7 +61,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/task-monitor.sh codex pre-wait",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex pre-wait'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex pre-wait; exit $LASTEXITCODE"
     ]
    ]
   ]
@@ -72,7 +72,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/inject-memory.sh' '~/.codex/memory'; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -81,7 +81,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/herdr-skill-nudge.sh",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/herdr-skill-nudge.sh'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/herdr-skill-nudge.sh'; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -90,7 +90,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/kata-entry.sh codex",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/kata-entry.sh codex'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/kata-entry.sh' codex; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -103,7 +103,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/compaction-recovery.sh codex",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/compaction-recovery.sh codex'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/compaction-recovery.sh' codex; exit $LASTEXITCODE"
     ]
    ]
   ]
@@ -114,7 +114,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/task-monitor.sh codex stop",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex stop'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex stop; exit $LASTEXITCODE"
     ]
    ]
   ]
@@ -125,7 +125,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/task-monitor.sh codex subagent-start",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex subagent-start'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex subagent-start; exit $LASTEXITCODE"
     ]
    ]
   ]
@@ -136,7 +136,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/task-monitor.sh codex subagent-stop",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex subagent-stop'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex subagent-stop; exit $LASTEXITCODE"
     ]
    ]
   ]
@@ -147,7 +147,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/inject-memory.sh' '~/.codex/memory' lookup; exit $LASTEXITCODE"
     ]
    ]
   ],
@@ -156,7 +156,7 @@
    [
     [
      "bash ~/.agent-shared/hooks/skill-check-note.sh codex",
-     "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/skill-check-note.sh codex'"
+     "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/skill-check-note.sh' codex; exit $LASTEXITCODE"
     ]
    ]
   ]

@@ -16,9 +16,9 @@ def bash():
     # CREATE_NO_WINDOW がないと、pythonw.exe から呼ばれたときに毎回ウィンドウが開く。
     core = subprocess.check_output(["git", "--exec-path"], encoding="utf-8",
                                    creationflags=subprocess.CREATE_NO_WINDOW)
-    return Path(core.strip()).parents[2] / "bin/bash.exe"
-
-
-def tool(name):
-    """Git Bash の PATH にある基本コマンド。PowerShell から起動したときも見つける。"""
-    return name if os.name != "nt" else bash().parents[1] / f"usr/bin/{name}.exe"
+    root = Path(core.strip()).parents[2]
+    # Scoop の更新後も保存済みのパスが使えるよう、同じ導入先を指すリンクを優先する。
+    current = root.parent / "current"
+    if current.is_dir() and current.samefile(root):
+        root = current
+    return root / "bin/bash.exe"

@@ -218,6 +218,16 @@ Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[m
 
 入力のたびにフックが文書の候補を示します。候補の語句が一致しても、依頼に関係があるかは本文の条件を読んで判断します。エージェントは直前の会話から省略された対象を補い、誤変換や表記の違いを直して、毎回検索し直します。候補がすでに出ていても同じです。検索語を複数指定すると、そろって現れる文書を優先します。索引からも必要な文書を選び、相対パスで本文を取得します。
 
+Windows の PowerShell では、次のように検索処理を直接呼びます。`python3` で起動できない場合は、フックに表示された Python の実行ファイルか `python` を使います。
+
+```powershell
+python3 -B "$HOME/.agent-shared/hooks/lib/search-memory.py" search '個人記憶 同期'
+python3 -B "$HOME/.agent-shared/hooks/lib/search-memory.py" lookup MEMORY.md
+python3 -B "$HOME/.agent-shared/hooks/lib/search-memory.py" lookup CORE.md
+```
+
+Git Bash・macOS・Linux では、次のスクリプトが同じ検索処理に引数を渡します。
+
 ```sh
 bash ~/.agent-shared/hooks/inject-memory.sh search '個人記憶 同期'
 bash ~/.agent-shared/hooks/inject-memory.sh lookup MEMORY.md
@@ -307,6 +317,6 @@ Codex は `CODEX_HOME` 配下の `sessions` から子の記録を読みます。
 
 旧フックを読み込んだセッションでは、バックグラウンド作業を完了させてから更新してください。更新後は両 CLI で新しいセッションを開始します。Codex では `/hooks` で変更されたコマンドを確認して信頼し直してください。承認前は記憶検索や監視が動かない場合があります。
 
-Windows では Scoop の Git for Windows が必要です。`bash` だけを指定すると WSL が起動する環境があるため、Claude Code は `CLAUDE_CODE_GIT_BASH_PATH`、Codex は `commandWindows` で Git Bash の実行ファイルを指定します。SSH などから利用する場合は、同じ接続経路で `$HOME/scoop/apps/git/current/bin/bash.exe` と設定のリンク先が開けることを確かめてください。
+Windows では Git for Windows を使います。`bash` だけを指定すると WSL が起動する環境があるため、`git --exec-path` から Git に付属する `bin/bash.exe` を探します。Claude Code にはセットアップ時に `CLAUDE_CODE_GIT_BASH_PATH` で実行ファイルを指定します。Codex の `commandWindows` は `~/.agent-shared/bin/git-bash.ps1` を介して他の OS と同じスクリプトを呼びます。`codex/hooks.json` の変更後は Codex の `/hooks` で対象のコマンドを確認し、信頼し直してください。
 
 Bash 実行前の `pre-tool-use.sh` は、macOS の Claude Code ではサンドボックス内の `gh` がキーチェーンを読めない場合に備えて警告します。Codex では監視用にコマンドの開始を記録します。

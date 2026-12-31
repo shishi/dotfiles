@@ -34,12 +34,6 @@ class GitBashTest(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
 
-    def test_memory_screening_uses_git_bash_tools(self):
-        snapshot = load(SHARED / "hooks/lib/memory_snapshot.py")
-        snapshot.scan("ordinary text")
-        with self.assertRaises(ValueError):
-            snapshot.scan("password: " + "x" * 12)
-
     def test_shell_syntax_is_checked_with_git_bash(self):
         resolver = load(SHARED / "bin/resolve-skill-source.py")
         script = self.tmp / "ok.sh"

@@ -61,7 +61,12 @@ $env.config.shell_integration = {
     osc633: true
 }
 
-$env.CLAUDE_CODE_GIT_BASH_PATH = 'C:\Users\shishi\scoop\shims\git-bash.exe'
+if $nu.os-info.name == "windows" and (which git | is-not-empty) {
+    let bash = (^git --exec-path | str trim | path join ".." ".." ".." "bin" "bash.exe" | path expand)
+    if ($bash | path exists) {
+        $env.CLAUDE_CODE_GIT_BASH_PATH = $bash
+    }
+}
 
 alias sudo = gsudo
 

@@ -30,101 +30,6 @@ if [[ "$mode" != slug && "$mode" != history-projects &&
   exit 0
 fi
 
-if $manual; then
-  shift
-  input=$(jq -n --arg prompt "$*" '{prompt:$prompt,memory_lookup_manual:true}') || exit 2
-else
-  input=${input-$(cat 2>/dev/null || true)}
-fi
-cwd=""
-if command -v jq >/dev/null 2>&1; then
-  cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null | tr -d '\r')
-fi
-[ -n "$cwd" ] || cwd="$PWD"
-if command -v cygpath >/dev/null 2>&1; then
-  cwd=$(cygpath -u "$cwd" 2>/dev/null || printf '%s' "$cwd")
-fi
-
-slugify() { printf '%s' "$1" | tr ':/\\' '-'; }
-
-normalize_remote() {
-  # ssh/https/scp 形式を host/owner/repo へ正規化(.git / user@ / scheme を除去)
-  local url="$1"
-  url="${url%.git}"
-  url="${url#ssh://}"
-  url="${url#git+ssh://}"
-  url="${url#git://}"
-  url="${url#https://}"
-  url="${url#http://}"
-  url="${url#*@}"
-  url="${url//:/\/}"
-  printf '%s' "$url"
-}
-
-remote_identity() {
-  local remote="$1" protocol host path authority
-  case "$remote" in
-    ssh://*|git+ssh://*|https://*|http://*|git://*)
-      protocol=${remote%%://*}
-      authority=${remote#*://}
-      [[ "$authority" == */* ]] || return 1
-      path=${authority#*/}
-      host=${authority%%/*}
-      host=${host##*@}
-      case "$protocol:$host" in
-        ssh:*:22|git+ssh:*:22|https:*:443|http:*:80|git:*:9418) host=${host%:*} ;;
-      esac
-      ;;
-    *)
-      [[ "$remote" == *://* || "$remote" =~ ^[A-Za-z]:[/\\] ]] && return 1
-      [[ "$remote" =~ ^([^/:@]+@)?([^/:]+):([^\\].*)$ ]] || return 1
-      host=${BASH_REMATCH[2]}
-      path=${BASH_REMATCH[3]}
-      ;;
-  esac
-  path=${path#/}
-  path=${path%/}
-  path=${path%.git}
-  [ -n "$host" ] && [ -n "$path" ] || return 1
-  printf '%s/%s' "$(printf '%s' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]')" "$path"
-}
-
-slug=""
-project_identity=""
-origin=$(git -C "$cwd" remote get-url origin 2>/dev/null | tr -d '\r' || true)
-if [ -n "$origin" ]; then
-  slug=$(slugify "$(normalize_remote "$origin")")
-  project_identity=$(remote_identity "$origin" || true)
-  [ -z "$project_identity" ] || slug=$(slugify "$project_identity")
-fi
-if [ -z "$project_identity" ]; then
-  configured_id=$(git -C "$cwd" config --local --get agentMemory.projectId 2>/dev/null | tr -d '\r' || true)
-  if [[ "$configured_id" =~ ^[a-zA-Z0-9._-]+$ ]]; then
-    project_identity="local:$configured_id"
-  elif [[ "$configured_id" =~ ^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$ ]]; then
-    configured_host=${configured_id%%/*}
-    project_identity="$(printf '%s' "$configured_host" | LC_ALL=C tr '[:upper:]' '[:lower:]')/${configured_id#*/}"
-    slug=$(slugify "$project_identity")
-  else
-    project_identity="directory:$cwd"
-  fi
-fi
-
-if [ -z "$slug" ]; then
-  ghq_root=$({ ghq root 2>/dev/null || git config --get ghq.root 2>/dev/null; } | head -1 | tr -d '\r')
-  ghq_root="${ghq_root/#\~/$HOME}"
-  [ -n "$ghq_root" ] || ghq_root="$HOME/ghq"
-  if command -v cygpath >/dev/null 2>&1; then
-    ghq_root=$(cygpath -u "$ghq_root" 2>/dev/null || printf '%s' "$ghq_root")
-  fi
-  case "$cwd" in
-    "$ghq_root"/*) slug=$(slugify "${cwd#"$ghq_root"/}") ;;
-  esac
-fi
-
-[ -n "$slug" ] || slug=$(slugify "$cwd")
-
-project_path="projects/${slug}.md"
 lookup_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/search-memory.py"
 py_bin=""
 for candidate in python3 python; do
@@ -137,6 +42,21 @@ if [ -z "$py_bin" ]; then
   echo "記憶の検索には Python が必要です。python3 か python を確認してください。" >&2
   exit 2
 fi
+export MSYS2_ENV_CONV_EXCL="${MSYS2_ENV_CONV_EXCL:+$MSYS2_ENV_CONV_EXCL;}AGENT_MEMORY_BASH_CWD"
+if $manual; then
+  export AGENT_MEMORY_BASH_CWD="$PWD"
+  exec "$py_bin" -B "$lookup_script" --bash "$PWD" "$@"
+fi
+
+input=${input-$(cat 2>/dev/null || true)}
+cwd=""
+if command -v jq >/dev/null 2>&1; then
+  cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null | tr -d '\r')
+fi
+[ -n "$cwd" ] || cwd="$PWD"
+if command -v cygpath >/dev/null 2>&1; then
+  cwd=$(cygpath -u "$cwd" 2>/dev/null || printf '%s' "$cwd")
+fi
 
 history_db="${AGENT_HISTORY_DB:-$state/history.sqlite3}"
 if [[ "$mode" == startup || "$mode" == core ]] && [ -f "$history_db" ]; then
@@ -146,7 +66,7 @@ if [[ "$mode" == startup || "$mode" == core ]] && [ -f "$history_db" ]; then
 fi
 
 [ -n "$input" ] || input='{}'
-if ! printf '%s' "$input" | "$py_bin" -B "$lookup_script" "$mode" "$project_path" "$project_identity"; then
+if ! printf '%s' "$input" | AGENT_MEMORY_BASH_CWD="$cwd" "$py_bin" -B "$lookup_script" --hook "$mode" "$cwd"; then
   case "$mode" in lookup|search|slug|history-projects) exit 2 ;; esac
   echo "<personal-memory-warning>個人記憶を取得できません。memory-sqlite status で保存先と文書の検査結果を確認してください。</personal-memory-warning>"
 fi

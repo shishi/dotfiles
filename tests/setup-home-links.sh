@@ -53,6 +53,7 @@ esac
 mkdir -p "$DOTFILES/agent-shared/hooks/lib"
 cp "$REPO/agent-shared/bin/"{memory-sqlite,memory-decision,memory-collector,memory_*.py} "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/hooks/inject-memory.sh" "$DOTFILES/agent-shared/hooks/"
+cp "$REPO/agent-shared/bin/smudge-claude-settings.py" "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/hooks/lib/search-memory.py" "$DOTFILES/agent-shared/hooks/lib/"
 cp "$REPO/agent-shared/hooks/lib/"{git_bash.py,personal_memory.py,personal_sync.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
 cat >"$DOTFILES/agent-shared/bin/install-memory-collector.sh" <<'EOF'
@@ -373,6 +374,7 @@ PY
   initial=$(mktemp -d) || exit 1
   trap 'rm -rf "$TMP" "$initial"' EXIT HUP INT TERM
   cp "$REPO/setup.ps1" "$DOTFILES/setup.ps1"
+  cp "$REPO/agent-shared/bin/git-bash.ps1" "$DOTFILES/agent-shared/bin/"
   # ログインシェルにも代役のコマンドを使わせる。ほかの入口はこのファイルを読まない。
   printf 'PATH="%s:$PATH"\n. "$BASH_ENV"\nunset HISTFILE\n' "$TMP/bin" >"$HOME_DIR/.bash_profile"
   cp -a "$TMP/." "$initial/before" || exit 1

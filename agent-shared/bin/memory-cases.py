@@ -19,8 +19,7 @@ BIN = Path(__file__).resolve().parent
 LIB = BIN.parent / "hooks/lib"
 sys.path.insert(0, str(LIB))
 import personal_memory as personal
-from git_bash import tool
-from memory_snapshot import FENCE, block_end, marker_lines
+from memory_snapshot import FENCE, block_end, marker_lines, secret_pattern, sensitive
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "agent-memory-cases"
 
@@ -51,25 +50,14 @@ def guidance(path):
             path.startswith(("agent-shared/hooks/", "agent-shared/bin/memory-")))
 
 
-def screen(value, flags):
-    pattern = (LIB / "memory-secret-pattern.ere").read_text().strip()
-    if not pattern:
-        raise ValueError("Missing secret screening pattern")
-    result = subprocess.run([tool("grep"), flags, "--", pattern], input=value.encode(), stdout=subprocess.PIPE,
-                            env={**os.environ, "LC_ALL": "C"})
-    if result.returncode not in (0, 1):
-        raise ValueError("Secret screening failed")
-    return result
-
-
 def check_text(value):
-    if screen(value, "-Eiq").returncode == 0:
+    if sensitive(value):
         raise ValueError("Secret screening blocked the memory audit. No excerpts or candidate paths emitted.")
 
 
 def safe_guidance_names(guide):
-    allowed = set(screen("\n".join(guide), "-Eiv").stdout.decode().split("\n"))
-    return {p if p in allowed else "[withheld] " + digest(p.encode()): oid for p, oid in guide.items()}
+    pattern = secret_pattern()
+    return {"[withheld] " + digest(p.encode()) if pattern.search(p.encode()) else p: oid for p, oid in guide.items()}
 
 
 def case_areas(body):

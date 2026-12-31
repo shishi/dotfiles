@@ -49,13 +49,8 @@ try {
   const patch = join(home, "patch.json")
   writeFileSync(patch, JSON.stringify({base:revision, changes}))
   execFileSync("python3", [memoryCLI, "patch", revision, patch, "Add fixtures", ...Object.keys(changes)])
-  let source = readFileSync(join(root, "opencode/plugin/shared-hooks.js"), "utf8")
+  const source = readFileSync(join(root, "opencode/plugin/shared-hooks.js"), "utf8")
     .replace('import { Plugin } from "@opencode/plugin"', 'const Plugin = { define: p => p }')
-  if (process.platform === "win32") {
-    // 試験用ホームには Scoop がないため、試験を実行する Git に付属の Bash を使う。
-    const bash = join(execFileSync("git", ["--exec-path"]).toString().trim(), "../../../bin/bash.exe")
-    source = source.replace('join(homedir(), "scoop/apps/git/current/bin/bash.exe")', JSON.stringify(bash))
-  }
   const nudge = join(shared, "hooks/herdr-skill-nudge.sh")
   writeFileSync(nudge, 'test -z "$(cat)" || exit 1\n' + readFileSync(nudge, "utf8"))
   const plugin = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"))

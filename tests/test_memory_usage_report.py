@@ -251,6 +251,18 @@ with personal_memory.connect(write=True) as db:
         self.assertEqual(report["retrieved_total"], 0)
         self.assertEqual(report["unparsed_commands"], 0)
 
+    def test_native_lookup_counts_only_the_returned_document(self):
+        self.write_jsonl(self.codex / "rollout.jsonl", self.codex_hook() + [
+            self.exec_call("search", """python3 -B "$HOME/.agent-shared/hooks/lib/search-memory.py" search 'lookup'"""),
+            self.exec_output("search", 0, "a.md\nb.md\n"),
+            self.exec_call("query", """& 'C:/Program Files/Python/python.exe' -B "$HOME/.agent-shared/hooks/lib/search-memory.py" lookup a.md"""),
+            self.exec_output("query", 0, '<retrieved-memory path="a.md">\n全文取得\n本文\n</retrieved-memory>'),
+        ])
+        report = usage.build_report(self.documents, self.revision, [], [str(self.codex)], "2026-10-01")
+        self.assertEqual(report["files"]["a.md"]["retrieved"], 1)
+        self.assertEqual(report["retrieved_total"], 1)
+        self.assertEqual(report["unparsed_commands"], 0)
+
     def test_codex_counts_utf8_paths_from_lookup_json_after_shell_warnings(self):
         self.documents["検索.md"] = "本文\n"
         hook_stdout = json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": (

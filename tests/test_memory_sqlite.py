@@ -152,8 +152,10 @@ class MemoryCLI(unittest.TestCase):
         script = CLI.parents[1] / "hooks/lib/search-memory.py"
 
         def context(project, db):
+            cwd = self.root / "ghq" / project
+            cwd.mkdir(parents=True, exist_ok=True)
             result = subprocess.run(
-                [sys.executable, "-B", script, "lookup", "projects/" + project + ".md", "directory:fixture"],
+                [sys.executable, "-B", script, "--hook", "lookup", cwd],
                 env={**env, "AGENT_HISTORY_DB": db}, input='{"prompt":"作業資料"}',
                 capture_output=True, encoding="utf-8", check=True)
             return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
@@ -172,8 +174,11 @@ class MemoryCLI(unittest.TestCase):
         slow = self.root / "bin/memory-sqlite"
         slow.parent.mkdir()
         slow.write_text("import time\ntime.sleep(5)\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=self.root, env=env, check=True)
+        subprocess.run(["git", "config", "--local", "agentMemory.projectId", "demo"],
+                       cwd=self.root, env=env, check=True)
         result = subprocess.run(
-            [sys.executable, "-B", script, "lookup", "projects/demo.md", "local:demo"],
+            [sys.executable, "-B", script, "--hook", "lookup", self.root],
             env={**env, "AGENT_HISTORY_DB": str(slow)}, input='{"prompt":"CORE"}',
             capture_output=True, encoding="utf-8", check=True)
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]

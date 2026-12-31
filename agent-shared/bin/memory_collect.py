@@ -15,7 +15,6 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks/lib"))
-from git_bash import bash
 import memory_extra
 import memory_pack
 import memory_sources as sources
@@ -27,7 +26,7 @@ HOME = Path.home()
 STATE = Path(os.getenv("XDG_STATE_HOME") or HOME / ".local/state")
 CODEX = Path(os.getenv("CODEX_HOME") or HOME / ".codex")
 CLAUDE = Path(os.getenv("CLAUDE_CONFIG_DIR") or HOME / ".claude")
-HOOK = Path(__file__).resolve().parents[1] / "hooks/inject-memory.sh"
+LOOKUP = Path(__file__).resolve().parents[1] / "hooks/lib/search-memory.py"
 IMPORT_SOURCE = Path(os.environ["AGENT_MEMORY_DIR"]) if os.getenv("AGENT_MEMORY_DIR") else None
 NOTE_ROOTS = (("agent-notes", STATE / "agent-notes"), ("claude/plans", CLAUDE / "plans"),
               ("codex/plans", CODEX / "plans"), ("kata-research", STATE / "kata-research"))
@@ -111,7 +110,7 @@ def checkout(path):
 @cache
 def project_names(cwd: Path) -> tuple[str, ...]:
     if cwd.is_absolute() and cwd.is_dir() and any(checkout(root) for root in (cwd, *cwd.parents)):
-        result = subprocess.run([bash(), HOOK, "history-projects"], input=json.dumps({"cwd": str(cwd)}),
+        result = subprocess.run([sys.executable, "-B", LOOKUP, "history-projects"],
                                 cwd=cwd, creationflags=NO_WINDOW,
                                 capture_output=True, encoding="utf-8", check=True)
         names = tuple(name for name in result.stdout.splitlines() if re.fullmatch(r"[a-zA-Z0-9_.-]+", name))
@@ -1236,7 +1235,6 @@ def ingest(db, source, path, reader, current, counts, since, excluded, group, or
 
 
 def collect(db, since, *, status=False):
-    bash.cache_clear()
     project_names.cache_clear()
     if not status:
         initialize_items(db)
