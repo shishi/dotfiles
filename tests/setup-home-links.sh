@@ -91,6 +91,9 @@ echo history >"$agy_cli/brain/state"
 printf '{"agentMode":null,"toolPermission":"future-mode","trustedWorkspaces":["local"],"model":"example","permissions":{"deny":["command(local)"],"allow":["command(inspect)"]}}\n' >"$TMP/previous-settings"
 cp "$TMP/previous-settings" "$agy_cli/settings.json"
 git -C "$DOTFILES" init -q || exit 1
+cp "$REPO/.gitignore" "$DOTFILES/" || exit 1
+scripts=agent-shared/kata/dist/codex/plugins/kata/skills/kata-mode/scripts
+assert "Git ignores Kata dependencies" git -C "$DOTFILES" check-ignore -q "$scripts/node_modules/commander/package.json"
 for skill in agent-delegation review-gate; do
   mkdir -p "$DOTFILES/agent-shared/skills/$skill"
   cp "$REPO/agent-shared/skills/$skill/SKILL.md" "$DOTFILES/agent-shared/skills/$skill/" || exit 1
@@ -783,8 +786,11 @@ printf 'junk\n' >"$HOME_DIR/.agents/skills/junk.txt"
 printf 'local review\n' >"$HOME_DIR/.agents/skills/local-review/SKILL.md"
 ln -s "$DOTFILES/claude/skills/deslop" "$HOME_DIR/.agents/skills/deslop"
 mkdir -p "$DOTFILES/codex/skills"
+cp -R "$DOTFILES/agent-shared/skills/grilling" "$DOTFILES/codex/skills/grilling" || exit 1
+ln -s "$DOTFILES/codex/skills/grilling" "$HOME_DIR/.agents/skills/my-grilling"
 ln -s "$DOTFILES/codex/skills/gone-parent/review-gate" "$HOME_DIR/.agents/skills/review-gate"
 assert "setup runs over a real .agents directory" run_setup
+assert "an alias under .agents keeps its managed source" test -f "$HOME_DIR/.agents/skills/my-grilling/SKILL.md"
 assert "real .agents keeps other files" test -f "$HOME_DIR/.agents/keep.txt"
 assert "real .agents local skill stays readable" test -f "$HOME_DIR/.agents/skills/local-review/SKILL.md"
 assert "real .agents also reaches pool skills" test -f "$HOME_DIR/.agents/skills/review-gate/SKILL.md"
@@ -927,7 +933,25 @@ for host in claude codex; do
 done
 mkdir -p "$HOME_DIR/.codex/skills/.system"
 echo generated >"$HOME_DIR/.codex/skills/.system/generated"
+for host in claude codex; do
+  mkdir -p "$DOTFILES/$host/skills"
+  cp -R "$DOTFILES/agent-shared/skills/grilling" "$DOTFILES/$host/skills/grilling" || exit 1
+done
+cp -R "$DOTFILES/agent-shared/skills/deslop" "$DOTFILES/claude/skills/deslop" || exit 1
+ln -s "$DOTFILES/claude/skills/deslop" "$DOTFILES/opencode/skills/my-deslop"
+cp "$DOTFILES/claude/skills/grilling/SKILL.md" "$TMP/legacy-grilling"
 assert "setup keeps the shared directory on rerun" run_setup
+assert "OpenCode keeps its managed alias" test -f "$CONFIG_DIR/opencode/skills/my-deslop/SKILL.md"
+for host in claude codex; do
+  assert "$host retires the legacy managed copy" test ! -e "$DOTFILES/$host/skills/grilling"
+  assert "$host keeps the original skill" cmp "$TMP/legacy-grilling" "$HOME_DIR/.$host/skills.back.d/legacy-grilling/SKILL.md"
+  assert "$host still reads the shared skill" test "$HOME_DIR/.$host/skills/grilling/SKILL.md" -ef "$DOTFILES/agent-shared/skills/grilling/SKILL.md"
+done
+if sed -n '/^# BEGIN managed external skills$/,/^# END managed external skills$/p' "$DOTFILES/.gitignore" | grep -Eq '^/(claude|codex)/skills/grilling$'; then
+  ng "sync drops retired paths from the generated ignore rules"
+else
+  ok "sync drops retired paths from the generated ignore rules"
+fi
 assert "Codex keeps its own generated files" grep -qx generated "$DOTFILES/agent-shared/skills/.system/generated"
 assert "rerun creates no additional backup" test ! -e "$HOME_DIR/.codex/skills.back.2"
 

@@ -51,6 +51,7 @@
 /codex/skills.back.d/
 
 # 言語処理系が生成する一時ファイル
+/agent-shared/kata/dist/**/node_modules/
 __pycache__/
 *.py[co]
 

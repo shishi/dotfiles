@@ -550,6 +550,36 @@ ensure_skills_home() {
   link_agent_path "$shared" "$home_skills" -d
 }
 
+archive_duplicate_skills() {
+  local manifest="$DOTDIR/agent-shared/managed-skills.tsv" name targets host shared old tracked special link backup
+  [ -f "$manifest" ] && dotdir_is_git || return 0
+  while IFS=$'\t' read -r name _ _ targets _; do
+    [ "$targets" = "claude,codex" ] || continue
+    case "$name" in '' | *[!a-z0-9-]* | -*) continue ;; esac
+    shared="$DOTDIR/agent-shared/skills/$name"
+    [ -f "$shared/.dotfiles-managed-skill" ] && [ -f "$shared/SKILL.md" ] || continue
+    [ "$HOME/.claude/skills/$name" -ef "$shared" ] && [ "$HOME/.codex/skills/$name" -ef "$shared" ] || continue
+    [ "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/$name" -ef "$shared" ] || continue
+    for host in claude codex; do
+      old="$DOTDIR/$host/skills/$name"
+      [ -f "$old/.dotfiles-managed-skill" ] && [ ! "$old" -ef "$shared" ] || continue
+      [ ! -L "$DOTDIR/$host" ] && [ ! -L "$DOTDIR/$host/skills" ] || continue
+      tracked=$(git -C "$DOTDIR" ls-files -- "$host/skills/$name") || return 1
+      [ -z "$tracked" ] || continue
+      special=$(find "$old" "$shared" \( -name .git -o \! -type d \! -type f \) -print) || continue
+      [ -z "$special" ] || continue
+      diff -rq "$old" "$shared" >/dev/null || continue
+      for link in "$DOTDIR"/{agent-shared,claude,codex,opencode}/skills/* \
+        "$HOME"/.{agents,claude,codex}/skills/* "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/*; do
+        if [ -L "$link" ] && [ "$link" -ef "$old" ]; then continue 2; fi
+      done
+      backup="$HOME/.$host/skills.back.d"
+      mkdir -p "$backup" || return 1
+      backup_path "$old" "$backup/legacy-$name" >/dev/null || return 1
+    done
+  done <"$manifest"
+}
+
 # 毎回の setup で同じ設定を書き直すと git の起動が増える。値が同じなら書かない。
 DOTDIR_GIT_CHECKED=0
 DOTDIR_IS_GIT=1
@@ -915,6 +945,7 @@ for suffix in "" /skills; do
     prepare_config_home "$dir" || exit 1
   fi
 done
+archive_duplicate_skills || exit 1
 bash "$DOTDIR/agent-shared/bin/managed-skills.sh" sync ||
   echo "setup.sh: managed skill sync failed"
 bash "$DOTDIR/agent-shared/bin/herdr-skills.sh" sync ||
