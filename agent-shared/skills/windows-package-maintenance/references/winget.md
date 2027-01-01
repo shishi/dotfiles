@@ -39,5 +39,6 @@ command line・時刻・PID を照合します。最新ファイルだけを本�
 [ログの公式手順](https://learn.microsoft.com/en-us/windows/package-manager/winget/troubleshooting)
 
 MSI の 1618 は他 installer の進行も確認します。msiexec・ログ更新・I/O を観測し、
-親 winget の idle を停止と取り違えません。非対話実行で window 作成 timeout がある場合は、
-対話 desktop から同じ対象で比較します。サービス経由の結果を通常利用の証拠にしません。
+親 winget の idle を停止と取り違えません。非対話実行でウィンドウの作成がタイムアウトした場合は、
+[画面と音声を隔離した VM](../../windows-script-diagnostics/SKILL.md#起動前に経路を決める) 内で、
+同じ対象を非対話と対話の両方で実行して結果を比べます。サービス経由の結果を通常利用の証拠にしません。

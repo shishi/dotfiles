@@ -42,5 +42,21 @@ note=$(bash "$HOOK" codex <<<'{"session_id":"test"}' | jq -r .hookSpecificOutput
 check 'Codex はシェルで手順書を開く' "$(grep -c 'SKILL.md.*シェル' <<<"$note")" 1
 check '入力時に待機間隔を戻す' "$(test ! -e "$work/codex/test/round" && echo ok)" ok
 
+skill="$(dirname "$HOOK")/../skills/windows-script-diagnostics/SKILL.md"
+for agent in claude codex opencode antigravity; do
+  for prompt in '集計して' '続けて'; do
+    out=$(jq -n --arg prompt "$prompt" '{prompt:$prompt}' | OS=Windows_NT bash "$HOOK" "$agent")
+    if jq -e --rawfile skill "$skill" '.hookSpecificOutput.additionalContext | contains($skill)' <<<"$out" >/dev/null; then
+      ok=yes
+    else
+      ok=no
+    fi
+    check "$agent が Windows で実行前に手順全文を受け取る ($prompt)" "$ok" yes
+  done
+done
+if [[ $OSTYPE == linux* || $OSTYPE == darwin* ]]; then
+  check '他の OS では Windows の本文を付けない' "$(OS= bash "$HOOK" codex </dev/null | jq --rawfile skill "$skill" '.hookSpecificOutput.additionalContext | contains($skill)')" false
+fi
+
 echo "PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

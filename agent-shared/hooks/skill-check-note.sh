@@ -22,5 +22,14 @@ case ${1:-} in
   *) exit 1 ;;
 esac
 [ "${SKILL_CHECK_NOTE:-}" = off ] && exit 0
+windows=''
+if [[ ${OS:-} == Windows_NT || $OSTYPE == msys* || $OSTYPE == cygwin* ]]; then
+  skill="$HOOK_DIR/../skills/windows-script-diagnostics/SKILL.md"
+  if [[ -s $skill && -r $skill ]]; then
+    windows=$'\nWindows で実行するたびに次の手順を適用してください。\n'"$(<"$skill")"$'\n'
+  else
+    windows=$'\nWindows の実行手順書が届いていません。実行前に一覧から開いてください。'
+  fi
+fi
 jq -n --arg c "短い質問でも、回答や作業の前に次の順で進めてください。1. 何を根拠に判断するかを定める。2. 入力と必要な確認を共通指示と全 skill の呼出条件に照らす。該当する skill はすべて、${reader}。3. 手順に従い、不足する根拠を調べる。規則上の可否は、その作業を扱う専門手順の条件と例外まで確かめて答える。判定の一覧は回答に書かないでください。" \
-  '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$c}}'
+  --arg windows "$windows" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:($c + $windows)}}'

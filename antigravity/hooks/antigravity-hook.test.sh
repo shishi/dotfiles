@@ -72,8 +72,9 @@ revision=$(python3 "$repo/agent-shared/bin/memory-sqlite" status | jq -ej .revis
 jq -n --arg rev "$revision" '{base:$rev, changes:{"MEMORY.md":"# Index","quartz.md":"# Quartz"}}' >"$tmp/patch"
 python3 "$repo/agent-shared/bin/memory-sqlite" patch "$revision" "$tmp/patch" fixture MEMORY.md quartz.md >/dev/null
 invoke personal-memory SessionStart | check "startup with committed index" "$context | contains(\"# Index\")"
+reminder=$(bash "$HOME/.agent-shared/hooks/skill-check-note.sh" antigravity </dev/null | jq -ce .hookSpecificOutput.additionalContext)
 lookup Quartz | check "retry returns the memory and a single skill reminder" \
-  "$context | startswith(\"[記憶検索]\") and contains(\"quartz.md\") and (split(\"SKILL.md\") | length == 2)"
+  "$context | startswith(\"[記憶検索]\") and contains(\"quartz.md\") and (split($reminder) | length == 2)"
 lookup Quartz | check "same input in the same step is skipped" "$empty"
 SKILL_CHECK_NOTE=off conversation=off lookup Quartz | check "disabled reminder keeps memory lookup" \
   "$context | contains(\"quartz.md\") and (contains(\"SKILL.md\") | not)"

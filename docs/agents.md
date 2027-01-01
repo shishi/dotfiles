@@ -301,6 +301,8 @@ Claude Code と Codex は、会話を再開したときには渡しません。�
 
 4 製品は [同じフック](../agent-shared/hooks/skill-check-note.sh) から、回答や作業の前に必要な手順書を開くよう案内を受け取ります。Claude Code は Skill ツールを使い、ほかの 3 製品は一覧のパスからシェルで読みます。記憶の検索は別に実行するため、案内を止めても検索は続きます。
 
+Windows では、このフックが入力時に [Windows の実行手順書](../agent-shared/skills/windows-script-diagnostics/SKILL.md) の全文を添えます。作業の途中で実行先が変わるため、入力の文言で判定しません。エージェントは同じ入力に続く各操作にも手順を適用します。別の OS から Windows へ接続する場合や、フックが動かない場合は、共通指示に従って実行前に本文を開きます。
+
 注記の有無を比べるときは、同じ場面の会話を複製し、注記なしの側だけ `SKILL_CHECK_NOTE=off` で対象の CLI を起動します。両側で CLI が起動し、利用者の依頼を受け取ったことを確認してください。必要な判断の前に skill の本文が届いたか、依頼した成果が得られたかをそれぞれ確かめます。詳しい手順は [empirical-prompt-tuning](../agent-shared/skills/empirical-prompt-tuning/SKILL.md) にあります。
 
 ## バックグラウンド処理の確認
