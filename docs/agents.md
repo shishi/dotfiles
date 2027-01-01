@@ -89,11 +89,13 @@ OpenCode は圧縮を開始した会話で次の送信時に履歴の先頭 ID �
 
 `setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks/`・`hooks.json` と `plugins/kata` を個別にリンクします。旧 `plugins/pstack` がシンボリックリンクなら取り除きます。既存のファイルは `.back` に、既存の `plugins/kata` ディレクトリはプラグインの検索対象外にある `~/.gemini/config/kata.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
 
-CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
+CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
+
+[入力履歴の保存件数](https://antigravity.google/schemas/v1/settings.json)を `historySize: 0` にしています。CLI は終了時に以前の入力履歴も消します。作業履歴の収集に使う `brain/` の会話ログと `conversation_summaries.db` は残ります。過去の発言や操作は[個人記憶と作業履歴の SQLite](memory-sqlite.md) だけで検索します。SQLite にない情報を元の会話や要約で補いません。
 
 `setup.sh` は以前のセットアップが移行元に付けた書き込み許可だけを取り消します。本人が追加した許可は残します。
 
-Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
+Git の clean フィルターは実行モード・権限プリセット・sandbox・入力履歴の保存件数と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
 Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、監督と判断に専念します。担当は要件整理・委譲の組み立て・成果とテストの照合・採否・利用者との対話です。調査・作成・編集・確認・受入・検証の実作業は、短くても[委譲の手順](../agent-shared/skills/agent-delegation/SKILL.md)に従って外部の Codex CLI または Claude Code CLI に委譲します。委譲の手順にあるモデル指定は、Antigravity 内部のモデル選択や組み込みサブエージェントではなく、この外部 CLI を起動するときに使います。
 
