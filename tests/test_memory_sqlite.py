@@ -137,7 +137,7 @@ class MemoryCLI(unittest.TestCase):
         self.cli("a", "--project", "after", "export", packet, project="before", ok=False)
         self.assertFalse(packet.exists())
 
-    def test_auto_lookup_is_opt_in_and_project_bound(self):
+    def test_history_requires_explicit_recall_even_with_a_configured_database(self):
         import os
         note = self.root / "plan.md"
         note.write_text("作業資料の根拠", encoding="utf-8")
@@ -160,26 +160,28 @@ class MemoryCLI(unittest.TestCase):
 
         self.assertNotIn("作業資料の根拠", context("demo", ""))
         self.assertNotIn("作業資料の根拠", context("other", str(self.root / "a")))
-        self.assertIn("作業資料の根拠", context("demo", str(self.root / "a")))
+        self.assertNotIn("作業資料の根拠", context("demo", str(self.root / "a")))
+        self.assertIn("作業資料の根拠", self.cli("a", "recall", text="作業資料")[0]["body"])
 
-    def test_history_timeout_keeps_personal_candidates(self):
+    def test_automatic_lookup_returns_personal_candidates_without_starting_history_search(self):
         import os
         import shutil
         env = {**os.environ, "HOME": str(self.root), "USERPROFILE": str(self.root)}
         subprocess.run([sys.executable, CLI, "init"], env=env, capture_output=True, check=True)
         script = self.root / "hooks/lib/search-memory.py"
         shutil.copytree(CLI.parents[1] / "hooks/lib", script.parent)
-        slow = self.root / "bin/memory-sqlite"
-        slow.parent.mkdir()
-        slow.write_text("import time\ntime.sleep(5)\n", encoding="utf-8")
+        history = self.root / "bin/memory-sqlite"
+        history.parent.mkdir()
+        history.write_text("from pathlib import Path\nPath(__file__).with_suffix('.called').touch()\nprint('[]')\n",
+                           encoding="utf-8")
+        self.cli("a", "decide", "style", text="CORE")
         result = subprocess.run(
             [sys.executable, "-B", script, "lookup", "projects/demo.md", "local:demo"],
-            env={**env, "AGENT_HISTORY_DB": str(slow)}, input='{"prompt":"CORE"}',
+            env={**env, "AGENT_HISTORY_DB": str(self.root / "a")}, input='{"prompt":"CORE"}',
             capture_output=True, encoding="utf-8", check=True)
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn("CORE.md", context)
-        self.assertIn("打ち切", context)
-        self.assertNotIn("doctor", context)
+        self.assertFalse(history.with_suffix(".called").exists())
 
     def test_backup_can_be_read_without_original(self):
         self.cli("a", "decide", "color", text="藍")

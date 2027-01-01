@@ -1029,11 +1029,15 @@ class Collector(Fixture):
         archive.write_bytes(zstd.compress(self.claude.read_bytes()))
         self.claude.unlink()
         self.assertEqual(self.collect("once")["added"], 0)
-        output = subprocess.check_output([shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", "lookup"],
-                                         input=json.dumps({"cwd": str(self.repo), "prompt": "jasmine"}),
-                                         env=self.env, encoding="utf-8")
-        self.assertIn("jasmine next", output)
+        hook = [shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh"]
+        event = json.dumps({"cwd": str(self.repo), "prompt": "jasmine"})
+        output = subprocess.check_output([*hook, "lookup"], input=event, env=self.env, encoding="utf-8")
+        self.assertNotIn("jasmine next", output)
         self.assertNotIn("jasmine first", output)
+        names = subprocess.check_output([*hook, "history-projects"], input=event, env=self.env, encoding="utf-8")
+        projects = [arg for name in names.splitlines() for arg in ("--project", name)]
+        current = subprocess.check_output([*sql, *projects, "search", "jasmine"], env=self.env)
+        self.assertEqual([r["body"] for r in json.loads(current)], ["jasmine next"])
         manual = subprocess.check_output([*sql, "--project", old, "search", "jasmine"], env=self.env)
         self.assertEqual([r["body"] for r in json.loads(manual)], ["jasmine first"])
 

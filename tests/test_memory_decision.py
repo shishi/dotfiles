@@ -117,7 +117,10 @@ class MemoryDecisionTest(unittest.TestCase):
         self.assertEqual(startup.count("Keep this."), 400)
         self.assertNotIn("<!-- decision:", startup)
         self.assertIn("［global］\nDefault value.", startup)
-        self.assertIn("［env:laptop］\nLaptop value.", startup)
+        self.assertNotIn("Laptop value.", startup)
+        requested = json.loads(run_hook("lookup"))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("［env:laptop］\nLaptop value.", requested)
+        self.assertEqual(requested.count("Keep this."), 400)
         self.assertNotIn("Keep this.", run_hook("lookup"))
         delivered = json.loads(run_hook("lookup", "TermOne"))["hookSpecificOutput"]["additionalContext"]
         self.assertIn("決定の既定範囲 global", delivered)

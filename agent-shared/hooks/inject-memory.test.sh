@@ -591,8 +591,7 @@ else
   ng "secret scan covers the whole source even outside selected sections"
 fi
 
-# Claude は hook 出力 1 つあたり 10,000 文字を超えると先頭だけのプレビューに置き換えるため、
-# 起動時の CORE とプロジェクト記憶を別の hook 出力に分け、それぞれを全文で渡す。
+# Claude は hook 出力 1 つあたり UTF-16 で 10,000 単位を超えると先頭だけのプレビューに置き換える。
 chars() { printf '%s' "$1" | python3 -c 'import sys; print(len(sys.stdin.buffer.read().decode("utf-8").encode("utf-16-le")) // 2)' | tr -d '\r'; }
 contains() { case "$1" in *"$2"*) return 0 ;; *) return 1 ;; esac; }
 large_body() { # $1=title $2=line prefix $3=tail sentinel
@@ -721,10 +720,10 @@ fi
 
 publish "$DOCS"
 settings="$HOOK_DIR/../../claude/settings.json"
-if jq -e '[.hooks.SessionStart[].hooks[] | .command | select(contains("inject-memory.sh")) | split(" ")[-1]] | sort == ["core", "project"]' "$settings" >/dev/null; then
-  ok "claude/settings.json injects CORE and project memory from separate startup hooks"
+if jq -e '[.hooks.SessionStart[].hooks[] | .command | select(contains("inject-memory.sh")) | split(" ")[-1]] | sort == ["core", "project", "rules"]' "$settings" >/dev/null; then
+  ok "Claude registers separate startup hooks for CORE, project memory and supplementary rules"
 else
-  ng "claude/settings.json injects CORE and project memory from separate startup hooks"
+  ng "Claude registers separate startup hooks for CORE, project memory and supplementary rules"
 fi
 
 # 起動時に渡した索引を、その会話の入力で繰り返し渡さない。

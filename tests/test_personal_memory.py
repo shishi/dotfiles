@@ -254,17 +254,160 @@ runpy.run_path(cli, run_name="__main__")
         project = self.home / "project"
         self.m.git("init", "-q", project)
         self.m.git("-C", project, "remote", "add", "origin", "git@github.com:Team/Demo.git")
-        self.m.write("projects/github.com-team-demo.md", "---\nrepository: github.com/team/demo\n---\nChosen.\n")
+        self.m.write("projects/github.com-team-demo.md", "---\nrepository: github.com/team/demo\n---\n"
+                     "Chosen.\n<!-- decision: EXAMPLE -->\n")
         self.m.write("projects/repo-abc.md", "---\nrepository: github.com/team/other\n---\nOther.\n")
         self.m.git("-C", self.m.repo, "add", ".")
         self.m.commit()
         self.adopt()
         event = json.dumps({"cwd": str(project)})
         self.assertEqual(self.hook("slug", input=event).strip(), "github.com-team-demo")
+        self.assertIn("Use A.", self.hook("core", input=event))
         for mode in ("startup", "project"):
             output = self.hook(mode, input=event)
             self.assertIn("Chosen.", output)
             self.assertNotIn("Other.", output)
+
+    def test_startup_includes_only_applicable_decisions_from_other_documents(self):
+        project = self.home / "project"
+        self.m.git("init", "-q", project)
+        self.m.git("-C", project, "remote", "add", "origin", "https://github.com/team/demo.git")
+        self.m.write("projects/github.com-team-demo.md", "---\nrepository: github.com/team/demo\n---\nChosen.\n")
+        self.m.write("shell.md", "# Shell\n\nAn experience.\n\n"
+                     "<!-- decision: shell.output -->\n- Keep output.\n  Include warnings.\n- Example.\n"
+                     "<!-- decision: shell.output scope=project:github.com-team-demo -->\nUse local format.\n"
+                     "<!-- decision: shell.output scope=project:other -->\nOther project.\n"
+                     "<!-- decision: shell.output scope=env:demo -->\nOther environment.\n")
+        self.m.git("-C", self.m.repo, "add", ".")
+        self.m.commit()
+        self.adopt()
+        settings = json.loads((BIN.parents[1] / "claude/settings.json").read_text(encoding="utf-8"))
+        claude = [hook["command"].split()[-1] for group in settings["hooks"]["SessionStart"]
+                  for hook in group["hooks"] if "inject-memory.sh" in hook["command"]]
+        for modes in (["startup"], claude):
+            event = json.dumps({"cwd": str(project), "session_id": modes[0], "prompt": "shell.md",
+                                "memory_lookup_manual": True})
+            with self.subTest(modes=modes):
+                output = "".join(self.hook(mode, input=event) for mode in modes)
+                self.assertEqual(output.count("Keep output.\n  Include warnings."), 1)
+                self.assertIn("Use local format.", output)
+                self.assertIn("project:github.com-team-demo", output)
+                self.assertIn("global", output)
+                self.assertIn("shell.md", output)
+                for text in ("An experience.", "Example.", "Other project.", "Other environment.", "<!-- decision:"):
+                    self.assertNotIn(text, output)
+                self.assertIn("An experience.", self.hook("lookup", input=event))
+        self.m.cli("unset", "shell.output", "--scope", "global")
+        self.assertNotIn("Keep output.", self.hook("startup", input=event))
+
+    def test_startup_omits_other_scopes_from_core_and_project_until_requested(self):
+        project = self.home / "project"
+        self.m.git("init", "-q", project)
+        self.m.git("-C", project, "remote", "add", "origin", "https://github.com/team/demo.git")
+        self.m.write("CORE.md", "# Core\n" + decisions.MARK + "Use A.\n"
+                     "<!-- decision: shell.choice scope=env:lab -->\nLab only.\n"
+                     "<!-- decision: shell.choice scope=project:other -->\nOther only.\n\nGeneral context.\n")
+        self.m.write("MEMORY.md", "- [Core](CORE.md)\n- [Project](projects/github.com-team-demo.md)\n")
+        self.m.write("projects/github.com-team-demo.md", "---\nrepository: github.com/team/demo\n---\n"
+                     "# Project\n<!-- decision: build -->\nBuild here.\n"
+                     "<!-- decision: build scope=project:github.com-team-demo/env:lab -->\nLab build.\n")
+        self.m.git("-C", self.m.repo, "add", ".")
+        self.m.commit()
+        self.adopt()
+        for modes in (["startup"], ["core", "rules", "project"]):
+            event = {"cwd": str(project), "session_id": modes[0]}
+            with self.subTest(modes=modes):
+                output = "".join(self.hook(mode, input=json.dumps(event)) for mode in modes)
+                self.assertIn("Use A.", output)
+                self.assertIn("General context.", output)
+                self.assertIn("Build here.", output)
+                for text in ("Lab only.", "Other only.", "Lab build."):
+                    self.assertNotIn(text, output)
+                event.update(memory_lookup_manual=True, prompt="CORE.md projects/github.com-team-demo.md")
+                manual = self.hook("lookup", input=json.dumps(event))
+                self.assertIn("Lab only.", manual)
+                self.assertIn("Lab build.", manual)
+
+    def test_claude_startup_delivers_long_core_without_marking_an_excerpt_as_read(self):
+        first = "First rule.\n" + "🌸" * 2600
+        last = "Last rule.\n" + "🌸" * 2600
+        self.m.write("CORE.md", "# Core\n" + decisions.MARK + first +
+                     "\n\n<!-- decision: shell.last -->\n" + last + "\n")
+        self.m.write("shell.md", "<!-- decision: shell.extra -->\nOutside core.\n")
+        self.m.commit()
+        self.adopt()
+        event = '{"session_id":"split","prompt":"CORE.md","memory_lookup_manual":true}'
+        core = self.hook("core", input=event)
+        self.assertIn(first, core)
+        self.assertIn("Last rule.", self.hook("lookup", input=event))
+        rules = self.hook("rules", input=event)
+        self.assertIn(last, rules)
+        self.assertIn("Outside core.", rules)
+        for output in (core, rules):
+            self.assertLessEqual(len(output.encode("utf-16-le")), 20000)
+
+    def test_split_core_can_be_recovered_if_a_save_intervenes(self):
+        self.m.write("CORE.md", "# Core\n" + decisions.MARK + "A" * 8500 +
+                     "\n\n<!-- decision: shell.last -->\nLast.\n" + "B" * 2000 + "\n")
+        self.m.commit()
+        revision = self.adopt()["revision"]
+        first = self.hook("core")
+        self.m.cli("set", decisions.KEY, "--scope", "global", value="Updated.")
+        self.assertNotIn(revision, self.hook("rules"))
+        command = next(line for line in first.splitlines() if revision + " CORE.md" in line)
+        restored = self.cmd(*shlex.split(command))
+        self.assertIn("Last.", restored)
+        self.assertNotIn("Updated.", restored)
+
+    def test_many_overflowing_sources_can_recover_only_the_original_rules(self):
+        names = [f"topic-{i}.md" for i in range(100)]
+        self.m.write("MEMORY.md", "".join(f"- [Topic]({name})\n" for name in names))
+        for i, name in enumerate(names):
+            self.m.write(name, f"<!-- decision: item.{i} -->\nRule {i}. " + "x" * 300 +
+                         "\n\nPrivate example.\n<!-- decision: other scope=env:lab" + str(i) + " -->\nLab only.\n")
+        self.m.git("-C", self.m.repo, "add", ".")
+        self.m.commit()
+        revision = self.adopt()["revision"]
+        output = self.hook("rules")
+        self.assertLessEqual(len(output.encode("utf-16-le")), 20000)
+        command = next(line for line in output.splitlines() if revision in line and " --rules " in line)
+        self.m.cli("set", "item.0", "--scope", "global", value="Updated.")
+        restored = self.cmd(*shlex.split(command))
+        for i in range(len(names)):
+            self.assertIn(f"Rule {i}.", restored)
+        for text in ("Updated.", "Private example.", "Lab only."):
+            self.assertNotIn(text, restored)
+
+    def test_oversized_startup_keeps_applicable_rules_and_pinned_documents(self):
+        self.m.write("CORE.md", "x" * 21500 + "\n" + decisions.MARK + "Use A.\n")
+        self.m.commit()
+        revision = self.adopt()["revision"]
+        core = self.hook("core", input="{}")
+        self.assertIn("Use A.", core)
+        self.assertIn(revision + " CORE.md", core)
+        self.assertLessEqual(len(core.encode("utf-16-le")), 20000)
+
+    def test_claude_never_silently_omits_an_overflowing_decision_source(self):
+        self.m.write("MEMORY.md", "- [Shell](shell.md)\n- [Terminal](terminal.md)\n")
+        self.m.write("shell.md", "<!-- decision: shell.extra -->\n" + "x" * 9650 + "\n")
+        self.m.write("terminal.md", "<!-- decision: terminal.extra -->\n" + "y" * 12000 + "\n")
+        self.m.git("-C", self.m.repo, "add", ".")
+        self.m.commit()
+        revision = self.adopt()["revision"]
+        output = self.hook("rules", input="{}")
+        self.assertLessEqual(len(output.encode("utf-16-le")), 20000)
+        self.assertIn(revision + " terminal.md", output)
+        self.assertTrue("x" * 9650 in output or revision + " shell.md" in output)
+
+    def test_oversized_codex_rule_does_not_displace_shorter_documents(self):
+        self.m.write("shell.md", "<!-- decision: shell.extra -->\n" + "x" * 121000 + "\n")
+        self.m.commit()
+        revision = self.adopt()["revision"]
+        output = self.hook("startup", input="{}")
+        self.assertLessEqual(len(output.encode()), 120000)
+        self.assertIn(revision + " shell.md", output)
+        self.assertIn("# Core", output)
+        self.assertIn("Use A.", output)
 
     def test_receiving_a_project_document_keeps_the_same_work_history(self):
         project = self.home / "project"
@@ -288,7 +431,7 @@ runpy.run_path(cli, run_name="__main__")
         self.sql("--project", "github.com-team-demo", "ingest", "note", "tea", note)
         append("jasmine first")
         initial = self.hook("lookup", input=event)
-        self.assertIn("jasmine first", initial)
+        self.assertNotIn("jasmine first", initial)
         self.assertNotIn("jasmine peer", initial)
         shared = self.home / "shared"
         shared.mkdir(mode=0o700)
@@ -306,7 +449,7 @@ runpy.run_path(cli, run_name="__main__")
         self.assertIn("--project " + before, startup)
         after = self.hook("slug", input=event).strip()
         self.assertEqual(after, "github.com-team-demo")
-        self.assertIn("jasmine first", self.hook("lookup", input=event))
+        self.assertNotIn("jasmine first", self.hook("lookup", input=event))
         append("jasmine next")
         original = self.sql("--project", before, "search", "jasmine")
         self.assertCountEqual([row["body"] for row in original], ["jasmine first", "jasmine next"])
@@ -314,11 +457,14 @@ runpy.run_path(cli, run_name="__main__")
         self.sql("--project", "elsewhere", "ingest", "note", "tea", note)
         output = self.hook("lookup", input=event)
         self.assertNotIn("jasmine unrelated", output)
-        hits = self.sql("--project", after, "--project", before, "search", "jasmine")
+        names = self.hook("history-projects", input=event).splitlines()
+        self.assertIn(before, names)
+        self.assertIn(after, names)
+        hits = self.sql(*(arg for name in names for arg in ("--project", name)), "search", "jasmine")
         expected = ["jasmine first", "jasmine next", "jasmine peer"]
         self.assertCountEqual([row["body"] for row in hits], expected)
         for text in expected:
-            self.assertIn(text, output)
+            self.assertNotIn(text, output)
 
     def test_history_is_limited_to_identified_project_and_honors_opt_out(self):
         project = self.home / "project"
@@ -333,11 +479,13 @@ runpy.run_path(cli, run_name="__main__")
             path.write_text(note)
             self.sql("--project", name, "ingest", "note", "tea", path)
         output = self.hook("lookup", input=prompt)
-        self.assertIn("jasmine tea", output)
-        self.assertIn("参考資料", output)
+        self.assertNotIn("jasmine tea", output)
         self.assertNotIn("jasmine flower", output)
+        self.assertEqual([r["body"] for r in self.sql("--project", slug, "search", "jasmine")], ["jasmine tea"])
+        self.assertIn("--project " + slug, self.hook("project", input=prompt))
         self.m.env["AGENT_HISTORY_DB"] = ""
         self.assertNotIn("jasmine tea", self.hook("lookup", input=prompt))
+        self.assertNotIn("--project " + slug, self.hook("project", input=prompt))
 
     def test_missing_marker_does_not_route_writes_to_git(self):
         db = Path(self.sql("adopt", self.m.repo)["db"])
