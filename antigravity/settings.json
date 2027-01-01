@@ -2,6 +2,7 @@
   "agentMode": "auto",
   "toolPermission": "always-proceed",
   "enableTerminalSandbox": false,
+  "historySize": 0,
   "permissions": {
     "allow": [
       "command(git status)"

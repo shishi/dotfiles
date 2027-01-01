@@ -20,14 +20,21 @@ cat > "$tmp/expected" <<'JSON'
   "agentMode": "auto",
   "toolPermission": "always-proceed",
   "enableTerminalSandbox": false,
+  "historySize": 0,
   "permissions": {
     "allow": ["command(git status)"]
   }
 }
 JSON
 live="$HOME/.gemini/antigravity-cli/settings.json"
+for size in -2 true 0.5 '"0"'; do
+  if jq --argjson size "$size" '.historySize = $size' "$tmp/expected" |
+      bash "$repo/agent-shared/bin/clean-antigravity-settings.sh" >/dev/null 2>&1; then
+    exit 1
+  fi
+done
 for modes in '{"agentMode":null,"toolPermission":"future"}' '{"agentMode":"future","toolPermission":null}'; do
-  jq --argjson modes "$modes" '. + $modes + {model:"local",permissions:{allow:null,deny:null}}' "$tmp/expected" > "$live"
+  jq --argjson modes "$modes" '. + $modes + {model:"local",historySize:2000,permissions:{allow:null,deny:null}}' "$tmp/expected" > "$live"
   cp "$tmp/expected" "$file"
   python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
   jq -es '(.[0] | del(.model)) == .[1] and .[0].model == "local"' "$file" "$tmp/expected" >/dev/null
@@ -114,8 +121,8 @@ jq -es '.[0] == .[1]' "$tmp/original" "$tmp/repeated" >/dev/null
 jq '.agentMode = "plan" | .toolPermission = "strict" | .permissions.allow = []' "$tmp/public" |
   bash "$repo/agent-shared/bin/smudge-antigravity-settings.sh" > "$tmp/new-view"
 jq -e '.agentMode == "plan" and .toolPermission == "strict" and (.permissions.allow | length == 2 and index("command(git status)") == null)' "$tmp/new-view" >/dev/null
-jq 'del(.toolPermission)' "$tmp/public" | bash "$repo/agent-shared/bin/smudge-antigravity-settings.sh" |
-  jq -e 'has("toolPermission") | not' >/dev/null
+jq 'del(.toolPermission, .historySize)' "$tmp/public" | bash "$repo/agent-shared/bin/smudge-antigravity-settings.sh" |
+  jq -e '(has("toolPermission") or has("historySize")) | not' >/dev/null
 printf '{broken' > "$file"
 if git add "$file" 2>/dev/null; then exit 1; fi
 rm "$file"
@@ -156,6 +163,6 @@ jq '.permissions.deny = ["command(sudo)", "command(local)", "command(regex:(?i)^
 cp "$tmp/expected" "$file"
 python3 "$repo/agent-shared/bin/antigravity-settings-filter.py" install
 jq -e '.permissions.deny == ["command(local)"]' "$file" >/dev/null
-jq -e '.agentMode == "auto" and .toolPermission == "always-proceed" and .enableTerminalSandbox == false and
+jq -e '.agentMode == "auto" and .toolPermission == "always-proceed" and .enableTerminalSandbox == false and .historySize == 0 and
     ([.permissions.deny[]? | select(test("sudo"; "i"))] | length == 0)' "$repo/antigravity/settings.json" >/dev/null
 echo 'PASS: public Git blob, local round trip, isolated checkout, updated policy and invalid input'

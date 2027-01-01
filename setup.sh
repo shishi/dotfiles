@@ -1061,6 +1061,9 @@ for py_bin in python3 python; do
   py_bin=
 done
 if [ -n "$py_bin" ]; then
+  case "$(uname -s)" in
+  MINGW* | MSYS*) "$py_bin" -B "$DOTDIR/agent-shared/bin/smudge-claude-settings.py" --setup || exit 1 ;;
+  esac
   if dotdir_is_git; then
     configure_antigravity_settings_filter || exit 1
   fi

@@ -64,6 +64,64 @@ def history_database():
     return str(default) if default.is_file() else None
 
 
+def remote_identity(remote):
+    ports = {"ssh": "22", "git+ssh": "22", "https": "443", "http": "80", "git": "9418"}
+    if "://" in remote:
+        scheme, _, rest = remote.partition("://")
+        if scheme not in ports:
+            return ""
+        authority, _, path = rest.partition("/")
+        host = authority.rsplit("@", 1)[-1].removesuffix(":" + ports[scheme])
+    else:
+        match = re.fullmatch(r"(?:[^/:@]+@)?([^/:]+):([^\\].*)", remote)
+        if not match or re.match(r"^[A-Za-z]:[/\\]", remote):
+            return ""
+        host, path = match.groups()
+    path = path.removeprefix("/").removesuffix("/").removesuffix(".git")
+    return f"{host.lower()}/{path}" if host and path else ""
+
+
+def bash_path(path):
+    if os.name == "nt" and path.drive.endswith(":"):
+        temp = os.environ.get("TEMP")
+        if temp and path.is_relative_to(temp):
+            return (Path("/tmp") / path.relative_to(temp)).as_posix()
+        return "/" + path.drive[0].lower() + path.as_posix()[2:]
+    return path.as_posix()
+
+
+def project_source(cwd, logical_directory=None):
+    directory = logical_directory or bash_path(cwd)
+    env = os.environ.copy()
+    if "GIT_CONFIG_KEY_0" not in env:
+        env.pop("GIT_CONFIG_COUNT", None)
+
+    def read(*args):
+        try:
+            return subprocess.check_output(args, cwd=cwd, env=env, stderr=subprocess.DEVNULL,
+                                           encoding="utf-8").rstrip("\n")
+        except (OSError, subprocess.CalledProcessError):
+            return ""
+
+    origin = read("git", "remote", "get-url", "origin")
+    identity = remote_identity(origin)
+    slug = identity or re.sub(r"^(?:ssh|git\+ssh|https?|git)://", "", origin.removesuffix(".git")).split("@", 1)[-1]
+    if not identity:
+        configured = read("git", "config", "--local", "--get", "agentMemory.projectId")
+        if re.fullmatch(r"[a-zA-Z0-9._-]+", configured):
+            identity = "local:" + configured
+        elif re.fullmatch(r"[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+", configured):
+            host, path = configured.split("/", 1)
+            slug = identity = f"{host.lower()}/{path}"
+        else:
+            identity = "directory:" + directory
+    if not slug:
+        root = read("ghq", "root") or read("git", "config", "--get", "ghq.root") or "~/ghq"
+        root = Path(os.path.expanduser(root.partition("\n")[0]))
+        slug = cwd.relative_to(root).as_posix() if cwd != root and cwd.is_relative_to(root) else directory
+    return "projects/" + re.sub(r"[:/\\]", "-", slug) + ".md", identity
+
+
 def project_hashes(identity):
     data = identity.encode()
     blob = f"blob {len(data)}\0".encode() + data
@@ -151,13 +209,19 @@ def startup(mode, snapshot, bodies, project, history):
     def render(*parts, tag="personal-memory"):
         return "\n".join([f"<{tag}>", *header, *(p for p in parts if p), f"</{tag}>\n"])
 
+    def recovery(*args):
+        command = pinned_command(snapshot, *args)
+        if os.name == "nt":
+            return f"Git Bash:\n{command}\nPowerShell:\n{pinned_command(snapshot, *args, powershell=True)}"
+        return command
+
     def fit(parts, tag, size=claude_size, limit=CLAUDE_STARTUP_UNITS):
         output = render(*parts.values(), tag=tag)
         if size(output) <= limit:
             return output
         warnings = {
             path: (f"<personal-memory-warning>{path} は出力上限を超えます。"
-                   f"次のコマンドで全文を取得してください。\n{pinned_command(snapshot, path)}"
+                   f"次のコマンドで全文を取得してください。\n{recovery(path)}\n"
                    "</personal-memory-warning>")
             for path in parts
         }
@@ -172,7 +236,7 @@ def startup(mode, snapshot, bodies, project, history):
                         return output
         return render("<personal-memory-warning>個別の案内が上限を超えます。"
                       "次のコマンドで起動時の決定を取得してください。",
-                      pinned_command(snapshot, "--rules", project or ""), "</personal-memory-warning>", tag=tag)
+                      recovery("--rules", project or ""), "</personal-memory-warning>", tag=tag)
 
     if mode == "startup":
         output = render(*docs.values(), *extra.values(), block)
@@ -202,7 +266,7 @@ def startup(mode, snapshot, bodies, project, history):
         # 並行する hook の片方だけが届く場合があるため、分割時は全文の既読を記録しない。
         delivered = []
         first = ("全体方針 (1/2)。同じ版の続きが届かなければ次のコマンドで全文を取得してください。\n"
-                 + pinned_command(snapshot, "CORE.md"))
+                 + recovery("CORE.md"))
         size = claude_size(render(first)) + 1
         offset = cut = 0
         for line in core.splitlines(keepends=True):
@@ -309,8 +373,28 @@ def send_context(text):
 
 
 def main():
-    mode, slug_path, identity = sys.argv[1:]
-    event = json.load(sys.stdin)
+    mode, *args = sys.argv[1:]
+    via_bash = mode == "--bash"
+    if via_bash:
+        cwd, mode, *args = args
+    else:
+        cwd = Path.cwd()
+    if mode == "--hook":
+        mode, cwd = args
+        if mode not in ("startup", "core", "rules", "project", "lookup", "slug", "history-projects"):
+            raise ValueError("記憶フックの引数を確認してください。")
+        event = json.load(sys.stdin)
+    else:
+        if mode in ("search", "lookup"):
+            if not args or not args[0]:
+                raise ValueError("検索語か文書の相対パスを指定してください。")
+            if not personal.active():
+                raise ValueError("個人記憶 DB がありません。memory-sqlite status で確認してください。")
+        elif mode not in ("slug", "history-projects") or args:
+            raise ValueError("search・lookup・slug・history-projects のいずれかを指定してください。")
+        event = {"prompt": " ".join(args), "memory_lookup_manual": True}
+    logical_directory = os.environ.pop("AGENT_MEMORY_BASH_CWD", None)
+    slug_path, identity = project_source(Path(cwd), logical_directory)
     manual = event.get("memory_lookup_manual", False)
     prompt = event.get("prompt", "")
     identify = mode in ("slug", "history-projects")
@@ -473,7 +557,13 @@ def main():
 
     lines = [f"[記憶検索] 確定済み記憶の語句検索: {len(documents) + len(related)}件一致、本文取得{len(selected)}件。"]
     hook = Path(__file__).resolve().parent.parent / "inject-memory.sh"
-    lookup_command = f"bash {shlex.quote(str(hook))} lookup"
+    command = f"bash {shlex.quote(str(hook))}"
+    if os.name == "nt" and not via_bash:
+        executable = Path(sys.executable).as_posix().replace("'", "''")
+        powershell = f"& '{executable}' -B " + '"$HOME/.agent-shared/hooks/lib/search-memory.py"'
+        if manual:
+            command = powershell
+    lookup_command = f"{command} lookup"
     index_digest = personal.digest(index_content)
     index_version = index_digest[:8]
     index_delivered = False
@@ -502,11 +592,13 @@ def main():
                 for path, _ in oversized:
                     if path == "MEMORY.md":
                         lines.append(f"索引の版: {index_version}")
-                    lines.append(pinned_command(snapshot, path))
+                    lines.append(pinned_command(snapshot, path, powershell=os.name == "nt" and not via_bash))
         else:
             lines.append("語句検索の候補: " + ", ".join(deferred[:MAX_AUTOMATIC_CANDIDATES]))
     if not manual:
-        lines.append(f"文脈に合わせて検索し直すには bash {shlex.quote(str(hook))} search '<検索語>'。")
+        if os.name == "nt":
+            lines.append(f"以下は Git Bash 用です。PowerShell では {powershell} に同じ引数を渡してください。")
+        lines.append(f"文脈に合わせて検索し直すには {command} search '<検索語>'。")
         lines.append(f"取得は {lookup_command} '<相対パスか検索語>'。索引は MEMORY.md。パスは1回{MAX_DOCUMENTS}件まで。")
         if known:
             lines.append("既読は注入記録。本文は会話で確認。")

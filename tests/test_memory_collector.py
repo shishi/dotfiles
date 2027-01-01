@@ -14,6 +14,9 @@ import time
 import unittest
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent-shared/hooks/lib"))
+from git_bash import bash
+
 BIN = Path(__file__).resolve().parents[1] / "agent-shared/bin"
 sys.path.insert(0, str(BIN))
 
@@ -291,10 +294,16 @@ class Activation(Fixture):
         process = subprocess.Popen([sys.executable, BIN / "memory-collector", "watch", "--interval", "1"],
                                    env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
         with ThreadPoolExecutor(1) as pool:
-            def tick():
-                return json.loads(pool.submit(process.stdout.readline).result(15))
+            def tick(*, added=0):
+                deadline = time.monotonic() + 15
+                while (remaining := deadline - time.monotonic()) > 0:
+                    result = json.loads(pool.submit(process.stdout.readline).result(remaining))
+                    if not added or result["added"]:
+                        self.assertEqual(result["added"], added)
+                        return result
+                self.fail("作業履歴の収集結果が届きませんでした。")
             try:
-                self.assertEqual(tick()["added"], 0)
+                tick()
                 self.assertEqual(self.collect("pause-materials")["materials"], "paused")
                 self.assertEqual(self.collect("status")["materials"], "paused")
                 self.write(self.codex, {"type": "session_meta", "payload": {"id": "fresh", "cwd": str(self.repo)}},
@@ -303,12 +312,12 @@ class Activation(Fixture):
                 folder = self.repo / "docs/evidence"
                 folder.mkdir(parents=True)
                 (folder / "new.md").write_text("material")
-                self.assertEqual(tick()["materials"], "paused")
+                self.assertEqual(tick(added=1)["materials"], "paused")
                 self.assertEqual([e[2] for e in self.events()], ["conversation"])
                 self.assertEqual(self.collect("resume-materials")["materials"], "active")
-                self.assertEqual(tick()["materials"], "active")
+                self.assertEqual(tick(added=1)["materials"], "active")
                 self.assertCountEqual([e[2] for e in self.events()], ["conversation", "material"])
-                self.assertEqual(tick()["added"], 0)
+                tick()
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -755,7 +764,7 @@ class Collector(Fixture):
         subprocess.run(["git", "init", "-q", self.repo], env=self.env, check=True)
         self.select_project("archive")
         hook = BIN.parent / "hooks/inject-memory.sh"
-        archive = subprocess.check_output([shutil.which("bash"), hook, "slug"], cwd=self.repo, env=self.env,
+        archive = subprocess.check_output([bash(), hook, "slug"], cwd=self.repo, env=self.env,
                                           stdin=subprocess.DEVNULL, encoding="utf-8").strip()
         self.select_project("current")
         log = self.claude.parents[2] / "demo.jsonl"
@@ -925,7 +934,7 @@ class Collector(Fixture):
         saved = self.events()
         self.assertEqual(self.collect("once")["added"], 0)
         self.assertEqual(self.events(), saved)
-        project = subprocess.check_output([shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", "slug"],
+        project = subprocess.check_output([bash(), BIN.parent / "hooks/inject-memory.sh", "slug"],
                                           cwd=other, env=self.env, stdin=subprocess.DEVNULL, encoding="utf-8").strip()
         result = subprocess.check_output([sys.executable, BIN / "memory-sqlite", "--project", project,
                                           "ingest", "note", "template", new], env=self.env)
@@ -1029,7 +1038,7 @@ class Collector(Fixture):
         archive.write_bytes(zstd.compress(self.claude.read_bytes()))
         self.claude.unlink()
         self.assertEqual(self.collect("once")["added"], 0)
-        hook = [shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh"]
+        hook = [bash(), BIN.parent / "hooks/inject-memory.sh"]
         event = json.dumps({"cwd": str(self.repo), "prompt": "jasmine"})
         output = subprocess.check_output([*hook, "lookup"], input=event, env=self.env, encoding="utf-8")
         self.assertNotIn("jasmine next", output)
@@ -1110,7 +1119,7 @@ class Collector(Fixture):
         self.assertEqual(self.collect("once")["added"], 1)
         sql = [sys.executable, BIN / "memory-sqlite"]
         run(*sql, "init")
-        slug = run(shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", "slug").strip()
+        slug = run(bash(), BIN.parent / "hooks/inject-memory.sh", "slug").strip()
         hits = json.loads(run(*sql, "--project", slug, "search", "jasmine"))
         self.assertEqual([row["body"] for row in hits], ["jasmine"])
         self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "tea"}})
@@ -1132,7 +1141,7 @@ class Collector(Fixture):
         run("git", "-C", self.repo, "config", "agentMemory.projectId", "demo")
         self.write(self.claude, {"type": "assistant", "cwd": str(self.repo), "message": {"content": "jasmine"}})
         self.collect("once")
-        slug = run(shutil.which("bash"), BIN.parent / "hooks/inject-memory.sh", "slug",
+        slug = run(bash(), BIN.parent / "hooks/inject-memory.sh", "slug",
                    input=json.dumps({"cwd": str(self.repo)})).strip()
         self.assertTrue(slug.startswith("repo-"))
         self.assertEqual(self.events(), [(slug, "assistant", "jasmine")])
@@ -1357,6 +1366,19 @@ class Collector(Fixture):
         self.assertEqual(len({e[0] for e in self.events()}), 1)
         self.assertEqual(self.collect("status")["pending"], 0)
         self.assertEqual(self.collect("once")["added"], 0)
+
+    @unittest.skipUnless(os.name == "nt", "Windows の作業履歴収集は Git Bash を必要としない")
+    def test_project_identification_without_msys(self):
+        subprocess.run(["git", "init", "-q", self.repo], check=True, env=self.env)
+        subprocess.run(["git", "-C", self.repo, "remote", "add", "origin", "https://example.org/team/sample.git"],
+                       check=True, env=self.env)
+        self.env["GIT_EXEC_PATH"] = str(self.home / "git/libexec/git-core")
+        self.write(self.codex, {"type": "session_meta", "payload": {"cwd": str(self.repo)}},
+                   {"type": "response_item", "payload": {"type": "message", "role": "user", "content": "依頼"}})
+        self.assertEqual(self.collect("once")["added"], 1)
+        oid = subprocess.check_output(["git", "hash-object", "--stdin"], input=b"example.org/team/sample",
+                                      cwd=self.repo, env=self.env).decode().strip()
+        self.assertEqual(self.events(), [("repo-" + oid, "user", "依頼")])
 
     @unittest.skipUnless(os.name == "nt", "Windows の bash の選び方を確かめる")
     def test_collects_from_checkout_when_another_bash_precedes_git_bash(self):

@@ -47,6 +47,9 @@ hooks = true
 js_repl = false
 memories = false
 
+[history]
+persistence = "none"
+
 [tui]
 copy_on_select = "always"
 status_line = ["model-with-reasoning", "current-dir", "git-branch", "context-remaining"]

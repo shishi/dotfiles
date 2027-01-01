@@ -53,6 +53,7 @@ esac
 mkdir -p "$DOTFILES/agent-shared/hooks/lib"
 cp "$REPO/agent-shared/bin/"{memory-sqlite,memory-decision,memory-collector,memory_*.py} "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/hooks/inject-memory.sh" "$DOTFILES/agent-shared/hooks/"
+cp "$REPO/agent-shared/bin/smudge-claude-settings.py" "$DOTFILES/agent-shared/bin/"
 cp "$REPO/agent-shared/hooks/lib/search-memory.py" "$DOTFILES/agent-shared/hooks/lib/"
 cp "$REPO/agent-shared/hooks/lib/"{git_bash.py,personal_memory.py,personal_sync.py,memory_snapshot.py,memory-secret-pattern.ere} "$DOTFILES/agent-shared/hooks/lib/"
 cat >"$DOTFILES/agent-shared/bin/install-memory-collector.sh" <<'EOF'
@@ -373,6 +374,7 @@ PY
   initial=$(mktemp -d) || exit 1
   trap 'rm -rf "$TMP" "$initial"' EXIT HUP INT TERM
   cp "$REPO/setup.ps1" "$DOTFILES/setup.ps1"
+  cp "$REPO/agent-shared/bin/git-bash.ps1" "$DOTFILES/agent-shared/bin/"
   # ログインシェルにも代役のコマンドを使わせる。ほかの入口はこのファイルを読まない。
   printf 'PATH="%s:$PATH"\n. "$BASH_ENV"\nunset HISTFILE\n' "$TMP/bin" >"$HOME_DIR/.bash_profile"
   cp -a "$TMP/." "$initial/before" || exit 1
@@ -730,6 +732,7 @@ assert "setup links the CLI settings file" resolves_to "$agy_cli/settings.json" 
 assert "setup backs up the previous CLI settings" cmp "$TMP/previous-settings" "$agy_cli/settings.json.back"
 assert "live settings keep local rules, trust and model" jq -e '.model == "example" and .trustedWorkspaces == ["local"] and (.permissions.deny | index("command(local)") != null) and (.permissions.allow | index("command(inspect)") != null)' "$agy_cli/settings.json"
 assert "setup replaces previous modes with shared settings" jq -e '.agentMode == "auto" and .toolPermission == "always-proceed"' "$agy_cli/settings.json"
+assert "setup sets the agy prompt history limit to zero" jq -e '.historySize == 0' "$agy_cli/settings.json"
 assert "CLI history stays local" grep -qx history "$agy_cli/brain/state"
 assert "setup preserves local MCP servers" cmp "$TMP/mcp-original" "$agy_config/mcp_config.json"
 assert "the Antigravity filter is required" test "$(git -C "$DOTFILES" config --bool filter.antigravity-settings.required)" = true
@@ -756,6 +759,7 @@ assert "setup can rerun over a dangling keymap link" run_setup
 assert "rerun preserves local MCP servers" cmp "$TMP/mcp-original" "$agy_config/mcp_config.json"
 assert "rerun removes the old grant when the memory link is replaced" jq -e --arg dir "$memory_path" '.permissions.allow | index("write_file(" + $dir + ")") == null' "$agy_cli/settings.json"
 assert "rerun preserves CLI history" grep -qx history "$agy_cli/brain/state"
+assert "rerun keeps prompt history disabled" jq -e '.historySize == 0' "$agy_cli/settings.json"
 assert "rerun keeps the CLI settings backup" test ! -e "$agy_cli/settings.json.back.1"
 assert "rerun keeps correct Antigravity links without extra backups" test ! -e "$agy_config/hooks.json.back.2"
 assert "rerun keeps the installed kata link without another backup" test ! -e "$agy_config/kata.back.2"

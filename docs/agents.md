@@ -89,11 +89,13 @@ OpenCode は圧縮を開始した会話で次の送信時に履歴の先頭 ID �
 
 `setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks/`・`hooks.json` と `plugins/kata` を個別にリンクします。旧 `plugins/pstack` がシンボリックリンクなら取り除きます。既存のファイルは `.back` に、既存の `plugins/kata` ディレクトリはプラグインの検索対象外にある `~/.gemini/config/kata.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
 
-CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。`brain/` などの履歴は端末に残ります。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
+CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
+
+[入力履歴の保存件数](https://antigravity.google/schemas/v1/settings.json)を `historySize: 0` にしています。CLI は終了時に以前の入力履歴も消します。作業履歴の収集に使う `brain/` の会話ログと `conversation_summaries.db` は残ります。過去の発言や操作は[個人記憶と作業履歴の SQLite](memory-sqlite.md) だけで検索します。SQLite にない情報を元の会話や要約で補いません。
 
 `setup.sh` は以前のセットアップが移行元に付けた書き込み許可だけを取り消します。本人が追加した許可は残します。
 
-Git の clean フィルターは実行モード・権限プリセット・sandbox の設定と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
+Git の clean フィルターは実行モード・権限プリセット・sandbox・入力履歴の保存件数と、共通の許可・拒否ルールを取り込みます。共通ルールを追加するときは、設定と[フィルター](../agent-shared/bin/antigravity-settings-filter.py)の `PUBLIC_RULES` を一緒に更新します。追加したルール、信頼済みの作業場所、モデルやアカウントなどの端末設定は Git の管理外です。フィルターは稼働中の設定を `${XDG_STATE_HOME:-$HOME/.local/state}/antigravity-settings/` に控えます。checkout 時は smudge フィルターが共通設定に端末設定を戻します。
 
 Antigravity は共通指示と [固有の指示](../antigravity/GEMINI.md) を読み、監督と判断に専念します。担当は要件整理・委譲の組み立て・成果とテストの照合・採否・利用者との対話です。調査・作成・編集・確認・受入・検証の実作業は、短くても[委譲の手順](../agent-shared/skills/agent-delegation/SKILL.md)に従って外部の Codex CLI または Claude Code CLI に委譲します。委譲の手順にあるモデル指定は、Antigravity 内部のモデル選択や組み込みサブエージェントではなく、この外部 CLI を起動するときに使います。
 
@@ -222,6 +224,16 @@ Codex で slate を使う場合は、`codex mcp add slate --url "<URL>"` で `[m
 
 Claude Code では、全体方針を `core` が渡します。出力上限を超えるときは、後半を `rules` が話題別の決定と一緒に渡します。プロジェクトの記憶は `project` が渡します。全文が収まらない場合や同じ版の続きが届かない場合は、表示されたコマンドで起動時と同じ版の本文を取得します。
 
+Windows の PowerShell では、次のように検索処理を直接呼びます。`python3` で起動できない場合は、フックに表示された Python の実行ファイルか `python` を使います。
+
+```powershell
+python3 -B "$HOME/.agent-shared/hooks/lib/search-memory.py" search '個人記憶 同期'
+python3 -B "$HOME/.agent-shared/hooks/lib/search-memory.py" lookup MEMORY.md
+python3 -B "$HOME/.agent-shared/hooks/lib/search-memory.py" lookup CORE.md
+```
+
+Git Bash・macOS・Linux では、次のスクリプトが同じ検索処理に引数を渡します。
+
 ```sh
 bash ~/.agent-shared/hooks/inject-memory.sh search '個人記憶 同期'
 bash ~/.agent-shared/hooks/inject-memory.sh lookup MEMORY.md
@@ -311,6 +323,6 @@ Codex は `CODEX_HOME` 配下の `sessions` から子の記録を読みます。
 
 旧フックを読み込んだセッションでは、バックグラウンド作業を完了させてから更新してください。更新後は両 CLI で新しいセッションを開始します。Codex では `/hooks` で変更されたコマンドを確認して信頼し直してください。承認前は記憶検索や監視が動かない場合があります。
 
-Windows では Scoop の Git for Windows が必要です。`bash` だけを指定すると WSL が起動する環境があるため、Claude Code は `CLAUDE_CODE_GIT_BASH_PATH`、Codex は `commandWindows` で Git Bash の実行ファイルを指定します。SSH などから利用する場合は、同じ接続経路で `$HOME/scoop/apps/git/current/bin/bash.exe` と設定のリンク先が開けることを確かめてください。
+Windows では Git for Windows を使います。`bash` だけを指定すると WSL が起動する環境があるため、`git --exec-path` から Git に付属する `bin/bash.exe` を探します。Claude Code にはセットアップ時に `CLAUDE_CODE_GIT_BASH_PATH` で実行ファイルを指定します。Codex の `commandWindows` は `~/.agent-shared/bin/git-bash.ps1` を介して他の OS と同じスクリプトを呼びます。`codex/hooks.json` の変更後は Codex の `/hooks` で対象のコマンドを確認し、信頼し直してください。
 
 Bash 実行前の `pre-tool-use.sh` は、macOS の Claude Code ではサンドボックス内の `gh` がキーチェーンを読めない場合に備えて警告します。Codex では監視用にコマンドの開始を記録します。

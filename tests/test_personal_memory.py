@@ -373,6 +373,14 @@ runpy.run_path(cli, run_name="__main__")
         command = next(line for line in output.splitlines() if revision in line and " --rules " in line)
         self.m.cli("set", "item.0", "--scope", "global", value="Updated.")
         restored = self.cmd(*shlex.split(command))
+        if os.name == "nt":
+            commands = [line for line in output.splitlines() if line.startswith("& ") and revision in line]
+            self.assertEqual(len(commands), 1)
+            for shell in ("powershell.exe", "pwsh.exe"):
+                with self.subTest(shell=shell):
+                    result = self.cmd(shell, "-NoProfile", "-NonInteractive", "-Command", commands[0])
+                    self.assertIn("Rule 99.", result)
+                    self.assertNotIn("Updated.", result)
         for i in range(len(names)):
             self.assertIn(f"Rule {i}.", restored)
         for text in ("Updated.", "Private example.", "Lab only."):
@@ -406,6 +414,8 @@ runpy.run_path(cli, run_name="__main__")
         output = self.hook("startup", input="{}")
         self.assertLessEqual(len(output.encode()), 120000)
         self.assertIn(revision + " shell.md", output)
+        command = next(line for line in output.splitlines() if revision + " shell.md" in line)
+        self.assertIn("x" * 121000, self.cmd(*shlex.split(command)))
         self.assertIn("# Core", output)
         self.assertIn("Use A.", output)
 

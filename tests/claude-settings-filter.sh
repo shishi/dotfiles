@@ -19,6 +19,8 @@ export PYTHONUTF8=0
 
 mkdir -p "$TMP/repo/claude" "$TMP/repo/agent-shared/bin" "$TMP/repo/agent-shared/kata/dist/claude"
 cp "$REPO/agent-shared/bin/clean-claude-settings.py" "$REPO/agent-shared/bin/smudge-claude-settings.py" "$TMP/repo/agent-shared/bin/"
+mkdir -p "$TMP/repo/agent-shared/hooks/lib"
+cp "$REPO/agent-shared/hooks/lib/git_bash.py" "$TMP/repo/agent-shared/hooks/lib/"
 printf 'claude/settings.json filter=claude-settings\n' >"$TMP/repo/.gitattributes"
 git -C "$TMP/repo" init -q -b master
 git -C "$TMP/repo" config user.name Test
@@ -31,6 +33,7 @@ git -C "$TMP/repo" config filter.claude-settings.required true
 cat >"$TMP/repo/claude/settings.json" <<EOF
 {
   "model": "opus",
+  "env": {"CLAUDE_CODE_GIT_BASH_PATH": "old/bash.exe", "KEEP": "yes"},
   "extraKnownMarketplaces": {
     "kata-local": {
       "source": {
@@ -48,6 +51,7 @@ python3 - "$TMP/staged.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert "model" not in d, d
+assert d["env"] == {"KEEP": "yes"}
 path = d["extraKnownMarketplaces"]["kata-local"]["source"]["path"]
 assert not path.startswith("/"), path
 assert path == "../agent-shared/kata/dist/claude", path
@@ -55,15 +59,31 @@ PY
 grep -q '"language": "これは日本語の設定"' "$TMP/staged.json"
 [ "$(tr -cd '\r' <"$TMP/staged.json" | wc -c)" -eq 0 ] || { echo "NG: 改行が CRLF に変わった"; exit 1; }
 grep -q '"model": "opus"' "$TMP/repo/claude/settings.json"
+python3 -B "$TMP/repo/agent-shared/bin/smudge-claude-settings.py" --setup
+cp "$TMP/repo/claude/settings.json" "$TMP/installed"
+python3 -B "$TMP/repo/agent-shared/bin/smudge-claude-settings.py" --setup
+cmp "$TMP/repo/claude/settings.json" "$TMP/installed"
+python3 - "$TMP/installed" <<'PY'
+import json, os, subprocess, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+assert data["env"]["KEEP"] == "yes" and data["model"] == "opus"
+if os.name == "nt":
+    subprocess.run([data["env"]["CLAUDE_CODE_GIT_BASH_PATH"], "-c", 'test -n "$BASH_VERSION"'], check=True)
+PY
 echo "ok: clean drops model and relativizes marketplace paths"
 
 git -C "$TMP/repo" -c user.name=Test -c user.email=test@example.invalid commit -qm initial
 rm "$TMP/repo/claude/settings.json"
 git -C "$TMP/repo" checkout -- claude/settings.json
 python3 - "$TMP/repo/claude/settings.json" <<'PY'
-import json, sys
+import json, os, subprocess, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 assert d.get("model") == "opus", d
+assert d["env"]["KEEP"] == "yes"
+if os.name == "nt":
+    subprocess.run([d["env"]["CLAUDE_CODE_GIT_BASH_PATH"], "-c", 'test -n "$BASH_VERSION"'], check=True)
+else:
+    assert "CLAUDE_CODE_GIT_BASH_PATH" not in d["env"]
 path = d["extraKnownMarketplaces"]["kata-local"]["source"]["path"]
 assert path == "../agent-shared/kata/dist/claude", path
 PY

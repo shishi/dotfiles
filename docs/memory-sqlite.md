@@ -104,7 +104,7 @@ python3 agent-shared/bin/memory-sqlite status
 
 開発メモと Git で追跡しない文書は、個人記憶と同じ DB の `notebooks/<プロジェクト識別子>/` に保存します。内容は同期先にも渡ります。共有できる UTF-8 テキストだけを指定します。既存のファイルは指定したときだけ取り込み、元ファイルは変更しません。Git で追跡していないという理由だけでファイルを取り込むことはありません。
 
-作業対象のリポジトリで `bash ~/.agent-shared/hooks/inject-memory.sh slug` を実行し、以下の `demo` を表示された識別子に置き換えます。新規メモは標準入力から、既存文書は `--file` で指定したファイルから保存します。
+作業対象のリポジトリで、[記憶の検索に使うコマンド](agents.md#記憶) の `search '個人記憶 同期'` を `slug` に置き換えて実行します。以下の `demo` を表示された識別子に置き換えます。新規メモは標準入力から、既存文書は `--file` で指定したファイルから保存します。
 
 ```sh
 printf '%s\n' '次回は復旧手順を確認する。' | python3 ~/.agent-shared/bin/memory-save note --project demo put 引き継ぎ.md

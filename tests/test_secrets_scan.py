@@ -1,10 +1,13 @@
 import os
-import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent-shared/hooks/lib"))
+from git_bash import bash
 
 # 実行したエージェントの印をテストの間だけ消す。個人の git 設定の hook がエージェントの commit として検査しないようにする。
 _AGENT_MARKERS = {}
@@ -22,8 +25,7 @@ def tearDownModule():
 
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER = ROOT / "agent-shared/bin/scan-agent-secrets.sh"
-# Windows では System32 の WSL より PATH 上の Git Bash を優先する。
-BASH = shutil.which("bash") or "bash"
+BASH = bash()
 SECRET = "audit-secret-123456"
 
 

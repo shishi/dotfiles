@@ -30,6 +30,11 @@ def public_settings(settings):
         if settings["enableTerminalSandbox"] is not None and not isinstance(settings["enableTerminalSandbox"], bool):
             raise ValueError("invalid enableTerminalSandbox")
         public["enableTerminalSandbox"] = settings["enableTerminalSandbox"]
+    if "historySize" in settings:
+        size = settings["historySize"]
+        if type(size) is not int or size < -1:
+            raise ValueError("invalid historySize")
+        public["historySize"] = size
     if "permissions" in settings:
         permissions = settings["permissions"]
         if permissions is None:
@@ -57,7 +62,7 @@ def public_settings(settings):
 
 def restore(public, saved):
     result = {key: value for key, value in saved.items()
-              if key not in ("agentMode", "toolPermission", "enableTerminalSandbox", "permissions")}
+              if key not in ("agentMode", "toolPermission", "enableTerminalSandbox", "historySize", "permissions")}
     result.update(public)
     incoming = public.get("permissions") or {}
     permissions = dict(incoming)

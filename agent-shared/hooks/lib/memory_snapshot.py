@@ -5,11 +5,9 @@ import os
 from pathlib import Path
 import re
 import shlex
-import subprocess
 import sys
 
 import personal_memory as personal
-from git_bash import tool
 
 LIB = Path(__file__).resolve().parent
 KEY = r"[a-z0-9][a-z0-9._-]*"
@@ -103,13 +101,25 @@ def decisions(bodies):
     return entries
 
 
+def secret_pattern():
+    pattern = (LIB / "memory-secret-pattern.ere").read_bytes().rstrip(b"\r\n")
+    pattern = pattern.replace(b"[:alnum:]", b"a-zA-Z0-9").replace(b"[:space:]", rb"\s")
+    if not pattern or re.search(rb"\[:[a-z]+:\]", pattern) or b"\n" in pattern:
+        raise ValueError("秘密情報を検査する設定を確認してください。")
+    try:
+        return re.compile(pattern, re.I)
+    except re.error as error:
+        raise ValueError("秘密情報を検査する設定を確認してください。") from error
+
+
+def sensitive(text):
+    # LC_ALL=C の grep と同じく、UTF-8 のバイト数で行ごとに検査する。
+    pattern = secret_pattern()
+    return any(pattern.search(line) for line in text.encode().split(b"\n"))
+
+
 def scan(body):
-    pattern = (LIB / "memory-secret-pattern.ere").read_text().rstrip("\n")
-    if not pattern:
-        raise ValueError("秘密情報を検査する設定が空です")
-    result = subprocess.run([tool("grep"), "-Eiq", "--", pattern], input=body.encode(),
-                            env={**os.environ, "LC_ALL": "C"})
-    if result.returncode != 1:
+    if sensitive(body):
         raise ValueError("秘密情報の可能性または検査失敗のため、本文を出力・保存できません")
 
 
@@ -148,15 +158,21 @@ def startup_content(bodies, project):
     return documents, rules, omitted
 
 
-def pinned_command(snapshot, *args):
+def pinned_command(snapshot, *args, powershell=False):
+    if powershell:
+        def quote(arg):
+            return arg if re.fullmatch(r"[a-zA-Z0-9_./-]+", arg) else "'" + arg.replace("'", "''") + "'"
+
+        script = Path(__file__).resolve().as_posix()
+        return "& " + " ".join(map(quote, [Path(sys.executable).as_posix(), "-B", script, snapshot, *args]))
     return shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), snapshot, *args])
 
 
 if __name__ == "__main__":
     snapshot, *args = sys.argv[1:]
     with personal.connect() as db:
-        if len(args) == 2 and args[0] == "--rules":
-            project = args[1]
+        if args[:1] == ["--rules"] and len(args) <= 2:
+            project = args[1] if len(args) == 2 else ""
             paths = startup_paths(db, snapshot, project, personal.tree(db, snapshot))
             bodies = personal.read(db, snapshot, sorted(paths | {"MEMORY.md"}))
             scan("\n".join([*bodies, *bodies.values()]))

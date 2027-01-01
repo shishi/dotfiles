@@ -1,11 +1,13 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent-shared/hooks/lib"))
+from git_bash import bash
 
 BIN = Path(__file__).resolve().parents[1] / "agent-shared/bin"
 
@@ -39,7 +41,7 @@ class Documents(unittest.TestCase):
         self.assertEqual(json.loads(self.note("search", "NOTEBOOKWORD"))["names"], [name])
         self.assertEqual(json.loads(self.note("list", project="other"))["names"], [])
         hook = BIN.parent / "hooks/inject-memory.sh"
-        self.assertNotIn("開発".encode(), self.command(shutil.which("bash"), hook, "search", "notebookword"))
+        self.assertNotIn("開発".encode(), self.command(bash(), hook, "search", "notebookword"))
         self.command(sys.executable, BIN / "memory-consolidate")
         self.assertEqual(self.note("get", name), data)
         self.assertEqual(self.sql("status")["revision"], saved["revision"])

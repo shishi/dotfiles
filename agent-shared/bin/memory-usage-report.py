@@ -206,7 +206,8 @@ def simple_commands(command):
 
 def mentions_memory(text):
     # Escaped backslashes in script source (C:\\Users\\...) are path separators too.
-    return bool(HISTORICAL_MEMORY_DIR.search(re.sub(r"[\\/]+", "/", text))) or "inject-memory.sh" in text
+    return (bool(HISTORICAL_MEMORY_DIR.search(re.sub(r"[\\/]+", "/", text)))
+            or "inject-memory.sh" in text or "search-memory.py" in text)
 
 
 def historical_git_reads(words):
@@ -228,6 +229,13 @@ def historical_git_reads(words):
 
 
 def memory_command(words):
+    if not words:
+        return None
+    executable = words[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if executable.removesuffix(".exe") in ("python3", "python"):
+        script = words[2:] if words[1:2] == ["-B"] else words[1:]
+        if script and script[0].replace("\\", "/").rsplit("/", 1)[-1] == "search-memory.py":
+            return script[1] if script[1:2] in (["search"], ["lookup"]) else None
     script = words[1:] if words[:1] in (["bash"], ["sh"]) else words
     if not script or script[0].replace("\\", "/").rsplit("/", 1)[-1] != "inject-memory.sh":
         return None

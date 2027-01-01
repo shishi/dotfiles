@@ -8,10 +8,24 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STORE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "claude-settings" / "model.json"
+
+
+def configure_bash(data):
+    if os.name == "nt":
+        sys.path.insert(0, str(REPO_ROOT / "agent-shared/hooks/lib"))
+        from git_bash import bash
+
+        env = data.setdefault("env", {})
+        path = str(bash())
+        if env.get("CLAUDE_CODE_GIT_BASH_PATH") != path:
+            env["CLAUDE_CODE_GIT_BASH_PATH"] = path
+            return True
+    return False
 
 
 def snapshot_model():
@@ -21,6 +35,15 @@ def snapshot_model():
 
 
 def main():
+    if sys.argv[1:] == ["--setup"]:
+        settings = REPO_ROOT / "claude/settings.json"
+        data = json.loads(settings.read_bytes())
+        if configure_bash(data):
+            with tempfile.TemporaryDirectory(dir=settings.parent) as directory:
+                temp = Path(directory) / settings.name
+                temp.write_bytes((json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
+                temp.replace(settings)
+        return 0
     # Windows の標準入出力は文字コードと改行を変えることがあるため、バイト列のまま扱う。
     data = json.loads(sys.stdin.buffer.read())
     model = snapshot_model()
@@ -37,6 +60,7 @@ def main():
                 model = snapshot_model()
     if model is not None:
         data["model"] = model
+    configure_bash(data)
     sys.stdout.buffer.write((json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
     return 0
 

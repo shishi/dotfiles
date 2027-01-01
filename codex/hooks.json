@@ -5,7 +5,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/outward-write-readback.sh",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/outward-write-readback.sh'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/outward-write-readback.sh'; exit $LASTEXITCODE",
             "statusMessage": "投稿された実物を取得中...",
             "timeout": 30,
             "type": "command"
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/task-monitor.sh codex post-bash",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex post-bash'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex post-bash; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -29,7 +29,7 @@
           {
             "additionalContextLimit": 5000,
             "command": "bash ~/.agent-shared/hooks/task-monitor.sh codex post-wait",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex post-wait'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex post-wait; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/task-monitor.sh codex post-followup",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex post-followup'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex post-followup; exit $LASTEXITCODE",
             "timeout": 30,
             "type": "command"
           }
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/task-monitor.sh codex post-close",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex post-close'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex post-close; exit $LASTEXITCODE",
             "timeout": 30,
             "type": "command"
           }
@@ -64,7 +64,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/pre-tool-use.sh codex",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/pre-tool-use.sh codex'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/pre-tool-use.sh' codex; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -75,7 +75,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/task-monitor.sh codex pre-wait",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex pre-wait'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex pre-wait; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -89,7 +89,7 @@
           {
             "additionalContextLimit": 30000,
             "command": "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/inject-memory.sh' '~/.codex/memory'; exit $LASTEXITCODE",
             "timeout": 20,
             "type": "command"
           }
@@ -100,7 +100,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/herdr-skill-nudge.sh",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/herdr-skill-nudge.sh'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/herdr-skill-nudge.sh'; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -111,7 +111,7 @@
           {
             "additionalContextLimit": 30000,
             "command": "bash ~/.agent-shared/hooks/kata-entry.sh codex",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/kata-entry.sh codex'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/kata-entry.sh' codex; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -125,7 +125,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/compaction-recovery.sh codex",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/compaction-recovery.sh codex'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/compaction-recovery.sh' codex; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -138,7 +138,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/task-monitor.sh codex stop",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex stop'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex stop; exit $LASTEXITCODE",
             "statusMessage": "バックグラウンドの作業を確認中...",
             "timeout": 10,
             "type": "command"
@@ -151,7 +151,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/task-monitor.sh codex subagent-start",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex subagent-start'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex subagent-start; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -163,7 +163,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/task-monitor.sh codex subagent-stop",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/task-monitor.sh codex subagent-stop'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/task-monitor.sh' codex subagent-stop; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -176,7 +176,7 @@
           {
             "additionalContextLimit": 30000,
             "command": "bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/inject-memory.sh ~/.codex/memory lookup'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/inject-memory.sh' '~/.codex/memory' lookup; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }
@@ -186,7 +186,7 @@
         "hooks": [
           {
             "command": "bash ~/.agent-shared/hooks/skill-check-note.sh codex",
-            "commandWindows": "& (Join-Path $HOME 'scoop/apps/git/current/bin/bash.exe') -c 'bash ~/.agent-shared/hooks/skill-check-note.sh codex'",
+            "commandWindows": "$ErrorActionPreference = 'Stop'; & (Join-Path $HOME '.agent-shared/bin/git-bash.ps1') -Hook '~/.agent-shared/hooks/skill-check-note.sh' codex; exit $LASTEXITCODE",
             "timeout": 10,
             "type": "command"
           }

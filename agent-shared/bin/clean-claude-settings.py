@@ -33,6 +33,8 @@ def main():
         elif STORE.exists():
             STORE.unlink()
     data.pop("model", None)
+    if "env" in data:
+        data["env"].pop("CLAUDE_CODE_GIT_BASH_PATH", None)
     base = (REPO_ROOT / "claude").resolve()
     for entry in (data.get("extraKnownMarketplaces") or {}).values():
         source = entry.get("source") or {}

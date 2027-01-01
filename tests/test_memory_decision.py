@@ -1,16 +1,17 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent-shared/hooks/lib"))
+from git_bash import bash
+
 CLI = Path(__file__).resolve().parents[1] / "agent-shared/bin/memory-decision"
-# Windows は shebang を読まず、CreateProcess は PATH より System32 の bash.exe(WSL)を先に選ぶ。
-BASH = shutil.which("bash") or "bash"
+BASH = bash()
 SQLITE = CLI.with_name("memory-sqlite")
 KEY = "shell.choice"
 MARK = f"<!-- decision: {KEY} -->\n"
