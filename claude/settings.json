@@ -23,6 +23,14 @@
   },
   "includeCoAuthoredBy": false,
   "permissions": {
+    "deny": [
+      "Read(~/.claude/history.jsonl)",
+      "Read(~/.codex/history.jsonl)",
+      "Read(~/.codex/session_index.jsonl)",
+      "Read(~/.codex/archived_sessions/**)",
+      "Read(~/.codex/memories/**)",
+      "Read(~/.claude/projects/*/memory/**)"
+    ],
     "allow": [
       "Bash(wsl.exe -e bash -lc *busctl*)",
       "Bash(serena)",
