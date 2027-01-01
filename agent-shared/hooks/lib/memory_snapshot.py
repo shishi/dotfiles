@@ -120,13 +120,50 @@ def decision_paths(index):
             and not path.startswith(("archives/", "notebooks/"))}
 
 
-def pinned_command(snapshot, path):
-    return shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), snapshot, path])
+def startup_paths(db, snapshot, project, paths):
+    rows = db.execute(
+        "SELECT DISTINCT path FROM decisions WHERE revision=? AND scope IN ('global',?)",
+        (snapshot, file_scope(project) if project else "global"))
+    return {path for path, in rows} | ({"CORE.md", project} & paths.keys())
+
+
+def startup_content(bodies, project):
+    scopes = {"global"}
+    if project:
+        scopes.add(file_scope(project))
+    indexed = decision_paths(bodies["MEMORY.md"])
+    sources = {path: body for path, body in bodies.items() if path in indexed}
+    documents = {path: bodies[path] for path in ("CORE.md", project) if path in bodies}
+    omitted = {}
+    blocks = {}
+    for entry in decisions(sources).values():
+        if entry.scope in scopes:
+            blocks.setdefault(entry.path, []).append(f"［{entry.scope} / {entry.key}］\n{entry.value}")
+        elif entry.path in documents:
+            omitted.setdefault(entry.path, set()).update(range(entry.start, entry.end))
+    for path, indices in omitted.items():
+        lines = documents[path].splitlines(keepends=True)
+        documents[path] = "".join(line for i, line in enumerate(lines) if i not in indices)
+    rules = {path: "## 決定の抜粋 (" + path + ")\n" + "\n".join(items) for path, items in blocks.items()}
+    return documents, rules, omitted
+
+
+def pinned_command(snapshot, *args):
+    return shlex.join([sys.executable, "-B", str(Path(__file__).resolve()), snapshot, *args])
 
 
 if __name__ == "__main__":
-    snapshot, path = sys.argv[1:]
+    snapshot, *args = sys.argv[1:]
     with personal.connect() as db:
-        text = personal.read(db, snapshot, [path])[path]
+        if len(args) == 2 and args[0] == "--rules":
+            project = args[1]
+            paths = startup_paths(db, snapshot, project, personal.tree(db, snapshot))
+            bodies = personal.read(db, snapshot, sorted(paths | {"MEMORY.md"}))
+            scan("\n".join([*bodies, *bodies.values()]))
+            _, rules, _ = startup_content(bodies, project)
+            text = "\n".join(rules.values()) + "\n"
+        else:
+            path, = args
+            text = personal.read(db, snapshot, [path])[path]
     scan(text)
     sys.stdout.buffer.write(text.encode())

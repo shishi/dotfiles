@@ -2,7 +2,7 @@
   "config": "settings.json",
   "helpers": ["lib/detect-wrapped-gh.py", "lib/run-judge.py", "lib/task-monitor-wintree.ps1"],
   "features": {
-    "startup": ["SessionStart core", "SessionStart project"],
+    "startup": ["SessionStart core", "SessionStart rules", "SessionStart project"],
     "lookup": ["UserPromptSubmit lookup"],
     "skill": ["UserPromptSubmit claude"],
     "kata": ["SessionStart:startup|clear|compact claude 1", "SessionStart:startup|clear|compact claude 2"],

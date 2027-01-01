@@ -175,6 +175,12 @@
           },
           {
             "type": "command",
+            "command": "bash ~/.agent-shared/hooks/inject-memory.sh rules",
+            "timeout": 10,
+            "statusMessage": "補足の個人ルールを読み込み中..."
+          },
+          {
+            "type": "command",
             "command": "bash ~/.agent-shared/hooks/inject-memory.sh project",
             "timeout": 10,
             "statusMessage": "プロジェクトの記憶を読み込み中..."

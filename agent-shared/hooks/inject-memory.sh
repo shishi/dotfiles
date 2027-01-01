@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # SessionStart は索引・CORE・プロジェクト、UserPromptSubmit は索引と検索候補を渡す。
-# Claude の SessionStart は core と project に分ける。索引は project の出力に収まれば起動時に渡す。
 # 既に信頼された hook の第 1 引数は読み飛ばす。
 set -u
 case "${1:-}" in */memory|*\\memory) shift ;; esac
 mode="${1:-startup}"
 case "$mode" in
   search) [ "$#" -gt 1 ] && [ -n "$2" ] || { echo "検索語を指定してください。" >&2; exit 2; } ;;
-  startup|core|project|lookup|slug|history-projects) ;;
+  startup|core|rules|project|lookup|slug|history-projects) ;;
   *) exit 2 ;;
 esac
 manual=false
