@@ -6,7 +6,7 @@ REPO="$(pwd -P)"
 fail() { echo "NG: $*" >&2; exit 1; }
 
 python3 agent-shared/bin/skill-sources.py >/dev/null
-for source_file in {agent-shared,standalone}/skills/*.skill-source; do
+for source_file in agent-shared/skills/*.skill-source; do
   [[ -f "$source_file" ]] || continue
   skill_dir=${source_file%.skill-source}
   while IFS=$'\t' read -r target scope url || [[ -n "$target" ]]; do

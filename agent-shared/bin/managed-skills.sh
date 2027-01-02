@@ -192,16 +192,60 @@ prune_managed() {
   done
 }
 
+sync_unslop() (
+  local path="$1" repo="$2" selector="$3" staging skill
+  [ ! -L "$path" ] || exit 1
+  staging="$(mktemp -d "$SKILLS_ROOT/.managed-skills-install.XXXXXX")" || exit 1
+  trap 'rm -rf "$staging"' EXIT
+  skill="$staging/unslop"
+  export GH_PROMPT_DISABLED=1
+
+  # gh skill update は導入済みの配布元を使うため、旧版からの移行時は新規に取得する。
+  if [ -f "$path/SKILL.md" ] && grep -Fq "github-repo: https://github.com/$repo" "$path/SKILL.md"; then
+    mkdir "$skill" && cp "$path/SKILL.md" "$skill/" || exit 1
+    gh skill update unslop --dir "$staging" --all || exit 1
+  else
+    gh skill install "$repo" "$selector" --dir "$staging" || exit 1
+  fi
+
+  # Claude Code の自動呼び出しを許可する。本文中の設定例は残す。
+  awk '
+    NR == 1 && !/^---\r?$/ { exit 1 }
+    /^---\r?$/ { delimiters++ }
+    delimiters == 1 && /^disable-model-invocation:[[:space:]]+true[[:space:]]*$/ { next }
+    { print }
+    END { if (delimiters < 2) exit 1 }
+  ' "$skill/SKILL.md" >"$staging/ready" || exit 1
+  mv "$staging/ready" "$skill/SKILL.md" || exit 1
+  cp "$SKILLS_ROOT/unslop.LICENSE" "$skill/LICENSE" || exit 1
+  if [ -d "$path" ]; then
+    mv "$skill/LICENSE" "$skill/SKILL.md" "$path/"
+  else
+    : >"$skill/$MARKER" && mv "$skill" "$path"
+  fi
+)
+
 sync_one() { # $1=name, $2=repo, $3=selector, $4=root (省略時は共有プール)
   local name="$1" repo="$2" selector="$3" root="${4:-$SKILLS_ROOT}" path staging
   path="$root/$name"
   [ -d "$root" ] || mkdir -p "$root" || return 1
 
-  if [ -e "$path" ] || [ -L "$path" ]; then
-    if ! manager_owns_skill "$path"; then
-      warn "$path already exists and is not manager-owned"
-      return 1
+  if { [ -e "$path" ] || [ -L "$path" ]; } && ! manager_owns_skill "$path"; then
+    warn "$path already exists and is not manager-owned"
+    return 1
+  fi
+  if [ "$repo/$selector" = cursor/plugins/pstack/skills/unslop/SKILL.md ]; then
+    local existing=no
+    [ ! -d "$path" ] || existing=yes
+    sync_unslop "$path" "$repo" "$selector" || { warn "could not sync $name"; return 1; }
+    if [ "$existing" = yes ]; then
+      updated=$((updated + 1))
+    else
+      installed=$((installed + 1))
     fi
+    return 0
+  fi
+  if [ -e "$path" ] || [ -L "$path" ]; then
     if GH_PROMPT_DISABLED=1 gh skill update "$name" --dir "$root" --all; then
       : >"$path/$MARKER"
       updated=$((updated + 1))

@@ -2,4 +2,4 @@
 deslop	cursor/plugins	cursor-team-kit/skills/deslop/SKILL.md	claude,codex
 grill-with-docs	mattpocock/skills	skills/engineering/grill-with-docs	claude,codex
 grilling	mattpocock/skills	skills/productivity/grilling	claude,codex
-unslop	shishi/dotfiles	standalone/skills/unslop/SKILL.md	claude,codex
+unslop	cursor/plugins	pstack/skills/unslop/SKILL.md	claude,codex

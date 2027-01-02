@@ -95,7 +95,7 @@ setup_changes() {
     agent-shared/bin/memory-sqlite 'agent-shared/bin/memory_*.py' agent-shared/hooks/lib/personal_memory.py \
     tests/setup-home-links.sh tests/setup-emacs-clone.sh tests/setup-ssh-fixture.sh tests/install-memory-collector.sh
 }
-skill_dirs=(agent-shared/skills standalone/skills claude/skills codex/skills)
+skill_dirs=(agent-shared/skills claude/skills codex/skills)
 if setup_changes || hook_changes || staged "${skill_dirs[@]}" docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
   snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
   trap 'rm -rf "$snapshot"' EXIT

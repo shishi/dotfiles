@@ -183,7 +183,7 @@ checkout・merge ではセットアップ時に Git の管理領域に配置し�
 `setup.sh` は GitHub から `deslop` と `unslop` を個別に取得します。Claude Code・Codex・Antigravity・OpenCode はそれぞれ `agent-shared/skills/` の同じファイルを読みます。製品別の生成や旧プラグインの導入は不要です。
 
 - `deslop` は `cursor/plugins` の `cursor-team-kit/skills/deslop/SKILL.md` を使います。
-- `unslop` は `shishi/dotfiles` の[共通版](../standalone/skills/unslop/SKILL.md)を使います。Claude Code からも自動で呼び出せるように、上流版の `disable-model-invocation: true` を外しています。更新時は配布用の `standalone/skills/unslop/` と[出典](../standalone/skills/unslop.skill-source)を確認し、[ライセンス](../standalone/skills/unslop/LICENSE)を同梱します。
+- `unslop` は [cursor/plugins の原文](https://github.com/cursor/plugins/blob/main/pstack/skills/unslop/SKILL.md) を単体で取得します。導入・更新時に Claude Code の自動呼び出しを禁止する `disable-model-invocation: true` を冒頭の設定から外し、[ライセンス](../agent-shared/skills/unslop.LICENSE)を添えます。旧配布版は取得に成功してから置き換えます。
 
 既存環境では GitHub から変更を取得した後、`bash setup.sh` でスキルと Git フックを更新します。旧 `agent-shared/skills/unslop/` に通常の補助ファイルだけが残っていれば、セットアップがフォルダーごと `~/.agent-shared/unslop.back` に退避してから共通版を導入します。退避先が使用中なら末尾に連番を付けます。個人の `SKILL.md` やシンボリックリンク、別の Git リポジトリがある場合は、そのまま残して共通版の導入を見送ります。
 

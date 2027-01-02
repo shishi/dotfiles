@@ -108,12 +108,37 @@ run_manager() {
   bash "$DOTFILES/agent-shared/bin/managed-skills.sh" "$@" >"$TMP/output" 2>&1
 }
 
+mkdir -p "$POOL/unslop"
+printf 'license\n' >"$POOL/unslop.LICENSE"
+: >"$POOL/unslop/.dotfiles-managed-skill"
+printf 'keep\n' >"$POOL/unslop/notes"
+cat >"$TMP/previous" <<'EOF'
+---
+metadata:
+    github-path: standalone/skills/unslop
+    github-repo: https://github.com/shishi/dotfiles
+name: unslop
+---
+old
+EOF
+cp "$TMP/previous" "$POOL/unslop/SKILL.md"
+printf 'unslop\tcursor/plugins\tpstack/skills/unslop/SKILL.md\tclaude,codex\n' >>"$DOTFILES/agent-shared/managed-skills.tsv"
+if FAKE_GH_PARTIAL_ONCE=unslop FAKE_GH_FAILED_ONCE="$TMP/failed-migration" run_manager sync; then
+  ng "migration reports download failure"
+fi
+assert "a failed migration keeps unslop usable" cmp "$TMP/previous" "$POOL/unslop/SKILL.md"
+run_manager sync || ng "retry migration"
+assert "unslop migrates to the upstream repository" grep -Fq 'github-repo: https://github.com/cursor/plugins' "$POOL/unslop/SKILL.md"
+assert "migration retains unrelated files" grep -Fxq keep "$POOL/unslop/notes"
+assert "migration installs the license" cmp "$POOL/unslop.LICENSE" "$POOL/unslop/LICENSE"
+run_manager remove unslop || ng "unslop fixture cleanup"
+
 mkdir -p "$DOTFILES/claude/skills/formatter"
 : >"$DOTFILES/claude/skills/formatter/.dotfiles-managed-skill"
 if run_manager add example/skills formatter; then
   assert "add defaults to both agents" test "$(tail -n 1 "$DOTFILES/agent-shared/managed-skills.tsv")" = $'formatter\texample/skills\tformatter\tclaude,codex'
   assert "add installs into the shared pool" test -f "$POOL/formatter/.dotfiles-managed-skill"
-  assert "install runs without interactive prompts" grep -q $'^skill install .*\tprompt=1$' "$FAKE_GH_CALLS"
+  assert "install runs without interactive prompts" grep -q $'^skill install example/skills formatter .*\tprompt=1$' "$FAKE_GH_CALLS"
   mv "$POOL/formatter/SKILL.md" "$TMP/formatter.md"
   run_manager list || ng "list completes with a partially installed skill"
   assert "list requires a managed marker and skill body" grep -Fq $'\tshared=missing' "$TMP/output"

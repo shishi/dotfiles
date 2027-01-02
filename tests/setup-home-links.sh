@@ -109,6 +109,7 @@ for skill in agent-delegation review-gate; do
   mkdir -p "$DOTFILES/agent-shared/skills/$skill"
   cp "$REPO/agent-shared/skills/$skill/SKILL.md" "$DOTFILES/agent-shared/skills/$skill/" || exit 1
 done
+cp "$REPO/agent-shared/skills/unslop.LICENSE" "$DOTFILES/agent-shared/skills/" || exit 1
 cp -R "$REPO/agent-shared/skills/kata" "$DOTFILES/agent-shared/skills/" || exit 1
 cp "$REPO/agent-shared/bin/kata-record.py" "$DOTFILES/agent-shared/bin/" || exit 1
 instruction_paths=(codex/AGENTS.md claude/CLAUDE.md opencode/AGENTS.md)
@@ -237,16 +238,20 @@ case "${1:-} ${2:-}" in
     case "$name" in */SKILL.md) name="$(basename "$(dirname "$name")")" ;; *) name="$(basename "$name")" ;; esac
     dest=""
     while [ $# -gt 0 ]; do [ "$1" = --dir ] && dest=$2; shift; done
-    if [ "$repo" = shishi/dotfiles ] && [ "$name" = unslop ]; then
-      exec cp -R "$FAKE_GH_UNSLOP" "$dest/$name"
-    fi
     mkdir -p "$dest/$name"
+    if [ "$repo" = cursor/plugins ] && [ "$name" = unslop ]; then
+      cp "$FAKE_GH_UNSLOP" "$dest/$name/SKILL.md"
+      exit $?
+    fi
     printf -- '---\nname: %s\ndescription: synced\n---\n' "$name" >"$dest/$name/SKILL.md"
     exit 0 ;;
   "skill update")
     name=$3; dest=""
     while [ $# -gt 0 ]; do [ "$1" = --dir ] && dest=$2; shift; done
     if [ "${FAKE_GH_UPDATE:-}" = yes ]; then
+      if [ "$name" = unslop ]; then
+        cp "$FAKE_GH_UNSLOP" "$dest/$name/SKILL.md" || exit 1
+      fi
       printf 'updated\n' >>"$dest/$name/SKILL.md"
     fi
     exit 0 ;;
@@ -255,7 +260,18 @@ exit 1
 EOF
 chmod +x "$TMP/bin/gh"
 export FAKE_GH_CALLS="$TMP/gh-calls"
-export FAKE_GH_UNSLOP="$REPO/standalone/skills/unslop"
+export FAKE_GH_UNSLOP="$TMP/upstream.md"
+cat >"$FAKE_GH_UNSLOP" <<'EOF'
+---
+disable-model-invocation: true
+metadata:
+    github-path: pstack/skills/unslop
+    github-repo: https://github.com/cursor/plugins
+name: unslop
+---
+Body example:
+disable-model-invocation: true
+EOF
 
 mkdir -p "$DOTFILES/wezterm" "$DOTFILES/ghostty" "$TMP/emacs"
 git -C "$TMP/emacs" init -q || exit 1
@@ -623,14 +639,15 @@ check_shared_skills() {
       END { if (!closed) exit 1 }
     ' "$DOTFILES/agent-shared/skills/$name/SKILL.md"
   done
-  assert "$phase includes the unslop license" cmp "$REPO/standalone/skills/unslop/LICENSE" "$unslop/LICENSE"
+  assert "$phase includes the unslop license" cmp "$REPO/agent-shared/skills/unslop.LICENSE" "$unslop/LICENSE"
   assert "$phase preserves files left by the old unslop" grep -Fxq 'personal note' "$HOME_DIR/.agent-shared/unslop.back.1/notes.md"
 }
 check_shared_skills install
 assert "setup fetches grill-with-docs from its upstream path" grep -Fq 'skill install mattpocock/skills skills/engineering/grill-with-docs --dir ' "$FAKE_GH_CALLS"
 assert "setup fetches standalone deslop" grep -Fq 'skill install cursor/plugins cursor-team-kit/skills/deslop/SKILL.md --dir ' "$FAKE_GH_CALLS"
-assert "setup fetches standalone unslop" grep -Fq 'skill install shishi/dotfiles standalone/skills/unslop/SKILL.md --dir ' "$FAKE_GH_CALLS"
-assert "setup installs the standalone unslop instructions" cmp "$REPO/standalone/skills/unslop/SKILL.md" "$unslop/SKILL.md"
+assert "setup fetches standalone unslop" grep -Fq 'skill install cursor/plugins pstack/skills/unslop/SKILL.md --dir ' "$FAKE_GH_CALLS"
+sed '2d' "$FAKE_GH_UNSLOP" >"$TMP/expected-unslop"
+assert "setup keeps the upstream metadata and body" cmp "$TMP/expected-unslop" "$unslop/SKILL.md"
 home_git example.private local || exit 1
 assert "global Git writes stay outside dotfiles" test -z "$(git config --file "$git_source" --get example.private)"
 assert "container setup skips migration" test ! -e "$HOME_DIR/.local/state/agent-memory/personal.active"
@@ -657,6 +674,8 @@ assert "failure does not activate" test ! -e "$state/personal.active"
 rm "$MEMORY_DIR/local"
 FAKE_GH_UPDATE=yes assert "setup succeeds" run_setup
 check_shared_skills resync
+printf 'updated\n' >>"$TMP/expected-unslop"
+assert "updates keep the upstream metadata and body" cmp "$TMP/expected-unslop" "$unslop/SKILL.md"
 for name in deslop unslop grill-with-docs; do
   assert "setup updates $name on rerun" grep -Fxq updated "$DOTFILES/agent-shared/skills/$name/SKILL.md"
 done

@@ -98,7 +98,6 @@ def generate(root):
                 deployments.setdefault(row, set()).add(deployment)
 
     scan(root / "agent-shared" / "skills", "shared")
-    scan(root / "standalone" / "skills", "shared")
     for product in ("claude", "codex"):
         scan(root / product / "skills", product)
     return HEADER + "".join(
