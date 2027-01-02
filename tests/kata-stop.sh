@@ -6,22 +6,26 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work" TASK_MONITOR_STATE_DIR="$work/state" KATA_EVENTS="$work/events.jsonl"
 export CODEX_HOME="$work/codex"
-record() { python3 "$root/agent-shared/kata/scripts/kata-record.py" --json "$1" >/dev/null; }
+mkdir "$work/bin"
+cp -P "$root/agent-shared/bin/kata-record.py" "$work/bin/"
+cp -R "$root/agent-shared/hooks" "$work/"
+record() { python3 "$work/bin/kata-record.py" --json "$1" >/dev/null; }
 stop() {
   jq -cn --arg sid "$2" '{session_id:$sid,hook_event_name:"Stop",background_tasks:[]}' |
-    bash "$root/agent-shared/hooks/task-monitor.sh" "$1" stop
+    bash "$work/hooks/task-monitor.sh" "$1" stop
 }
 record '{"harness":"codex","session_id":"test","run_id":"old","playbook":"feature","status":"running","required_checks":["legacy"]}'
 test -z "$(stop codex test)"
 test -z "$(stop claude test)"
 for agent in agy opencode; do
-  test -z "$(echo '{"session_id":"test"}' | bash "$root/agent-shared/hooks/task-monitor.sh" "$agent" pending)"
+  test -z "$(echo '{"session_id":"test"}' | bash "$work/hooks/task-monitor.sh" "$agent" pending)"
 done
-record '{"harness":"codex","session_id":"test","run_id":"switch","playbook":"kata","status":"running","required_checks":["startup","collect"]}'
+KATA_VERSION=legacy KATA_UPSTREAM_COMMIT=legacy record '{"harness":"codex","session_id":"test","run_id":"switch","playbook":"kata","status":"running","required_checks":["startup","collect"]}'
+jq -es '.[-1] | .run_id=="switch" and (has("kata_version") | not) and (has("upstream_commit") | not)' "$KATA_EVENTS"
 record '{"session_id":"other","run_id":"question","playbook":"investigation","status":"running"}'
 out=$(stop codex other)
 test -z "$out"
-recoverable() { python3 "$root/agent-shared/kata/scripts/kata-record.py" --recoverable "$1"; }
+recoverable() { python3 "$work/bin/kata-record.py" --recoverable "$1"; }
 recoverable other | jq -es '.[0].run_id=="question"'
 record '{"run_id":"question","status":"blocked"}'
 out=$(recoverable other)
@@ -54,7 +58,7 @@ echo '{"session_id":"waiting"}' | bash "$root/agent-shared/hooks/skill-check-not
 stop codex waiting | jq -es '.[0].decision=="block"'
 stop codex test | jq -e -s 'length==1 and .[0].decision=="block" and (.[0].reason | contains("collect"))'
 for agent in agy opencode; do
-  echo '{"session_id":"test"}' | bash "$root/agent-shared/hooks/task-monitor.sh" "$agent" pending | grep -q collect
+  echo '{"session_id":"test"}' | bash "$work/hooks/task-monitor.sh" "$agent" pending | grep -q collect
 done
 printf 'startup ok\n' > "$work/start"
 printf 'collect ok\n' > "$work/collect"

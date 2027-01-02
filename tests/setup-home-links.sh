@@ -78,8 +78,11 @@ echo local >"$agy_config/plugins/local/state"
 cp -R "$REPO/antigravity" "$DOTFILES/"
 (cd "$TMP" && HOME="$HOME_DIR" bash "$REPO/agent-shared/bin/clean-antigravity-settings.sh" <"$DOTFILES/antigravity/settings.json") >"$TMP/public-settings.json" || exit 1
 cp "$TMP/public-settings.json" "$DOTFILES/antigravity/settings.json"
-mkdir -p "$DOTFILES/agent-shared/kata/dist"
-cp -R "$REPO/agent-shared/kata/dist/antigravity" "$DOTFILES/agent-shared/kata/dist/"
+mkdir -p "$DOTFILES/agent-shared/kata/dist/antigravity" "$agy_config/plugins/pstack"
+echo previous >"$agy_config/plugins/pstack/state"
+mkdir -p "$HOME_DIR/.claude/plugins" "$HOME_DIR/.codex/plugins/cache/kata-codex/kata/0.1/skills/setup-kata"
+printf '%s\n' '{"version":2,"plugins":{"kata@kata-local":[],"other@local":[]}}' >"$HOME_DIR/.claude/plugins/installed_plugins.json"
+echo legacy >"$HOME_DIR/.codex/plugins/cache/kata-codex/kata/0.1/skills/setup-kata/SKILL.md"
 for harness in claude codex; do
   printf 'echo legacy >>"$HOME/legacy-%s-kata"\n' "$harness" >"$DOTFILES/agent-shared/bin/kata-$harness-install.sh"
 done
@@ -107,13 +110,11 @@ for skill in agent-delegation review-gate; do
   cp "$REPO/agent-shared/skills/$skill/SKILL.md" "$DOTFILES/agent-shared/skills/$skill/" || exit 1
 done
 cp -R "$REPO/agent-shared/skills/kata" "$DOTFILES/agent-shared/skills/" || exit 1
-mkdir -p "$DOTFILES/agent-shared/kata/scripts" "$DOTFILES/agent-shared/kata/dist/claude/skills/unslop"
-cp "$REPO/agent-shared/kata/scripts/kata-record.py" "$DOTFILES/agent-shared/kata/scripts/" || exit 1
-cp "$REPO/agent-shared/kata/dist/claude/skills/unslop/SKILL.md" "$DOTFILES/agent-shared/kata/dist/claude/skills/unslop/" || exit 1
+cp -R "$REPO/agent-shared/skills/unslop" "$DOTFILES/agent-shared/skills/" || exit 1
+cp "$REPO/agent-shared/bin/kata-record.py" "$DOTFILES/agent-shared/bin/" || exit 1
 instruction_paths=(codex/AGENTS.md claude/CLAUDE.md opencode/AGENTS.md)
 reviewer_paths=(antigravity/plugins/dotfiles-reviewers/agents/{correctness-reviewer,spec-scope-reviewer}.md)
-workflow_paths=(agent-shared/bin/kata-record.py agent-shared/skills/kata/references/unslop.md)
-for path in "${instruction_paths[@]}" "${reviewer_paths[@]}" "${workflow_paths[@]}"; do
+for path in "${instruction_paths[@]}"; do
   case "$(uname -s)" in
     MINGW* | MSYS*)
       if [ -L "$REPO/$path" ]; then
@@ -125,7 +126,6 @@ for path in "${instruction_paths[@]}" "${reviewer_paths[@]}" "${workflow_paths[@
       git -C "$DOTFILES" update-index --add --cacheinfo "120000,$oid,$path" || exit 1
       ;;
     *)
-      case "$path" in antigravity/* | agent-shared/skills/*) continue ;; esac
       cp -P "$REPO/$path" "$DOTFILES/$path" || exit 1
       ;;
   esac
@@ -735,7 +735,12 @@ done
 assert "collection boundary survives setup" test "$baseline" = "$(since)"
 assert "compatibility link resolves to shared tools" resolves_to "$HOME_DIR/.agents" "$HOME_DIR/.agent-shared"
 assert "setup exposes the shared validation recorder" env HOME="$HOME_DIR" python3 "$HOME_DIR/.agent-shared/bin/kata-record.py" --help
-assert "setup exposes the shared workflow's writing instructions" cmp "$HOME_DIR/.agent-shared/skills/kata/references/unslop.md" "$DOTFILES/agent-shared/kata/dist/claude/skills/unslop/SKILL.md"
+assert "setup exposes standalone unslop" cmp "$HOME_DIR/.agent-shared/skills/unslop/SKILL.md" "$REPO/agent-shared/skills/unslop/SKILL.md"
+assert "setup exposes standalone deslop" test -f "$HOME_DIR/.agent-shared/skills/deslop/SKILL.md"
+assert "Claude keeps unrelated registrations" jq -e '.plugins == {"other@local":[]}' "$HOME_DIR/.claude/plugins/installed_plugins.json"
+assert "Codex cannot discover cached setup-kata" test ! -e "$HOME_DIR/.codex/plugins/cache/kata-codex"
+assert "Antigravity retires pstack" test ! -e "$agy_config/plugins/pstack"
+assert "Antigravity keeps previous pstack data" grep -qx previous "$agy_config/pstack.back/state"
 assert "Antigravity uses shared instructions" directly_links_to "$agy_config/AGENTS.md" "$DOTFILES/agent-shared/AGENTS.md"
 assert "Antigravity hook adapter is linked" resolves_to "$agy_config/hooks" "$DOTFILES/antigravity/hooks"
 for file in GEMINI.md hooks.json skills.json; do
@@ -769,7 +774,7 @@ assert "setup preserves the earlier kata backup" grep -qx previous-backup "$agy_
 assert "setup retires the old plugin path" test ! -e "$agy_config/plugins/kata"
 assert "the linked plugin has no legacy workflow skill" test ! -e "$agy_config/plugins/dotfiles-reviewers/skills/kata-mode/SKILL.md"
 for path in "${reviewer_paths[@]}"; do
-  assert "Antigravity can read ${path##*/}" cmp "$agy_config/${path#antigravity/}" "$DOTFILES/agent-shared/kata/dist/antigravity/agents/${path##*/}"
+  assert "Antigravity can read ${path##*/}" cmp "$agy_config/${path#antigravity/}" "$REPO/$path"
 done
 assert "setup preserves other Antigravity plugins" grep -qx local "$agy_config/plugins/local/state"
 assert "setup synchronizes managed external skills" grep -q '^skill --help$' "$FAKE_GH_CALLS"
@@ -975,12 +980,12 @@ rm -f "$TMP/other-codex/hooks.json"
 ln -s "$TMP/custom-codex-hooks.json" "$TMP/other-codex/hooks.json" || exit 1
 CLAUDE_CONFIG_DIR="$TMP/custom-home2" run_setup "$MEMORY_DIR" true || { cat "$TMP/setup.log"; exit 1; }
 assert "setup preserves a custom herdr link in a custom claude home" grep -Fxq 'custom profile herdr' "$TMP/custom-home2/skills/herdr-app/SKILL.md"
-assert "setup disables only the legacy plugin in a custom Claude home" \
-  jq -e '.model == "sonnet" and .enabledPlugins == {"kata@kata-local": false, "other@local": true}' "$TMP/custom-home2/settings.json"
+assert "setup removes only the legacy plugin in a custom Claude home" \
+  jq -e '.model == "sonnet" and .enabledPlugins == {"other@local": true}' "$TMP/custom-home2/settings.json"
 assert "setup preserves the custom Claude settings link" resolves_to "$TMP/custom-home2/settings.json" "$TMP/custom-claude-settings.json"
 assert "setup preserves the custom Codex settings link" resolves_to "$TMP/other-codex/config.toml" "$TMP/custom-codex-config.toml"
 assert "setup preserves the custom Codex hooks link" resolves_to "$TMP/other-codex/hooks.json" "$TMP/custom-codex-hooks.json"
-assert "setup disables only the legacy plugin in a custom Codex home" \
+assert "setup removes only the legacy plugin in a custom Codex home" \
   diff -u <(cat <<'TOML'
 model = "local"
 # Keep this comment.
@@ -988,9 +993,6 @@ developer_instructions = '''
 [plugins."kata@kata-codex"]
 enabled = true
 '''
-
-[plugins."kata@kata-codex"]
-enabled = false
 
 [plugins."other@local"]
 enabled = true
@@ -1012,11 +1014,10 @@ cat >"$TMP/custom-codex-config.toml" <<'TOML'
 "kata@kata-codex" = { enabled = true }
 TOML
 CLAUDE_CONFIG_DIR="$TMP/custom-home2" run_setup "$MEMORY_DIR" true || { cat "$TMP/setup.log"; exit 1; }
-assert "setup disables the legacy plugin in inline tables without changing other plugins" \
+assert "setup removes the legacy plugin in inline tables without changing other plugins" \
   diff -u - "$TMP/custom-codex-config.toml" <<'TOML'
 [plugins]
 "other@local".enabled = true
-"kata@kata-codex" = { enabled = false }
 TOML
 assert "a rerun preserves the custom Claude hook group" cmp "$TMP/custom-claude-settings.json" "$TMP/before-claude-rerun.json"
 assert "a rerun keeps exactly one kata startup hook in the custom Codex home" cmp "$TMP/custom-codex-hooks.json" "$TMP/before-codex-rerun.json"

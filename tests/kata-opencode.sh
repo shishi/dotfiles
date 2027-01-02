@@ -124,6 +124,12 @@ if command -v opencode >/dev/null; then
   done
   for file in "$dist"/skills/*/SKILL.md; do
     retired="$(basename "$(dirname "$file")")"
+    if [ "$retired" = unslop ]; then
+      path=$(jq -er '[.data[] | select(.id == "unslop")] | select(length == 1) | .[0].path' <<<"$skills")
+      test "$path" -ef "$repo/agent-shared/skills/unslop/SKILL.md"
+      test ! "$path" -ef "$file"
+      continue
+    fi
     if jq -e --arg name "$retired" '.data | any(.name == $name)' <<<"$commands" >/dev/null ||
       jq -e --arg id "$retired" '.data | any(.id == $id)' <<<"$skills" >/dev/null; then
       echo "FAIL: OpenCode still exposes the retired $retired skill" >&2

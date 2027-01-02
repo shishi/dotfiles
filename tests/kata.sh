@@ -198,11 +198,14 @@ done
 for role in kata-agent comment-sicko; do
   check "Codex keeps $role only in the inactive distribution" test ! -e "$REPO/codex/agents/$role.toml"
 done
-check "the previous plugins are disabled" python3 - "$REPO" <<'PYTHON'
+check "the previous plugins are absent from active settings" python3 - "$REPO" <<'PYTHON'
 import json, pathlib, sys, tomllib
 root = pathlib.Path(sys.argv[1])
-assert not tomllib.loads((root / "codex/config.toml").read_text(encoding="utf8"))["plugins"]["kata@kata-codex"]["enabled"]
-assert not json.loads((root / "claude/settings.json").read_text(encoding="utf8"))["enabledPlugins"]["kata@kata-local"]
+codex = tomllib.loads((root / "codex/config.toml").read_text(encoding="utf8"))
+claude = json.loads((root / "claude/settings.json").read_text(encoding="utf8"))
+assert "kata@kata-codex" not in codex["plugins"]
+assert "kata@kata-local" not in claude["enabledPlugins"]
+assert "kata-local" not in claude["extraKnownMarketplaces"]
 PYTHON
 
 # 既存の pstack 生成器を壊していないこと。

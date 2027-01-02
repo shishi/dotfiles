@@ -16,7 +16,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 
 `XDG_CONFIG_HOME` と `CLAUDE_CONFIG_DIR` で指定した保存先は、リンクでもそのまま使います。個別の設定を置くアプリの親フォルダーが誤ったリンクの場合、リンクを退避して端末の状態を実フォルダーに引き継ぎます。親や祖先を指す場合は上位の内容をコピーしません。
 
-Claude Code の `CLAUDE_CONFIG_DIR` や Codex の `CODEX_HOME` が標準の設定先と異なる場合も、セットアップは指定先の旧 kata を無効にし、[共有の手順書](agents.md#作業ワークフロー)を渡す起動フックを登録します。別の `CODEX_HOME` に既存の `config.toml` がある場合は Python 3.11 以降が必要です。Codex で新しく登録したフックは `/hooks` から内容を確認して信頼してください。
+Claude Code の `CLAUDE_CONFIG_DIR` や Codex の `CODEX_HOME` が標準の設定先と異なる場合も、セットアップは標準と指定先の両方で旧版の kata と pstack の登録を解除し、[共有の手順書](agents.md#作業ワークフロー)を渡す起動フックを登録します。Codex の設定先に既存の `config.toml` がある場合は Python 3.11 以降が必要です。Codex で新しく登録したフックは `/hooks` から内容を確認して信頼してください。
 
 Scoop が Herdr App の `current/data` を `persist/herdr-app/data` に接続しているときは、そのリンクを残して保存先に配備します。
 

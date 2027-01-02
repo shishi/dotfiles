@@ -224,9 +224,6 @@ enabled = false
 [plugins."g-dev-qa@studist-agent-marketplace"]
 enabled = false
 
-[plugins."kata@kata-codex"]
-enabled = false
-
 [plugins."plan@openai-bundled"]
 enabled = true
 

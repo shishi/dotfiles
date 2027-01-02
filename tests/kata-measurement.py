@@ -14,7 +14,9 @@ from pathlib import Path
 RECORD, USAGE = sys.argv[1:3]
 
 
-class MeasurementTest(unittest.TestCase):
+class SharedChecksTest(unittest.TestCase):
+    recorder = Path(__file__).resolve().parents[1] / 'agent-shared/bin/kata-record.py'
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -29,7 +31,7 @@ class MeasurementTest(unittest.TestCase):
                               env={**os.environ, 'CODEX_HOME': str(self.root), **(env or {})})
 
     def record(self, **event):
-        result = self.invoke(RECORD, ['--file', self.events], event)
+        result = self.invoke(self.recorder, ['--file', self.events], event)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def report(self):
@@ -72,7 +74,7 @@ class MeasurementTest(unittest.TestCase):
         self.assertIn('review_outdated', self.pending()[0]['issues'])
 
     def verify(self, key, proof, session='w', root='r'):
-        result = self.invoke(RECORD, ['--file', self.events], {
+        result = self.invoke(self.recorder, ['--file', self.events], {
             'run_id': root, 'verified_checks': {key: proof}}, {'CODEX_THREAD_ID': session})
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -118,7 +120,7 @@ class MeasurementTest(unittest.TestCase):
             self.record(**close, checks={'save': dict(self.command(), source_run_id=source), 'restore': restore})
             self.assertEqual(self.pending()[0]['outstanding'], {'save': 'unavailable'})
         save = dict(self.command(session='o'), source_run_id='other')
-        denied = self.invoke(RECORD, ['--file', self.events], {
+        denied = self.invoke(self.recorder, ['--file', self.events], {
             'run_id': 'r', 'verified_checks': {'save': save}}, {'CODEX_THREAD_ID': 's'})
         self.assertNotEqual(denied.returncode, 0)
         self.verify('save', save, 'o')
@@ -139,7 +141,7 @@ class MeasurementTest(unittest.TestCase):
                     required_checks=['import', 'collect'])
         self.record(run_id='r', required_checks=['storage'])
         self.record(run_id='r', required_checks=['import'])
-        close = self.invoke(RECORD, ['--file', self.events], {
+        close = self.invoke(self.recorder, ['--file', self.events], {
             'run_id': 'r', 'status': 'done', 'acceptance': 'pass',
             'checks': {'import': self.command()}})
         self.assertEqual(self.report()['tasks']['t']['statuses'], ['partial'])
@@ -153,7 +155,7 @@ class MeasurementTest(unittest.TestCase):
         self.assertEqual(json.loads(self.events.read_text().splitlines()[-1])['status'], 'partial')
 
     def pending(self, session='s'):
-        result = self.invoke(RECORD, ['--file', self.events, '--pending', session])
+        result = self.invoke(self.recorder, ['--file', self.events, '--pending', session])
         self.assertEqual(result.returncode, 0, result.stderr)
         return [json.loads(line) for line in result.stdout.splitlines()]
 
@@ -181,16 +183,16 @@ class MeasurementTest(unittest.TestCase):
 
     def test_pending_survives_attempts_to_relabel_a_root_as_a_delegate(self):
         self.record(session_id='s', run_id='r', status='running', required_checks=['enable'])
-        self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'parent_run_id': 'other', 'status': 'done'})
+        self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'parent_run_id': 'other', 'status': 'done'})
         self.assertEqual([p['outstanding'] for p in self.pending()], [{'enable': 'missing'}])
 
     def test_change_registration_requires_an_observable_session(self):
         for field in [{'playbook': 'feature', 'status': 'running'}, {'required_checks': ['apply']}]:
-            start = self.invoke(RECORD, ['--file', self.events], {'run_id':'r', 'harness':'agy', **field},
+            start = self.invoke(self.recorder, ['--file', self.events], {'run_id':'r', 'harness':'agy', **field},
                                 {'ANTIGRAVITY_CONVERSATION_ID': ''})
             self.assertEqual(start.returncode, 2)
             self.assertFalse(self.events.exists())
-        start = self.invoke(RECORD, ['--file', self.events], {'run_id':'r', 'harness':'agy', **field},
+        start = self.invoke(self.recorder, ['--file', self.events], {'run_id':'r', 'harness':'agy', **field},
                             {'ANTIGRAVITY_CONVERSATION_ID': 'actual-session'})
         self.assertEqual(json.loads(start.stdout)['session_id'], 'actual-session')
 
@@ -210,7 +212,7 @@ class MeasurementTest(unittest.TestCase):
         log.write_text(''.join(json.dumps(row) + '\n' for row in rows))
         for status, reason, line in [('cancelled', 'user_stop', 1), ('blocked', 'authentication_required', 2)]:
             pause = {'reason': reason, 'evidence': str(log), 'line': line}
-            self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': status, 'pause': pause}, home)
+            self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'status': status, 'pause': pause}, home)
             self.assertTrue(self.pending())
 
     def test_claude_reports_only_its_observed_synchronous_tool_status(self):
@@ -224,7 +226,7 @@ class MeasurementTest(unittest.TestCase):
                'toolUseResult': {'stdout': 'ok', 'stderr': '', 'interrupted': False}}
         log.write_text(json.dumps(row) + '\n')
         check = {'status': 'pass', 'evidence': str(log), 'line': 1, 'targets': [str(target)]}
-        self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'done', 'tests': {'status': 'pass'},
+        self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'status': 'done', 'tests': {'status': 'pass'},
                     'acceptance': 'pass', 'checks': {'check': check}}, {'CLAUDE_CONFIG_DIR': str(self.root)})
         last = json.loads(self.events.read_text().splitlines()[-1])
         self.assertEqual(last['status'], 'done')
@@ -243,7 +245,7 @@ class MeasurementTest(unittest.TestCase):
                    'toolUseResult': {'stdout': 'ok', 'stderr': '', 'interrupted': False}}
             log.write_text(json.dumps(row) + '\n')
             check = {'status': 'pass', 'source_run_id': 'worker', 'evidence': str(log), 'line': 1, 'targets': [str(target)]}
-            self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'done', 'tests': {'status': 'pass'},
+            self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'status': 'done', 'tests': {'status': 'pass'},
                         'acceptance': 'pass', 'checks': {'check': check}}, {'CLAUDE_CONFIG_DIR': str(self.root)})
             self.assertEqual(json.loads(self.events.read_text().splitlines()[-1])['status'], expected)
 
@@ -254,7 +256,7 @@ class MeasurementTest(unittest.TestCase):
         transcript.write_text(json.dumps({'type': 'USER_INPUT', 'source': 'USER_EXPLICIT',
                                           'created_at': time.time()}) + '\n')
         pause = {'reason': 'user_stop', 'evidence': str(transcript), 'line': 1}
-        result = self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause},
+        result = self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause},
                              {'HOME': str(self.root), 'USERPROFILE': str(self.root)})
         self.assertEqual(result.returncode, 0)
         self.assertTrue(self.pending())
@@ -270,7 +272,7 @@ class MeasurementTest(unittest.TestCase):
         db.close()
         for kind in ['synthetic', 'user']:
             pause = {'reason': 'user_stop', 'message_id': kind}
-            result = self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause},
+            result = self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause},
                                  {'XDG_DATA_HOME': str(self.root)})
             self.assertEqual(result.returncode, 0)
             self.assertTrue(self.pending())
@@ -294,7 +296,7 @@ class MeasurementTest(unittest.TestCase):
                                                ('cancelled', 'user_stop', 5, True)]:
             with self.subTest(reason=reason, line=line):
                 pause = {'reason': reason, 'evidence': str(log), 'line': line}
-                self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': status, 'pause': pause}, home)
+                self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'status': status, 'pause': pause}, home)
                 self.assertEqual(not self.pending(), allowed)
         self.record(run_id='r', independent_checks=['save'])
         self.assertFalse(self.pending())
@@ -302,13 +304,13 @@ class MeasurementTest(unittest.TestCase):
         self.assertNotIn(str(log), self.events.read_text())
         self.record(run_id='r', status='running')
         self.assertEqual(self.pending()[0]['outstanding'], {'save': 'missing'})
-        resumed = self.invoke(RECORD, ['--file', self.events, '--recoverable', 's'])
+        resumed = self.invoke(self.recorder, ['--file', self.events, '--recoverable', 's'])
         self.assertIn('running', resumed.stdout)
-        self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause}, home)
+        self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause}, home)
         self.assertTrue(self.pending())
         rows[0]['payload']['id'] = 'other'
         log.write_text(''.join(json.dumps(row) + '\n' for row in rows))
-        self.invoke(RECORD, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause}, home)
+        self.invoke(self.recorder, ['--file', self.events], {'run_id': 'r', 'status': 'cancelled', 'pause': pause}, home)
         self.assertEqual(self.pending()[0]['outstanding'], {'save': 'missing'})
 
     def test_a_retry_keeps_the_task_requirements_without_inheriting_passes(self):
@@ -316,7 +318,7 @@ class MeasurementTest(unittest.TestCase):
         proof = {'status': 'pass', 'exit_code': 0, 'evidence': str(self.events)}
         self.record(run_id='first', status='partial', checks={'restart': proof})
         self.record(run_id='second', task_id='t', harness='codex', session_id='s', status='running', required_checks=['save'])
-        close = self.invoke(RECORD, ['--file', self.events], {
+        close = self.invoke(self.recorder, ['--file', self.events], {
             'run_id': 'second', 'status': 'done', 'acceptance': 'pass', 'checks': {'save': self.command()}})
         self.assertEqual(json.loads(close.stdout)['outstanding'], {'restart': 'missing'})
 
@@ -378,6 +380,10 @@ class MeasurementTest(unittest.TestCase):
         self.assertNotIn('private', self.events.read_text())
         os.utime(check['targets'][0], (time.time()+1, time.time()+1))
         finish(check, 'unavailable')
+
+
+class MeasurementTest(SharedChecksTest):
+    recorder = RECORD
 
     def test_opencode_review_and_reported_usage_remain_attributed(self):
         model = 'opencode/muse-ember-1.1-free'

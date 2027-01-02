@@ -275,7 +275,6 @@
     "typescript-lsp@claude-plugins-official": true,
     "ruby-lsp@claude-plugins-official": true,
     "vue-lsp@teachme-web-lsp": true,
-    "kata@kata-local": false,
     "private-mcp@private-mcp-local": true
   },
   "extraKnownMarketplaces": {
@@ -285,12 +284,6 @@
         "repo": "anthropics/claude-plugins-official"
       },
       "autoUpdate": true
-    },
-    "kata-local": {
-      "source": {
-        "source": "directory",
-        "path": "../agent-shared/kata/dist/claude"
-      }
     },
     "private-mcp-local": {
       "source": {

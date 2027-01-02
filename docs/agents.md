@@ -87,7 +87,7 @@ OpenCode は圧縮を開始した会話で次の送信時に履歴の先頭 ID �
 
 ## Antigravity CLI
 
-`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks/`・`hooks.json` と `plugins/dotfiles-reviewers` を個別にリンクします。旧 `plugins/pstack` がシンボリックリンクなら取り除きます。既存のファイルは `.back` に、旧 `plugins/kata` のディレクトリやリンクはプラグインの検索対象外にある `~/.gemini/config/kata.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
+`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks/`・`hooks.json` と `plugins/dotfiles-reviewers` を個別にリンクします。既存のファイルは `.back` に退避します。旧 `plugins/kata` と `plugins/pstack` のディレクトリやリンクは、プラグインの検索対象外にある `~/.gemini/config/` 直下の `kata.back` と `pstack.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
 
 CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
 
@@ -258,9 +258,9 @@ Claude Code・Codex・Antigravity・OpenCode は [共有の kata](../agent-share
 
 ### 旧プラグインの一時停止
 
-`setup.sh` は共有の手順書とフックを配備します。旧プラグインの[生成元と配布物](../agent-shared/kata/)は復旧用に残しています。文章の推敲には配布物の `unslop` を使います。
+`setup.sh` は共有の手順書とフックを配備します。旧プラグインの[生成元と配布物](../agent-shared/kata/)は復旧用に残しています。`deslop` は共有プールに単体で同期します。`unslop` は出典とライセンスを添えて[共有フォルダー](../agent-shared/skills/unslop/SKILL.md)に収録しています。検証記録ツールとレビュー担当も旧配布物に依存しません。
 
-- Claude Code と Codex では旧プラグインを無効にし、自動インストールを止めています。旧版の生成時も `profiles.json` の `deployCodexAgents` が `false` なら Codex の役割を配備しません。
+- Claude Code と Codex では旧版の kata と pstack の登録と専用の配布元を外します。キャッシュと Claude Code の旧モデル指定ファイルは設定フォルダー内の `.retired-plugins-*` に退避します。旧版の生成時も `profiles.json` の `deployCodexAgents` が `false` なら Codex の役割を配備しません。
 - OpenCode は共有の `/kata` と `/review-gate` を登録します。旧版専用のコマンドと役割は登録しません。
 - Antigravity は `dotfiles-reviewers` から仕様と正しさのレビュー担当だけを読み込みます。
 

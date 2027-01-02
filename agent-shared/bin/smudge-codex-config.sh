@@ -49,5 +49,9 @@ fi
 drop_known_tables || exit
 if [ -s "$store" ]; then
   printf '\n'
-  awk '/^# __dotfiles_top_level__$/ { in_top = 1; next } in_top && /^[[:space:]]*\[/ { in_top = 0 } !in_top { print }' "$store"
+  awk '
+    /^# __dotfiles_top_level__$/ { skip = 1; next }
+    /^[[:space:]]*\[/ { skip = ($0 ~ /^[[:space:]]*\[marketplaces\.(kata|pstack)-codex\][[:space:]]*$/) }
+    !skip
+  ' "$store"
 fi

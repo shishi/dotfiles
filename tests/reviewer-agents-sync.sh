@@ -7,11 +7,14 @@
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 FAIL=0
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT
+cp -R "$REPO/antigravity/plugins/dotfiles-reviewers" "$work/" || exit 1
 for name in spec-scope-reviewer correctness-reviewer; do
   md="$REPO/claude/agents/$name.md"
   toml="$REPO/codex/agents/$name.toml"
   oc="$REPO/opencode/agent/$name.md"
-  agy="$REPO/antigravity/plugins/dotfiles-reviewers/agents/$name.md"
+  agy="$work/dotfiles-reviewers/agents/$name.md"
   for f in "$toml" "$oc" "$agy"; do
     [ -f "$f" ] || { echo "NG: $name ($f missing)"; FAIL=$((FAIL + 1)); }
   done

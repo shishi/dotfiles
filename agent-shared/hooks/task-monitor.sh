@@ -11,7 +11,7 @@ sid=$(jq -j '.session_id // empty' <<<"$in")
 state=$(tm_state_dir "$agent" "$sid") || exit 0
 
 pending_change() {
-  local recorder="$HOOK_DIR/../kata/scripts/kata-record.py" pending py_bin
+  local recorder="$HOOK_DIR/../bin/kata-record.py" pending py_bin
   [ -r "$recorder" ] || return 0
   [ -z "$(jq -r '.agent_id // empty' <<<"$in")" ] || return 0
   if ! py_bin=$(command -v python3 || command -v python) ||

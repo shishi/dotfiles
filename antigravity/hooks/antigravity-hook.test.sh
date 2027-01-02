@@ -45,7 +45,7 @@ check() {
 lookup() { invoke personal-memory PreInvocation "$1"; }
 empty='. == {}'
 context='.injectSteps[0].systemMessage.systemMessage'
-record="$repo/agent-shared/kata/scripts/kata-record.py"
+record="$repo/agent-shared/bin/kata-record.py"
 ANTIGRAVITY_CONVERSATION_ID=one python3 "$record" --json '{"harness":"agy","playbook":"kata","run_id":"switch","status":"running","required_checks":["verify"]}' >/dev/null
 invoke kata-entry Stop | check "unfinished change continues" '.decision == "continue" and (.reason | contains("verify"))'
 why=USER_CANCELED invoke kata-entry Stop | check "user cancellation wins" "$empty"

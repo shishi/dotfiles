@@ -11,7 +11,7 @@ import termios
 import time
 
 
-RECORDER = Path(__file__).resolve().parents[1] / 'kata/scripts/kata-record.py'
+RECORDER = Path(__file__).resolve().with_name('kata-record.py')
 PROMPT = ('メモリ不足による強制終了からの自動再開です。直前の依頼と作業状況を確認し、'
           '実施済みの操作を繰り返さず、未完了の作業を続けてください。'
           '中止や承認待ちの指示は守ってください。この通知は承認を意味しません。')

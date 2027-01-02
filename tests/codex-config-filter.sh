@@ -156,8 +156,21 @@ cmp "$TMP/updated-expected.toml" "$TMP/staged.toml"
 # 別の checkout (稼働中でない設定) の clean は控えを書き換えない。
 mkdir -p "$TMP/other/codex"
 (cd "$TMP/other" && bash "$CLEANER" <"$TMP/updated-expected.toml" >/dev/null)
+cat >>"$XDG_STATE_HOME/codex-config/trust.toml" <<'TOML'
+[marketplaces.kata-codex]
+source = "old"
+[marketplaces.pstack-codex]
+source = "older"
+[projects."local"]
+trust_level = "trusted"
+TOML
 rm "$TMP/repo/codex/config.toml"
 git -C "$TMP/repo" checkout -- codex/config.toml
+if grep -Eq '^\[marketplaces\.(kata|pstack)-codex\]' "$TMP/repo/codex/config.toml"; then
+  echo "FAIL: checkout restores retired marketplaces"
+  exit 1
+fi
+grep -qF '[projects."local"]' "$TMP/repo/codex/config.toml"
 grep -qF "[projects.'c:\users\example\work']" "$TMP/repo/codex/config.toml"
 grep -qF '[hooks.state."/home/example/.codex/hooks.json:session_start:0:0"]' "$TMP/repo/codex/config.toml"
 grep -qF '[mcp_servers.slate]' "$TMP/repo/codex/config.toml"

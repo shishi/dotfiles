@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,9 @@ class RecoveryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "run").mkdir()
+            (root / "bin").mkdir()
+            recover = shutil.copy(RECOVER, root / "bin")
+            shutil.copy(RECOVER.with_name('kata-record.py'), root / "bin")
             cli = root / args[0]
             cli.write_text('''#!/usr/bin/env python3
 import json, os, sys, time, tty
@@ -62,7 +66,7 @@ cat kernel
             self.addCleanup(os.close, master)
             self.addCleanup(os.close, slave)
             attrs = termios.tcgetattr(slave)
-            result = subprocess.run([RECOVER, *args], cwd=root, timeout=10, stdin=slave if tty else subprocess.DEVNULL,
+            result = subprocess.run([recover, *args], cwd=root, timeout=10, stdin=slave if tty else subprocess.DEVNULL,
                                     stdout=slave, env=dict(PATH=tmp + ':' + os.environ['PATH'], HOME=tmp,
                                                            KATA_EVENTS=str(events), SESSION=SESSION) | env)
             calls = [json.loads(line) for line in (root / 'calls').read_text().splitlines()]

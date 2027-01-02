@@ -8,7 +8,12 @@ from pathlib import Path
 
 
 REPO = Path(__file__).resolve().parents[2]
-CLAUDE_PLUGIN = "kata@kata-local"
+CLAUDE_MARKETS = ("kata-local", "pstack-local")
+CLAUDE_PLUGINS = ("kata@kata-local", "pstack@pstack-local", "pstack@cursor-plugins")
+CODEX_LEGACY = {
+    "plugins": ("kata@kata-codex", "pstack@pstack-codex"),
+    "marketplaces": ("kata-codex", "pstack-codex"),
+}
 
 
 def update_file(path, transform):
@@ -58,37 +63,153 @@ def update_hooks(previous, host, filename):
     if not registered:
         groups.append(entry)
         changed = True
-    if host == "claude":
-        plugins = settings.get("enabledPlugins", {})
-        if plugins.get(CLAUDE_PLUGIN) is True:
-            plugins[CLAUDE_PLUGIN] = False
-            changed = True
     if changed:
         return (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode()
     return previous
 
 
-def disable_codex_plugin(previous):
+def remove_claude_entries(previous, fields):
+    if previous is None:
+        return previous
+    settings = json.loads(previous)
+    changed = False
+    for field, names in fields.items():
+        entries = settings.get(field, {}) if field else settings
+        for name in names:
+            if name in entries:
+                del entries[name]
+                changed = True
+    if changed:
+        return (json.dumps(settings, ensure_ascii=False, indent=2) + "\n").encode()
+    return previous
+
+
+def pstack_only(settings, plugins):
+    sources = []
+    for path in [*settings, plugins / "known_marketplaces.json", plugins / "installed_plugins.json"]:
+        if not path.exists():
+            continue
+        data = json.loads(path.read_bytes())
+        names = data.get("enabledPlugins", data.get("plugins", data))
+        if any(name.endswith("@cursor-plugins") and name not in CLAUDE_PLUGINS for name in names):
+            return False
+        marketplaces = data.get("extraKnownMarketplaces", data)
+        if "cursor-plugins" in marketplaces:
+            sources.append(marketplaces["cursor-plugins"].get("source", {}))
+    return bool(sources) and all(
+        source.get("repo") == "cursor/plugins"
+        and set(source.get("sparsePaths", [])) == {".claude-plugin", "harness/pstack"}
+        for source in sources
+    )
+
+
+def migrate_claude(profile):
+    plugins = profile / "plugins"
+    settings = [profile / "settings.json", profile / "settings.local.json"]
+    markets = CLAUDE_MARKETS
+    if pstack_only(settings, plugins):
+        markets += ("cursor-plugins",)
+    for name in ("kata-models.md", "pstack-models.md"):
+        archive(profile, profile / "rules" / name)
+    for market in markets:
+        archive(profile, plugins / "marketplaces" / market)
+    fields = {"enabledPlugins": CLAUDE_PLUGINS, "extraKnownMarketplaces": markets}
+    for path in settings:
+        update_file(path, lambda old: remove_claude_entries(old, fields))
+    update_file(plugins / "installed_plugins.json",
+                lambda old: remove_claude_entries(old, {"plugins": CLAUDE_PLUGINS, None: CLAUDE_PLUGINS}))
+    update_file(plugins / "known_marketplaces.json",
+                lambda old: remove_claude_entries(old, {None: markets}))
+    for market in CLAUDE_MARKETS:
+        archive(profile, plugins / "cache" / market)
+    archive(profile, plugins / "cache/cursor-plugins/pstack")
+
+
+def archive(profile, path):
+    if not (path.exists() or path.is_symlink()):
+        return
+    destination = Path(tempfile.mkdtemp(prefix=".retired-plugins-", dir=profile))
+    target = destination.joinpath(*path.relative_to(profile).parts[1:])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(path, target)
+
+
+def remove_inline_entry(statement, name, expected):
+    import tomllib
+
+    for key in re.finditer(r"""([{,])\s*["']?""" + re.escape(name) + r"""["']?\s*[.=]""", statement):
+        for end in re.finditer(r"[,}]", statement[key.end():]):
+            stop = key.end() + end.start()
+            if statement[stop] == ",":
+                candidate = statement[:key.start() + 1] + statement[stop + 1:]
+            else:
+                candidate = statement[:key.start()] + statement[stop:]
+            try:
+                if tomllib.loads(candidate) == expected:
+                    return candidate
+            except tomllib.TOMLDecodeError:
+                continue
+    raise ValueError("setup.sh: cannot remove " + name)
+
+
+def toml_statements(text):
+    import tomllib
+
+    statement = ""
+    for line in text.splitlines(keepends=True):
+        statement += line
+        try:
+            data = tomllib.loads(statement)
+        except tomllib.TOMLDecodeError:
+            continue
+        yield statement, data
+        statement = ""
+
+
+def legacy_keys(data):
+    for field, names in CODEX_LEGACY.items():
+        for name in names:
+            if name in data.get(field, {}):
+                yield field, name
+
+
+def remove_codex_entries(previous):
     if previous is None:
         return previous
     import tomllib
 
     text = previous.decode()
     expected = tomllib.loads(text)
-    plugin = expected.get("plugins", {}).get("kata@kata-codex", {})
-    if plugin.get("enabled") is not True:
+    removed = list(legacy_keys(expected))
+    if not removed:
         return previous
-    plugin["enabled"] = False
-    for match in re.finditer(r"=[ \t]*(true)\b", text):
-        start, end = match.span(1)
-        candidate = text[:start] + "false" + text[end:]
-        try:
-            parsed = tomllib.loads(candidate)
-        except tomllib.TOMLDecodeError:
+    for field, name in removed:
+        del expected[field][name]
+
+    output = []
+    section = None
+    skip = False
+    for statement, data in toml_statements(text):
+        if statement.lstrip().startswith("["):
+            section = next(iter(data))
+            skip = any(legacy_keys(data))
+        elif section is None:
+            for field, name in legacy_keys(data):
+                del data[field][name]
+                statement = remove_inline_entry(statement, name, data) if data[field] else ""
+        elif data.keys() & CODEX_LEGACY.get(section, ()):
             continue
-        if parsed == expected:
-            return candidate.encode()
-    raise ValueError("setup.sh: could not disable kata@kata-codex in config.toml")
+        if not skip or statement.lstrip().startswith("#"):
+            output.append(statement)
+    result = "".join(output)
+    parsed = tomllib.loads(result)
+    for data in (parsed, expected):
+        for field in CODEX_LEGACY:
+            if data.get(field) == {}:
+                del data[field]
+    if parsed != expected:
+        raise ValueError("setup.sh: unrelated Codex settings changed")
+    return result.encode()
 
 
 def main():
@@ -96,8 +217,16 @@ def main():
     profile = Path(directory)
     filename = "settings.json" if host == "claude" else "hooks.json"
     if host == "codex":
-        update_file(profile / "config.toml", disable_codex_plugin)
+        for config in (profile / "config.toml", *profile.glob("*.config.toml")):
+            update_file(config, remove_codex_entries)
+        for market in CODEX_LEGACY["marketplaces"]:
+            archive(profile, profile / "plugins/cache" / market)
+            archive(profile, profile / ".tmp/marketplaces" / market)
+    else:
+        migrate_claude(profile)
     settings = profile / filename
+    if profile.resolve() == (Path.home() / ("." + host)).resolve():
+        return
     if settings.exists() and settings.samefile(REPO / host / filename):
         return
     update_file(settings, lambda previous: update_hooks(previous, host, filename))

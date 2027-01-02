@@ -104,8 +104,7 @@ migrate_config_home() (
 repair_windows_checkout_links() (
   set -o pipefail
   cd "$DOTDIR" || return 1
-  git ls-files --stage -z -- codex claude opencode antigravity/plugins \
-    agent-shared/bin/kata-record.py agent-shared/skills/kata/references/unslop.md |
+  git ls-files --stage -z -- codex claude opencode |
     while IFS= read -r -d '' record; do
       case "$record" in 120000\ *\ 0$'\t'*) ;; *) continue ;; esac
       path=${record#*$'\t'}
@@ -1053,7 +1052,7 @@ fi
 agy_config="$HOME/.gemini/config"
 prepare_config_home "$HOME/.gemini" || exit 1
 prepare_config_home "$agy_config" AGENTS.md GEMINI.md skills.json || exit 1
-prepare_config_home "$agy_config/plugins" kata dotfiles-reviewers || exit 1
+prepare_config_home "$agy_config/plugins" kata pstack dotfiles-reviewers || exit 1
 for py_bin in python3 python; do
   if command -v "$py_bin" >/dev/null 2>&1 && "$py_bin" -c '' >/dev/null 2>&1; then break; fi
   py_bin=
@@ -1062,6 +1061,8 @@ if [ -n "$py_bin" ]; then
   case "$(uname -s)" in
   MINGW* | MSYS*) "$py_bin" -B "$DOTDIR/agent-shared/bin/smudge-claude-settings.py" --setup || exit 1 ;;
   esac
+  "$py_bin" -B "$DOTDIR/agent-shared/bin/setup-kata-profile.py" claude "$HOME/.claude" || exit 1
+  "$py_bin" -B "$DOTDIR/agent-shared/bin/setup-kata-profile.py" codex "$HOME/.codex" || exit 1
   if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ ! "$CLAUDE_CONFIG_DIR" -ef "$HOME/.claude" ]; then
     "$py_bin" -B "$DOTDIR/agent-shared/bin/setup-kata-profile.py" claude "$CLAUDE_CONFIG_DIR" || exit 1
   fi
@@ -1083,11 +1084,12 @@ link_agent_path "$shared_instructions" "$agy_config/AGENTS.md" -f || exit 1
 for file in GEMINI.md skills.json; do
   link_agent_path "$DOTDIR/antigravity/$file" "$agy_config/$file" -f || exit 1
 done
-if [ -L "$agy_config/plugins/pstack" ]; then rm -f "$agy_config/plugins/pstack"; fi
 link_agent_path "$DOTDIR/antigravity/plugins/dotfiles-reviewers" "$agy_config/plugins/dotfiles-reviewers" -d "$agy_config/dotfiles-reviewers.back" || exit 1
-if [ -e "$agy_config/plugins/kata" ] || [ -L "$agy_config/plugins/kata" ]; then
-  backup_path "$agy_config/plugins/kata" "$agy_config/kata.back" >/dev/null || exit 1
-fi
+for plugin in kata pstack; do
+  if [ -e "$agy_config/plugins/$plugin" ] || [ -L "$agy_config/plugins/$plugin" ]; then
+    backup_path "$agy_config/plugins/$plugin" "$agy_config/$plugin.back" >/dev/null || exit 1
+  fi
+done
 
 setup_memory() (
   set -eu

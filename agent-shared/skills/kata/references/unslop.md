@@ -1,1 +1,0 @@
-../../../kata/dist/claude/skills/unslop/SKILL.md

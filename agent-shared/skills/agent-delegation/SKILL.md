@@ -13,7 +13,7 @@ description: 独立して進められる調査・実装・検証があるとき�
 
 利用者の指定と必須の受入・独立レビューは維持します。子が解決できないときは、得られた根拠と未解決点を引き継ぎ、より高度な判断が必要なら許可された範囲で上位モデルに切り替えます。
 
-Antigravity (`agy`) で始めた場合は agy が司令塔です。利用枠が少ないため、agy は監督と判断に専念し、自身の担当を要件整理・委譲の組み立て・成果とテストの照合・採否・利用者との対話に限ります。調査・作成・編集・確認・受入・検証の実作業は、短くても外部の Codex CLI または Claude Code CLI に委譲します。利用者の明示指定や `kata-models.md` など上位の役割設定で解決した値があれば、モデル・推論量ごとにその値を対応する外部 CLI の起動引数に引き継ぎます。未決定の項目にだけ既定値を使います。既定は Codex CLI なら Astra / xhigh、Claude Code CLI なら Opus / medium です。コード・設定・文書・テストの変更と `user-acceptance` の受入担当も対象です。Opus・Sol・Astra・Fable などのモデル指定は、agy 内部のモデル切替や組み込みサブエージェントではなく、外部の Claude Code CLI か Codex CLI を起動するときに渡すモデルを指します。
+Antigravity (`agy`) で始めた場合は agy が司令塔です。利用枠が少ないため、agy は監督と判断に専念し、自身の担当を要件整理・委譲の組み立て・成果とテストの照合・採否・利用者との対話に限ります。調査・作成・編集・確認・受入・検証の実作業は、短くても外部の Codex CLI または Claude Code CLI に委譲します。利用者の明示指定や上位の役割設定で解決した値があれば、モデル・推論量ごとにその値を対応する外部 CLI の起動引数に引き継ぎます。未決定の項目にだけ既定値を使います。既定は Codex CLI なら Astra / xhigh、Claude Code CLI なら Opus / medium です。コード・設定・文書・テストの変更と `user-acceptance` の受入担当も対象です。Opus・Sol・Astra・Fable などのモデル指定は、agy 内部のモデル切替や組み込みサブエージェントではなく、外部の Claude Code CLI か Codex CLI を起動するときに渡すモデルを指します。
 
 Antigravity が司令塔のときは、Herdr Core の子端末で委譲先の CLI を起動します。複数の担当にはそれぞれ子端末を用意し、Core の外では複数のコマンドで実行します。agy の組み込みの `invoke_subagent`・`define_subagent`・`run_workflow`・`swarm` は利用者が明示したときだけ使います。別 CLI に同等の機能がない画像生成 (`image-generator`) だけは例外です。
 
