@@ -1,0 +1,1 @@
+../kata/scripts/kata-record.py

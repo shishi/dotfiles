@@ -158,7 +158,7 @@ for (const [path, bytes] of codexPlugin) {
     `developer_instructions = '''\n${body.replace(/^\n+/, "")}'''\n`,
   );
   codexAgents.set(agentOut, definition);
-  if (distArg < 0) {
+  if (distArg < 0 && ctx.profiles.deployCodexAgents) {
     const target = join(installed, basename(agentOut));
     const info = lstatSync(target, { throwIfNoEntry: false });
     if (info && (!info.isFile() || !readFileSync(target, "utf8").startsWith(`# ${GENERATED}\n`))) {
@@ -168,7 +168,7 @@ for (const [path, bytes] of codexPlugin) {
   }
 }
 
-if (distArg < 0 && existsSync(installed)) {
+if (distArg < 0 && ctx.profiles.deployCodexAgents && existsSync(installed)) {
   for (const role of readdirSync(installed, { withFileTypes: true })) {
     const path = join(installed, role.name);
     if (!role.isFile() || !role.name.endsWith(".toml") || codexAgents.has(path)) continue;

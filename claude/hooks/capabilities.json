@@ -5,7 +5,7 @@
     "startup": ["SessionStart core", "SessionStart rules", "SessionStart project"],
     "lookup": ["UserPromptSubmit lookup"],
     "skill": ["UserPromptSubmit claude"],
-    "kata": ["SessionStart:startup|clear|compact claude 1", "SessionStart:startup|clear|compact claude 2"],
+    "kata": ["SessionStart:startup|clear|compact claude"],
     "herdr": ["SessionStart"],
     "compact": ["SessionStart:compact claude"],
     "before": ["PreToolUse:Bash claude ~/.claude/hooks/lib"],

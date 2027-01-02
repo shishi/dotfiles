@@ -24,7 +24,7 @@ link_agent_path() {
     return 1
   fi
   if [ -L "$target_path" ] && [ "$source_path" -ef "$target_path" ]; then
-    if [[ "$target_path" = "$HOME/.agents/"* || "$target_path" = "$XDG_CONFIG_HOME/opencode/kata" ]] && [ "$(readlink "$target_path")" != "$source_path" ]; then
+    if [[ "$target_path" = "$HOME/.agents/"* ]] && [ "$(readlink "$target_path")" != "$source_path" ]; then
       ln -sfn "$source_path" "$target_path"
       return
     fi
@@ -104,7 +104,8 @@ migrate_config_home() (
 repair_windows_checkout_links() (
   set -o pipefail
   cd "$DOTDIR" || return 1
-  git ls-files --stage -z -- codex claude opencode |
+  git ls-files --stage -z -- codex claude opencode antigravity/plugins \
+    agent-shared/bin/kata-record.py agent-shared/skills/kata/references/unslop.md |
     while IFS= read -r -d '' record; do
       case "$record" in 120000\ *\ 0$'\t'*) ;; *) continue ;; esac
       path=${record#*$'\t'}
@@ -671,12 +672,13 @@ link_agent_path "$DOTDIR/fish" "$XDG_CONFIG_HOME/fish" || exit 1
 
 shared_instructions="$DOTDIR/agent-shared/AGENTS.md"
 
-# OpenCode (設定ファイルと kata の入口だけをリンクし、端末ローカルな状態は実ディレクトリに残す)
-prepare_config_home "$XDG_CONFIG_HOME/opencode" opencode.json skills agent kata AGENTS.md plugin || exit 1
+prepare_config_home "$XDG_CONFIG_HOME/opencode" opencode.json skills agent AGENTS.md plugin || exit 1
 link_agent_path "$DOTDIR/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json" -f || exit 1
 link_agent_path "$DOTDIR/opencode/skills" "$XDG_CONFIG_HOME/opencode/skills" -d || exit 1
 link_agent_path "$DOTDIR/opencode/agent" "$XDG_CONFIG_HOME/opencode/agent" -d || exit 1
-link_agent_path "$DOTDIR/agent-shared/kata/dist/opencode" "$XDG_CONFIG_HOME/opencode/kata" -d || exit 1
+if link_target_path "$XDG_CONFIG_HOME/opencode/kata" && [ "$LINK_TARGET" = "$DOTDIR/agent-shared/kata/dist/opencode" ]; then
+  unlink "$XDG_CONFIG_HOME/opencode/kata" || exit 1
+fi
 link_agent_path "$shared_instructions" "$XDG_CONFIG_HOME/opencode/AGENTS.md" -f || exit 1
 link_agent_path "$DOTDIR/opencode/plugin" "$XDG_CONFIG_HOME/opencode/plugin" -d || exit 1
 for dir in commands themes; do
@@ -916,7 +918,7 @@ migrate_generated_skills "$HOME/.claude/skills" || exit 1
 migrate_generated_skills "$HOME/.codex/skills" || exit 1
 migrate_generated_skills "$HOME/.agent-shared/skills" || exit 1
 ensure_skills_home "$HOME/.claude/skills" claude || exit 1
-if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" ]; then
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ ! "$CLAUDE_CONFIG_DIR" -ef "$HOME/.claude" ]; then
   ensure_skills_home "$CLAUDE_CONFIG_DIR/skills" claude || exit 1
 fi
 
@@ -1039,12 +1041,8 @@ else
   link_agent_path "$HOME/.agent-shared" "$HOME/.agents" || exit 1
 fi
 
-bash "$DOTDIR/agent-shared/bin/kata-claude-install.sh" ||
-  echo "setup.sh: Claude kata plugin install failed"
 bash "$DOTDIR/agent-shared/bin/private-mcp-install.sh" ||
   echo "setup.sh: Claude private-mcp plugin install failed"
-bash "$DOTDIR/agent-shared/bin/kata-codex-install.sh" ||
-  echo "setup.sh: Codex kata plugin install failed"
 
 # エージェントの commit を検査する個人の git 設定の hook (.gitconfig.* の hook.agent-*) は、Git 2.54 以降でしか動かない。
 if ! git -c hook.dotfiles-probe.command=true -c hook.dotfiles-probe.event=commit-msg hook list commit-msg 2>/dev/null |
@@ -1055,7 +1053,7 @@ fi
 agy_config="$HOME/.gemini/config"
 prepare_config_home "$HOME/.gemini" || exit 1
 prepare_config_home "$agy_config" AGENTS.md GEMINI.md skills.json || exit 1
-prepare_config_home "$agy_config/plugins" kata || exit 1
+prepare_config_home "$agy_config/plugins" kata dotfiles-reviewers || exit 1
 for py_bin in python3 python; do
   if command -v "$py_bin" >/dev/null 2>&1 && "$py_bin" -c '' >/dev/null 2>&1; then break; fi
   py_bin=
@@ -1064,6 +1062,12 @@ if [ -n "$py_bin" ]; then
   case "$(uname -s)" in
   MINGW* | MSYS*) "$py_bin" -B "$DOTDIR/agent-shared/bin/smudge-claude-settings.py" --setup || exit 1 ;;
   esac
+  if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ ! "$CLAUDE_CONFIG_DIR" -ef "$HOME/.claude" ]; then
+    "$py_bin" -B "$DOTDIR/agent-shared/bin/setup-kata-profile.py" claude "$CLAUDE_CONFIG_DIR" || exit 1
+  fi
+  if [ -n "${CODEX_HOME:-}" ] && [ ! "$CODEX_HOME" -ef "$HOME/.codex" ]; then
+    "$py_bin" -B "$DOTDIR/agent-shared/bin/setup-kata-profile.py" codex "$CODEX_HOME" || exit 1
+  fi
   if dotdir_is_git; then
     configure_antigravity_settings_filter || exit 1
   fi
@@ -1080,7 +1084,10 @@ for file in GEMINI.md skills.json; do
   link_agent_path "$DOTDIR/antigravity/$file" "$agy_config/$file" -f || exit 1
 done
 if [ -L "$agy_config/plugins/pstack" ]; then rm -f "$agy_config/plugins/pstack"; fi
-link_agent_path "$DOTDIR/agent-shared/kata/dist/antigravity" "$agy_config/plugins/kata" -d "$agy_config/kata.back" || exit 1
+link_agent_path "$DOTDIR/antigravity/plugins/dotfiles-reviewers" "$agy_config/plugins/dotfiles-reviewers" -d "$agy_config/dotfiles-reviewers.back" || exit 1
+if [ -e "$agy_config/plugins/kata" ] || [ -L "$agy_config/plugins/kata" ]; then
+  backup_path "$agy_config/plugins/kata" "$agy_config/kata.back" >/dev/null || exit 1
+fi
 
 setup_memory() (
   set -eu

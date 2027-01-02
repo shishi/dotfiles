@@ -20,10 +20,8 @@ function skillRoots() {
   const candidates = [
     join(repoRoot, "agent-shared", "skills"),
     repoSkills,
-    join(repoSkills, "kata"),
     join(homedir(), ".agent-shared", "skills"),
     userSkills,
-    join(userSkills, "kata"),
   ]
   const seen = new Set()
   const roots = []

@@ -100,7 +100,7 @@ def interrupted_session(path, pid, started):
         timestamp = entry.get('_SOURCE_MONOTONIC_TIMESTAMP') or entry['__MONOTONIC_TIMESTAMP']
         if int(timestamp) < started or not re.match(match, entry['MESSAGE']):
             return
-        pending = subprocess.check_output([sys.executable, RECORDER, '--recoverable', session],
+        pending = subprocess.check_output([sys.executable, RECORDER, '--playbook', 'kata', '--recoverable', session],
                                           timeout=15, text=True)
         if pending.strip():
             return session

@@ -34,7 +34,7 @@ try {
   const memory = join(home, ".local/state/agent-memory/personal.sqlite3")
   mkdirSync(shared, {recursive:true})
   cpSync(join(root, "agent-shared/hooks"), join(shared, "hooks"), {recursive:true})
-  cpSync(join(root, "agent-shared/kata/dist/opencode/skills/kata-mode/SKILL.md"), join(shared, "kata/dist/opencode/skills/kata-mode/SKILL.md"))
+  cpSync(join(root, "agent-shared/skills/kata/SKILL.md"), join(shared, "skills/kata/SKILL.md"))
   const recorder = join(shared, "kata/scripts/kata-record.py")
   cpSync(join(root, "agent-shared/kata/scripts/kata-record.py"), recorder)
   process.env.KATA_EVENTS = join(home, "events.jsonl")
@@ -71,7 +71,7 @@ try {
   assert.doesNotMatch(child.system.map(part => part.text).join(""), /<kata-mode/, "委譲された子には渡さない")
   const record = (sessionID, update) => execFileSync("python3", [recorder], {
     env: {...process.env, OPENCODE_SESSION_ID:sessionID},
-    input:JSON.stringify({harness:"opencode", run_id:sessionID, ...update}),
+    input:JSON.stringify({harness:"opencode", playbook:"kata", run_id:sessionID, ...update}),
   })
   for (const sessionID of ["one", "child"]) record(sessionID, {status:"running", required_checks:["verify"]})
   const idle = sessionID => hooks["experimental.idle"]({sessionID, background:[]})

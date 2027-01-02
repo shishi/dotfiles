@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # review-gate の観点レーン agent について、claude/agents/<name>.md(観点の単一ソース)と
 # codex/agents/<name>.toml の developer_instructions、opencode/agent/<name>.md、
-# kata の Antigravity plugin 内の同名 agent が同一本文である契約を検証する。
+# Antigravity の dotfiles-reviewers plugin 内の同名 agent が同一本文である契約を検証する。
 # Codex の subagent は sandbox で ~/.claude を読めないため toml へ複製せざるを得ず、
 # この検査が複製間のドリフトを検出する唯一の機構になる。
 set -u
@@ -11,7 +11,7 @@ for name in spec-scope-reviewer correctness-reviewer; do
   md="$REPO/claude/agents/$name.md"
   toml="$REPO/codex/agents/$name.toml"
   oc="$REPO/opencode/agent/$name.md"
-  agy="$REPO/agent-shared/kata/dist/antigravity/agents/$name.md"
+  agy="$REPO/antigravity/plugins/dotfiles-reviewers/agents/$name.md"
   for f in "$toml" "$oc" "$agy"; do
     [ -f "$f" ] || { echo "NG: $name ($f missing)"; FAIL=$((FAIL + 1)); }
   done

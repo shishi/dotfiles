@@ -11,7 +11,13 @@ stop() {
   jq -cn --arg sid "$2" '{session_id:$sid,hook_event_name:"Stop",background_tasks:[]}' |
     bash "$root/agent-shared/hooks/task-monitor.sh" "$1" stop
 }
-record '{"harness":"codex","session_id":"test","run_id":"switch","playbook":"feature","status":"running","required_checks":["startup","collect"]}'
+record '{"harness":"codex","session_id":"test","run_id":"old","playbook":"feature","status":"running","required_checks":["legacy"]}'
+test -z "$(stop codex test)"
+test -z "$(stop claude test)"
+for agent in agy opencode; do
+  test -z "$(echo '{"session_id":"test"}' | bash "$root/agent-shared/hooks/task-monitor.sh" "$agent" pending)"
+done
+record '{"harness":"codex","session_id":"test","run_id":"switch","playbook":"kata","status":"running","required_checks":["startup","collect"]}'
 record '{"session_id":"other","run_id":"question","playbook":"investigation","status":"running"}'
 out=$(stop codex other)
 test -z "$out"
@@ -39,8 +45,8 @@ mkdir "$work/isolated"
 echo '{"session_id":"test-session"}' | HOME="$work/isolated" bash "$root/agent-shared/hooks/inject-memory.sh" >/dev/null
 test "$(cat "$AGENT_RECOVERY_FILE")" = resumed
 unset AGENT_RECOVERY_FILE AGENT_RECOVERY_HOME
-record '{"session_id":"waiting","harness":"codex","run_id":"waiting","status":"running","required_checks":["input"]}'
-record '{"run_id":"waiting","status":"blocked"}'
+record '{"session_id":"waiting","harness":"codex","run_id":"waiting","playbook":"kata","status":"running","required_checks":["input"]}'
+record '{"run_id":"waiting","playbook":"kata","status":"blocked"}'
 stop codex waiting | jq -es '.[0].decision=="block"'
 out=$(stop codex waiting)
 test -z "$out"

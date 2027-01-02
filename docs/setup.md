@@ -16,13 +16,15 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 
 `XDG_CONFIG_HOME` と `CLAUDE_CONFIG_DIR` で指定した保存先は、リンクでもそのまま使います。個別の設定を置くアプリの親フォルダーが誤ったリンクの場合、リンクを退避して端末の状態を実フォルダーに引き継ぎます。親や祖先を指す場合は上位の内容をコピーしません。
 
+Claude Code の `CLAUDE_CONFIG_DIR` や Codex の `CODEX_HOME` が標準の設定先と異なる場合も、セットアップは指定先の旧 kata を無効にし、[共有の手順書](agents.md#作業ワークフロー)を渡す起動フックを登録します。別の `CODEX_HOME` に既存の `config.toml` がある場合は Python 3.11 以降が必要です。Codex で新しく登録したフックは `/hooks` から内容を確認して信頼してください。
+
 Scoop が Herdr App の `current/data` を `persist/herdr-app/data` に接続しているときは、そのリンクを残して保存先に配備します。
 
 ## フォルダー全体を共有する設定
 
 fish・Neovim・Helix・WezTerm はフォルダー全体をリンクします。macOS と Linux では Ghostty も同様です。Emacs の設定は別のリポジトリ全体をリンクします。
 
-[共有 skill](agents.md#共有する-skill-を追加変更削除する) は `agent-shared/skills/` に置きます。標準の配置では Claude Code と Codex がこのフォルダー全体を使います。OpenCode 用の Kata も、生成された skill フォルダー全体を参照します。フォルダー全体を共有していれば、追加・更新・削除に再配備は不要です。
+[共有 skill](agents.md#共有する-skill-を追加変更削除する) は `agent-shared/skills/` に置きます。標準の配置では Claude Code と Codex がこのフォルダー全体を使います。OpenCode と Antigravity も共有の kata を読みます。フォルダー全体を共有していれば、追加・更新・削除に再配備は不要です。
 
 ## 個別にリンクする設定と理由
 
@@ -36,8 +38,8 @@ fish・Neovim・Helix・WezTerm はフォルダー全体をリンクします。
 | Linux の systemd | `herdr-env.conf` | 同じサービスに対する利用者のほかの設定も読み込ませます。 |
 | [Herdr App](herdr-app.md) | OS 別の設定とキー割当、各 mod のソースと定義 | アプリがレイアウトや接続状態を書き込みます。mod の隣にも型定義やビルド結果が置かれます。 |
 | Claude Code、Codex | 設定ファイルと共通指示。エージェント定義や共有 skill はフォルダー単位 | 認証情報、会話、キャッシュを端末に残します。専用の skill がある場合は[共有の例外](agents.md#共有する-skill-を追加変更削除する)があります。 |
-| OpenCode | 設定と共通指示。エージェント・プラグイン・skill・Kata はフォルダー単位 | `service.json` などの端末設定を保持します。 |
-| Antigravity | CLI 設定、共通指示、skill とフックの登録。フックと Kata はフォルダー単位 | CLI とアプリの保存先が異なります。履歴、非公開の MCP 設定、別のプラグインを保持します。 |
+| OpenCode | 設定と共通指示。エージェント・プラグイン・skill はフォルダー単位 | `service.json` などの端末設定を保持します。 |
+| Antigravity | CLI 設定、共通指示、skill とフックの登録。フックとレビュー担当のプラグインはフォルダー単位 | CLI とアプリの保存先が異なります。履歴、非公開の MCP 設定、別のプラグインを保持します。 |
 | `~/.agent-shared/` と互換用の `~/.agents/` | `skills/`、`bin/`、`hooks/` | 個人記憶と開発メモ、作業履歴を端末内の [2 つの SQLite DB](memory-sqlite.md) に保存します。`~/.agents/` に利用者のファイルがなければ親ごと共有します。 |
 
 Git のフックは既存のフックも実行するため、[インストール用スクリプト](../agent-shared/bin/install-dotfiles-hooks.sh) で配備します。

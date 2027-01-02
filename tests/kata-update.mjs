@@ -217,6 +217,9 @@ test("an excluded upstream skill stays in the adopted source and out of both plu
 test("role updates reach every distribution and the deployed Codex directory", (t) => {
   const f = fixture(t);
   const directory = join(f.vendored, "..", "..", "codex", "agents");
+  assert.throws(() => statSync(join(directory, "kata-agent.toml")), {code:"ENOENT"});
+  writeJson(f.profiles, { ...readJson(f.profiles), deployCodexAgents: true });
+  mkdirSync(directory, { recursive: true });
   const source = join(f.vendored, "agents/comment-sicko.md");
   const unchanged = join(directory, "local.toml");
   writeFileSync(unchanged, 'name = "local"\n');

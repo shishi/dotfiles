@@ -632,19 +632,21 @@ def reconcile_checks(path, event, raw):
         event['acceptance'] = 'fail' if failed else 'unavailable'
 
 
-def recoverable(path, session):
+def recoverable(path, session, playbook=None):
     if not path.is_file() or not identifier(session):
         return
     runs = change_runs(path)
     for run_id, run in reversed(runs.items()):
         if run.get('session_id') != session or run.get('parent_run_id'):
             continue
+        if playbook and run.get('playbook') != playbook:
+            return
         if run.get('status') in ('running', 'partial') and 'recorded_at' in run and not run.get('pause'):
             print(json.dumps({'run_id': run_id, 'status': run['status']}))
         return
 
 
-def pending(path, session):
+def pending(path, session, playbook=None):
     runs = change_runs(path)
     tasks = {}
     for run_id, run in runs.items():
@@ -652,6 +654,8 @@ def pending(path, session):
             tasks[run.get('task_id', run_id)] = run_id
     for run_id in tasks.values():
         run = runs[run_id]
+        if playbook and run.get('playbook') != playbook:
+            continue
         if run.get('status') == 'done' or run.get('pause'):
             continue
         missing = outstanding(run['required_checks'], run.get('checks', {}))
@@ -705,6 +709,7 @@ def append_event(path, event, now, checks_only=False):
 def main():
     parser = argparse.ArgumentParser(description='Append one Kata measurement event as JSONL.')
     parser.add_argument('--file')
+    parser.add_argument('--playbook', help='limit pending and recovery queries to this workflow')
     parser.add_argument('--recoverable', metavar='SESSION_ID', help='find an interrupted root task')
     parser.add_argument('--pending', metavar='SESSION_ID', help='list unfinished changes for a session')
     parser.add_argument('--json', help='event JSON (default: read stdin)')
@@ -722,10 +727,10 @@ def main():
         path = Path.home() / '.local/state/kata/checks.jsonl'
     try:
         if args.recoverable is not None:
-            recoverable(path, args.recoverable)
+            recoverable(path, args.recoverable, args.playbook)
             return 0
         if args.pending is not None:
-            pending(path, args.pending)
+            pending(path, args.pending, args.playbook)
             return 0
         event = json.loads(args.json if args.json is not None else sys.stdin.read())
         if not isinstance(event, dict):

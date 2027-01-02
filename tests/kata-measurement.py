@@ -320,6 +320,26 @@ class MeasurementTest(unittest.TestCase):
             'run_id': 'second', 'status': 'done', 'acceptance': 'pass', 'checks': {'save': self.command()}})
         self.assertEqual(json.loads(close.stdout)['outstanding'], {'restart': 'missing'})
 
+    def test_kata_checks_the_working_version_before_and_after_cleanup(self):
+        self.record(run_id='r', session_id='s', harness='codex', playbook='kata', status='running',
+                    required_checks=['behavior'])
+        before = self.command()
+        self.record(run_id='r', steps=['before'], checks={'behavior': before})
+        Path(before['targets'][0]).write_text('version 2')
+        close = dict(run_id='r', status='done', acceptance='pass', tests={'status': 'pass'})
+        self.record(**close, checks={'behavior': before})
+        self.assertEqual(json.loads(self.events.read_text().splitlines()[-1])['status'], 'partial')
+        self.record(run_id='worker', parent_run_id='r', harness='codex', session_id='child')
+        after = {**self.command(session='child'), 'source_run_id': 'worker'}
+        self.record(run_id='r', steps=['after'], checks={'behavior': after})
+        self.record(**close, checks={'behavior': after})
+        rows = [json.loads(line) for line in self.events.read_text().splitlines()]
+        steps = {r['steps'][0]: r['checks']['behavior'] for r in rows if r.get('steps')}
+        self.assertEqual(steps['before']['status'], 'pass')
+        self.assertEqual(steps['after']['status'], 'pass')
+        self.assertNotEqual(steps['before']['target_sha256'], steps['after']['target_sha256'])
+        self.assertEqual(rows[-1]['status'], 'done')
+
     def test_an_unverified_acceptance_or_failed_suite_prevents_completion(self):
         self.record(run_id='r', session_id='s', harness='codex', required_checks=['save'])
         proof = self.command()

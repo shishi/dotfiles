@@ -225,7 +225,7 @@ enabled = false
 enabled = false
 
 [plugins."kata@kata-codex"]
-enabled = true
+enabled = false
 
 [plugins."plan@openai-bundled"]
 enabled = true

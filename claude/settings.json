@@ -199,12 +199,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.agent-shared/hooks/kata-entry.sh claude 1",
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "bash ~/.agent-shared/hooks/kata-entry.sh claude 2",
+            "command": "bash ~/.agent-shared/hooks/kata-entry.sh claude",
             "timeout": 10
           }
         ]
@@ -280,7 +275,7 @@
     "typescript-lsp@claude-plugins-official": true,
     "ruby-lsp@claude-plugins-official": true,
     "vue-lsp@teachme-web-lsp": true,
-    "kata@kata-local": true,
+    "kata@kata-local": false,
     "private-mcp@private-mcp-local": true
   },
   "extraKnownMarketplaces": {

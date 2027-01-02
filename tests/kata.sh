@@ -195,8 +195,15 @@ for variant in "$REPO/agent-shared/pstack" "$claude_plugin" "$codex_plugin"; do
   done
 done
 
-check "Codex's installed kata-agent source matches the generated agent" \
-  cmp "$REPO/codex/agents/kata-agent.toml" "$KATA/dist/codex/agents/kata-agent.toml"
+for role in kata-agent comment-sicko; do
+  check "Codex keeps $role only in the inactive distribution" test ! -e "$REPO/codex/agents/$role.toml"
+done
+check "the previous plugins are disabled" python3 - "$REPO" <<'PYTHON'
+import json, pathlib, sys, tomllib
+root = pathlib.Path(sys.argv[1])
+assert not tomllib.loads((root / "codex/config.toml").read_text(encoding="utf8"))["plugins"]["kata@kata-codex"]["enabled"]
+assert not json.loads((root / "claude/settings.json").read_text(encoding="utf8"))["enabledPlugins"]["kata@kata-local"]
+PYTHON
 
 # 既存の pstack 生成器を壊していないこと。
 

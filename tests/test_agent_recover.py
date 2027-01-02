@@ -13,7 +13,7 @@ SESSION = '019182aa-99ba-7123-8901-123456789abc'
 
 @unittest.skipUnless(sys.platform == 'linux', 'Linux kernel journal')
 class RecoveryTest(unittest.TestCase):
-    def launch(self, *args, state='running', tty=True, **env):
+    def launch(self, *args, state='running', playbook='kata', tty=True, **env):
         import pty
         import termios
 
@@ -56,7 +56,7 @@ cat kernel
                 script.chmod(0o755)
             events = root / 'events'
             events.write_text(json.dumps(dict(task_id='task', run_id='test', session_id=SESSION,
-                                              status=state, harness=args[0], recorded_at=123,
+                                              status=state, playbook=playbook, harness=args[0], recorded_at=123,
                                               required_checks=['tests'])) + '\n')
             master, slave = pty.openpty()
             self.addCleanup(os.close, master)
@@ -90,7 +90,7 @@ cat kernel
     def test_no_restart_without_matching_kill_and_active_session(self):
         for params in [dict(EXIT='0'), dict(EXIT='137'), dict(OFFSET='1'), dict(STALE='1'),
                        dict(SESSION=''), dict(SESSION='other'), dict(state='done'),
-                       dict(state='blocked'), dict(state='cancelled')]:
+                       dict(playbook='feature'), dict(state='blocked'), dict(state='cancelled')]:
             with self.subTest(params=params):
                 code, calls = self.launch('codex', **params)
                 self.assertEqual(len(calls), 1)

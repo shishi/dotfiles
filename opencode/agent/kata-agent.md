@@ -1,1 +1,0 @@
-../../agent-shared/kata/dist/opencode/agent/kata-agent.md

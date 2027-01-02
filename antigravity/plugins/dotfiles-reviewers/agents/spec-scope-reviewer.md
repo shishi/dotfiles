@@ -1,0 +1,1 @@
+../../../../agent-shared/kata/dist/antigravity/agents/spec-scope-reviewer.md

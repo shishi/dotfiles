@@ -39,20 +39,19 @@ if command -v agy >/dev/null; then
     MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict USERPROFILE="$(cygpath -w "$HOME")" ;;
   esac
   mkdir -p "$HOME/.gemini/config/plugins"
-  ln -s "$plugin" "$HOME/.gemini/config/plugins/kata"
+  ln -s "$repo/antigravity/plugins/dotfiles-reviewers" "$HOME/.gemini/config/plugins/dotfiles-reviewers"
   (
     cd "$HOME"
-    agy plugin validate .gemini/config/plugins/kata --strict --json >/dev/null
+    agy plugin validate .gemini/config/plugins/dotfiles-reviewers --strict --json >/dev/null
     agy plugin list --json >plugins.json
+    jq -e 'any(.[]; .name == "dotfiles-reviewers" and .enabled)' plugins.json >/dev/null
     # Windows の jq は CRLF で出力する版がある。
-    jq -er '.[] | select(.name == "kata" and .enabled) | .agents[]' plugins.json | tr -d '\r' | sort >loaded-agents
-    printf '%s\n' comment-sicko correctness-reviewer kata-agent spec-scope-reviewer | sort >expected-agents
+    jq -er '.[] | select(.enabled) | .agents[]' plugins.json | tr -d '\r' | sort >loaded-agents
+    printf '%s\n' correctness-reviewer spec-scope-reviewer >expected-agents
     diff -u expected-agents loaded-agents
-    jq -er '.[] | select(.name == "kata" and .enabled) | .skills[]' plugins.json | tr -d '\r' | sort >loaded
-    for skill in "$plugin"/skills/*/SKILL.md; do basename "$(dirname "$skill")"; done | sort >expected
-    diff -u expected loaded
+    jq -e 'all(.[] | select(.enabled); ((.skills // []) | length) == 0)' plugins.json >/dev/null
   )
-  echo "PASS: agy validates the kata plugin and discovers every skill"
+  echo "PASS: agy discovers the two reviewers"
 else
   echo "manual: agy 自体の動作は、導入済みの端末でだけ確かめる"
 fi

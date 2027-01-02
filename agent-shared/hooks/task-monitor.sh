@@ -15,7 +15,7 @@ pending_change() {
   [ -r "$recorder" ] || return 0
   [ -z "$(jq -r '.agent_id // empty' <<<"$in")" ] || return 0
   if ! py_bin=$(command -v python3 || command -v python) ||
-      ! pending=$("$py_bin" -B "$recorder" --pending "$sid"); then
+      ! pending=$("$py_bin" -B "$recorder" --playbook kata --pending "$sid"); then
     pending='検証記録を読み取れません。記録処理と保存先を確認してください。'
   fi
   [ -n "$pending" ] || return 0

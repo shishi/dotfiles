@@ -5,32 +5,36 @@ set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 hook="$here/kata-entry.sh"
 root="$(cd "$here/../.." && pwd -P)"
-unset AGENT_DELEGATED_SESSION T3CODE_THREAD_ID
+unset AGENT_DELEGATED_SESSION T3CODE_THREAD_ID AGENT_RECOVERY_FILE
 # Git Bash の ln -s は既定ではコピーになる
 case "$(uname -s)" in MINGW* | MSYS*) export MSYS=winsymlinks:nativestrict ;; esac
 fail=0
-check() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "NG: $1 (want=$2 got=$3)"; fail=1; fi; }
+check() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "NG: $1"; fail=1; fi; }
 # タグで囲まれた本文だけを取り出す
 body() { sed '1,/^<kata-mode /d;/^<\/kata-mode>$/,$d'; }
 source_body() { awk 'n>=2; /^---\r?$/ {n++}' "$1"; }
 
-for pair in claude:claude codex:codex/plugins/kata opencode:opencode antigravity:antigravity; do
-  agent=${pair%%:*}
-  skill="$root/agent-shared/kata/dist/${pair#*:}/skills/kata-mode/SKILL.md"
+skill="$root/agent-shared/skills/kata/SKILL.md"
+for agent in claude codex opencode antigravity; do
   # Windows では、Git Bash 以外のツールも開ける形のパスを渡す
   shown=; command -v cygpath >/dev/null 2>&1 && shown=$(cygpath -m "${skill%/SKILL.md}")
   if [ "$agent" = claude ]; then
-    one=$(bash "$hook" claude 1 </dev/null); two=$(bash "$hook" claude 2 </dev/null)
+    one=$(bash "$hook" claude </dev/null); two=$(bash "$hook" claude 2 </dev/null)
     # Claude Code は追加コンテキストが 1 万文字を超えると、先頭だけを残してファイルへ逃がす。
     for part in "$one" "$two"; do
       check "claude の各部が上限に収まる" yes "$([ "$(printf %s "$part" | LC_ALL=C wc -c)" -lt 10000 ] && echo yes)"
     done
-    got=$(body <<<"$one"; body <<<"$two")
+    check "claude の旧前半の登録でも全文を渡す" "$one" "$(bash "$hook" claude 1 </dev/null)"
+    check "claude の旧後半の登録から重ねて渡さない" "" "$two"
+    got=$(body <<<"$one")
   else
     one=$(bash "$hook" "$agent" </dev/null)
     got=$(body <<<"$one")
   fi
-  check "$agent に本文が欠けずに届く" "$(source_body "$skill")" "$got"
+  check "$agent が旧手順を指示しない" 0 "$(grep -cE 'playbook|kata-mode/SKILL' <<<"$one")"
+  check "$agent が手順を一度だけ渡す" 1 "$(grep -c '^<kata-mode ' <<<"$one")"
+  check "$agent に本文が欠けずに届く" yes "$([ -s "$skill" ] && [ "$got" = "$(source_body "$skill")" ] && echo yes)"
+  check "$agent が子に親の手順を渡さない" "" "$(echo '{"agent_id":"worker"}' | bash "$hook" "$agent")"
   check "$agent に相対リンクの基準が届く" 1 "$(grep -cF "${shown:-${skill%/SKILL.md}}" <<<"$one")"
 done
 

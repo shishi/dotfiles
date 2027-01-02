@@ -1,4 +1,5 @@
 {
+  "deployCodexAgents": false,
   "context": {
     "default": "scoped",
     "modes": ["scoped", "full"]

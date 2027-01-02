@@ -22,7 +22,7 @@ Windows の PowerShell から実行する場合は[設定を配備する](setup.
 |---|---|
 | 共通の指示 | `agent-shared/AGENTS.md` |
 | Claude Code の圧縮指示 | `claude/rules/compact.md` |
-| OpenCode の設定 | `opencode/` の `opencode.json`・`skills/`・`agent/`・`plugin/`・`kata` を `~/.config/opencode/` へ個別にリンクします。`cli.json` と `service.json` は端末ごとに管理します。 |
+| OpenCode の設定 | `opencode/` の `opencode.json`・`skills/`・`agent/`・`plugin/` を `~/.config/opencode/` へ個別にリンクします。`cli.json` と `service.json` は端末ごとに管理します。 |
 | 実行前ガードとイベント処理 | `agent-shared/hooks/` |
 | 操作の判定ルールの元ファイルと生成 | `agent-shared/policy/action-policy.json`、`agent-shared/bin/apply-action-policy` |
 | 作業別の手順 | [共有 skill](../agent-shared/skills/) に置きます。OpenCode のコマンドは [プラグイン](../opencode/plugin/shared-skills.js) が登録します。 |
@@ -87,7 +87,7 @@ OpenCode は圧縮を開始した会話で次の送信時に履歴の先頭 ID �
 
 ## Antigravity CLI
 
-`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks/`・`hooks.json` と `plugins/kata` を個別にリンクします。旧 `plugins/pstack` がシンボリックリンクなら取り除きます。既存のファイルは `.back` に、既存の `plugins/kata` ディレクトリはプラグインの検索対象外にある `~/.gemini/config/kata.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
+`setup.sh` は `~/.gemini/config/` の `AGENTS.md`・`GEMINI.md`・`skills.json`・`hooks/`・`hooks.json` と `plugins/dotfiles-reviewers` を個別にリンクします。旧 `plugins/pstack` がシンボリックリンクなら取り除きます。既存のファイルは `.back` に、旧 `plugins/kata` のディレクトリやリンクはプラグインの検索対象外にある `~/.gemini/config/kata.back` に退避します。退避先があれば番号を付けます。読み込む共有 skill と除外する項目は [skills.json](../antigravity/skills.json) で指定します。
 
 CLI は `~/.gemini/antigravity-cli/settings.json` から[共通設定](../antigravity/settings.json)を読みます。`setup.sh` は既存の拒否・許可ルール、モデル、信頼済みの作業場所を稼働設定に引き継ぎます。元のファイルを `.back` に退避してからリンクします。共通設定では `auto` モードと権限プリセット `always-proceed` を使い、ターミナルの sandbox を切ります。個別の確認・拒否ルールに該当しなければ、CLI はターミナルコマンド・Web リクエスト・MCP ツールを確認なしで実行します。個別のルールはプリセットより優先されます。共通設定では `git status` を許可します。`sudo` などの高リスクな操作は、静的な拒否ルールではなく下の `agy-safety-hook` が判定します。以前の共通設定にあった `sudo` の拒否ルールは、`setup.sh` が稼働設定から取り除きます。[権限規則](https://antigravity.google/docs/cli-permissions)
 
@@ -252,21 +252,21 @@ bash ~/.agent-shared/hooks/inject-memory.sh lookup CORE.md
 
 ## 作業ワークフロー
 
-Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開いて依頼に合うプレイブックを選びます。利用者から直接指定する場合は Claude Code の `/kata:kata-mode` と Codex の `$kata:kata-mode` が入口です。
+Claude Code・Codex・Antigravity・OpenCode は [共有の kata](../agent-shared/skills/kata/SKILL.md) を毎回の依頼に使います。手順を作ってから作業を始めます。変更は失敗するテストから始め、テストも独立レビューに含めます。手順とコミットごとに実物・テスト・目的との一致を検証し、コードと文章を整理してから再検証します。
 
-- Claude Code は `kata@kata-local` を使います。[kata の Claude Code 用生成物](../agent-shared/kata/dist/claude)（共通変換を適用したツリー、その中の `docs/harness/claude-code.md` が読み替え表）をローカル marketplace として登録します。`setup.sh` の `kata-claude-install.sh` が登録と導入を行います。
-- Codex は `kata@kata-codex` を使います。[kata の Codex 用生成物](../agent-shared/kata/dist/codex) をローカル marketplace として登録します。`setup.sh` の `kata-codex-install.sh` が登録と導入を行います。上流で手動起動に限る skill は `agents/openai.yaml` で暗黙の呼び出しを止め、`kata-agent` と `comment-sicko` は `codex/agents/` に通常ファイルとして生成します。Codex が役割を適用するときにファイルのシンボリックリンクを開けないためです。
-- Antigravity は `~/.gemini/config/plugins/kata/skills/kata-mode/SKILL.md` を開きます。同じ上流コミットから kata 共通変換を適用してネイティブプラグインを生成し（`agent-shared/kata/dist/antigravity`）、[Antigravity 用の読み替え表](../agent-shared/kata/dist/antigravity.md) でツール・担当・パスを対応づけます。`setup.sh` がリンクを切り替えます。
-- OpenCode は `agent-shared/kata/dist/opencode` へのリンクから kata の skill と agent を読み込みます。`opencode/plugin/shared-skills.js` が共有 skill と kata の skill をスラッシュコマンドとして登録します。`/kata-mode` で kata を起動し、`/review-gate` で独立レビューを依頼できます。旧登録で Claude Code 専用にした skill も OpenCode の互換機能で一覧に表示されますが、スラッシュコマンドには登録されません。
-- `deslop` は上流の `cursor-team-kit` にあり、共有プールに managed skill として入れます。Antigravity も共有 skill として読み込みます。
+変更を始めるときは [検証記録](../agent-shared/skills/kata/references/checks.md) に従います。終了時の確認とメモリ不足からの復旧は、新しい kata で登録した作業を対象にします。旧版の記録は残ります。
 
-上流を更新するときは、`node agent-shared/kata/scripts/sync.mjs --update-pin` で検証を通った候補を採用し、`node agent-shared/kata/scripts/build.mjs` で 4 版を生成し直します。[上流の更新手順](../agent-shared/kata/docs/maintenance.md#上流の更新)に従って検証します。Codex は `bash agent-shared/bin/kata-codex-install.sh` で、Claude Code は `bash agent-shared/bin/kata-claude-install.sh` で入れ直します。OpenCode と Antigravity はリンク先の生成物を読みます。
+### 旧プラグインの一時停止
 
-「レビューして」と頼むと、各 CLI は `review-gate` を使います。自作 skill に取り入れた Superpowers の手順やスクリプトを更新するときは、出典表にある取り込み範囲を上流と照合します。
+`setup.sh` は共有の手順書とフックを配備します。旧プラグインの[生成元と配布物](../agent-shared/kata/)は復旧用に残しています。文章の推敲には配布物の `unslop` を使います。
 
-派生版の kata は [agent-shared/kata](../agent-shared/kata/README.md) にあります。4 版とも上流の写しに共通変換を適用します。既存の `review-gate` と設計比較に限定した Arena を使い、子には `scoped`・`full` のいずれかで文脈を渡します。dotfiles の共有 skill の実体は `agent-shared/skills/` にあり、各 CLI の配備先リンクから参照します。
+- Claude Code と Codex では旧プラグインを無効にし、自動インストールを止めています。旧版の生成時も `profiles.json` の `deployCodexAgents` が `false` なら Codex の役割を配備しません。
+- OpenCode は共有の `/kata` と `/review-gate` を登録します。旧版専用のコマンドと役割は登録しません。
+- Antigravity は `dotfiles-reviewers` から仕様と正しさのレビュー担当だけを読み込みます。
 
-切替前のスキル・フック・設定はコミット `e4b0c669cd206362acece88518612a59db34f8ed` から取り出せます。ローカルの退避タグは `kata-before-poteto-e4b0c66` です。復元する場合は、隔離したクローンで切替コミットの逆差分を確認し、その後の変更と重なる箇所を調整してから反映します。Codex は復元後に `/hooks` で状態を確認してください。既存の作業メモは元の場所にあります。切替前の hook 登録を保持したセッション向けには、無処理の入口と Codex の監視だけを中継する入口を残します。新しいセッションは新しい入口から始めてください。
+標準以外の `CLAUDE_CONFIG_DIR` には、旧版の長い本文を分割できるように起動コマンドを二つ残します。新しい手順は一つ目で全文を渡し、二つ目は何も出力しません。
+
+旧版に戻すときは、切り替えたコミットの逆差分を隔離したコピーで確認します。ほかの変更を保って逆差分を適用してから、各端末で `setup.sh` を再実行します。新しい会話で読み込んだ手順と各 CLI の登録を確認します。旧版の生成と更新については[保守手順](../agent-shared/kata/docs/maintenance.md)を参照してください。
 
 ## コンテキストの圧縮
 
@@ -282,20 +282,18 @@ Claude Code・Codex・Antigravity・OpenCode は kata の `kata-mode` を開い�
 
 ## kata の入口を渡すフック
 
-kata の入口 (`kata-mode`) は手動起動専用で、skill の一覧に出ません。[kata-entry.sh](../agent-shared/hooks/kata-entry.sh) が本文を会話に直接渡し、エージェントが開き忘れても kata の手順で始められるようにします。手動起動専用の設定は残し、自動で渡す役割はこのフックだけが担います。設定を外すと、届いた本文をもう一度開いたり、委譲された子が自分で開いて計画や再委譲を始めたりするためです。本文には、読み替え表と依頼に合う playbook を作業前に読む指示と、相対リンクの基準になるパスを添えます。
+[kata-entry.sh](../agent-shared/hooks/kata-entry.sh) が共有の手順書の本文と相対リンクの基準を渡します。プラグインの導入状態に依存しません。
 
 | 製品 | 渡す時点 |
 | --- | --- |
-| Claude Code | 起動・`/clear`・圧縮の直後。追加コンテキストが 1 万文字を超えると先頭しか届かないため、2 回に分けて渡します |
+| Claude Code | 起動・`/clear`・圧縮の直後に全文を 1 回 |
 | Codex | 起動・`/clear`・圧縮の直後。登録を変えたときは `/hooks` で信頼し直すまで届きません |
 | OpenCode | モデルへの送信ごと。会話の履歴には残りません |
-| Antigravity | 会話の開始時。圧縮の完了を知らせるイベントがないため、圧縮後には渡し直しません |
+| Antigravity | 会話の開始時。圧縮の完了を知らせるイベントがないため、圧縮で本文が失われたら司令塔が作業前に共有の手順書を開きます |
 
-Claude Code と Codex は、会話を再開したときには渡しません。元の会話で渡した本文が残っているためです。フックの導入前や、Codex でフックを信頼する前に始めた会話には本文が残っていません。その会話を続ける場合は、`/kata:kata-mode`（Codex は `$kata:kata-mode`）で開きます。Codex でフックを信頼したあとなら、圧縮の直後にも届きます。`/clear` で新しく始めた会話には最初から届きます。
+Claude Code と Codex の標準設定では会話の再開時に再送しません。本文が届かなかった場合や旧版の会話を再開した場合は、共通指示に従って `~/.agent-shared/skills/kata/SKILL.md` を読みます。標準とは別の設定ファイルを使う場合は、共通指示の有無にかかわらず再開時にもフックから本文を渡します。切り替え前に起動した CLI では、旧指示が残る場合があります。新しい会話を始めると起動時のフックから新しい手順が届きます。
 
-委譲された子には渡しません。別のプロセスで起動する子は `AGENT_DELEGATED_SESSION=1` か T3 Code のスレッド ID で、OpenCode と Antigravity の内蔵の子は親の会話の ID で見分けます。一行だけを出力させる `claude -p` のように kata が要らない起動にも、この環境変数を付けてください。
-
-本文が届くまでほかのツールを止める方式は採りません。判定用の子が結果を返せなくなるうえ、ツールを使わない回答には働かないためです。
+委譲先は親から受け取った範囲を担当します。フックは `AGENT_DELEGATED_SESSION=1`・T3 Code の委譲スレッド・イベントの `agent_id` で子を識別して本文の送信を省きます。OpenCode と Antigravity は親の会話の ID でも識別します。
 
 ## skill を開かせる注記
 
