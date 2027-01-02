@@ -1,9 +1,19 @@
 ---
 name: skill-source-overrides
-description: 修復登録のある配布スキル・同梱ツールを使うとき、または修復版を登録・更新・解除するときに使います。
+description: 外部 plugin や system skill の読み込み元・修復登録を確認するとき、修復済みの同梱ツールを使うとき、または修復版を登録・更新・解除するときに使います。
 ---
 
 # 配布 skill の有効な版を選ぶ
+
+読み込み元の調査や案内では、まず CLI の詳細一覧（対応していれば `plugin list --json`）を取得します。インストール記録やキャッシュだけで決めず、実行時の読み込み元を優先します。候補が残る場合は通常の呼び出しで展開された本文や読み込み記録と照合します。
+
+修復登録先が不明なら次を実行し、変更まで結果を再利用します。登録ファイルがない場合と読み取り・解析エラーは区別します。
+
+```sh
+jq -r '.packages[] | [.original_root, has("repairs")] | @tsv' "${AGENT_SKILL_OVERRIDES_DIR:-$HOME/.agent-shared/skill-overrides}/registry.json"
+```
+
+登録先の実パス配下を対象とし、`repairs` がある plugin は同じ配布系列の別版も含めます。未登録の本文・helper は直接読みます。
 
 登録済みの修復を使うときは、有効な配布元の一覧から現在の SKILL.md か plugin root の実パスを取り、`SKILL_PATH` に設定します。
 

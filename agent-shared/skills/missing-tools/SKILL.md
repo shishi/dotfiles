@@ -8,7 +8,7 @@ description: command not found や実行ツール・言語サーバーの不足�
 ## プロジェクトの環境
 
 1. repo のセットアップ手順・flake / shell 定義・`.envrc` と CI から、そのツールを供給する環境を確かめます。
-   その環境での実行方法は、共通 `AGENTS.md`「作業環境」に従います。
+   その環境での実行方法は、[作業環境の選び方](../kata/references/changes.md#作業環境)に従います。
 2. 非対話シェル・WSL・LSP の PATH 継承が関係する場合は、
    [devShell のプロセス環境](references/devshell.md) を読みます。
 

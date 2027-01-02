@@ -252,7 +252,7 @@ bash ~/.agent-shared/hooks/inject-memory.sh lookup CORE.md
 
 ## 作業ワークフロー
 
-Claude Code・Codex・Antigravity・OpenCode は [共有の kata](../agent-shared/skills/kata/SKILL.md) を毎回の依頼に使います。手順を作ってから作業を始めます。変更は失敗するテストから始め、テストも独立レビューに含めます。手順とコミットごとに実物・テスト・目的との一致を検証し、コードと文章を整理してから再検証します。
+Claude Code・Codex・Antigravity・OpenCode は [共有の kata](../agent-shared/skills/kata/SKILL.md) を毎回の依頼に使います。手順を作ってから作業を始めます。変更は失敗するテストから始め、テストも独立レビューに含めます。手順とコミットごとに実物・テスト・目的との一致を検証します。コードは `deslop` で整理し、自然文は `unslop` と `writing-prose` で推敲します。両方を扱う場合は三つとも使います。いずれの場合も、その後に同じ検証を繰り返します。
 
 変更を始めるときは [検証記録](../agent-shared/skills/kata/references/checks.md) に従います。終了時の確認とメモリ不足からの復旧は、新しい kata で登録した作業を対象にします。旧版の記録は残ります。
 
