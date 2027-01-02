@@ -2,5 +2,3 @@
 
 # Type notes about child terminals into their parent and tag hc messages.
 notes = true
-
-shell = ["pwsh"]
