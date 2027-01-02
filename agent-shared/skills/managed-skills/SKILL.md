@@ -27,5 +27,4 @@ description: GitHub 配布の単体 skill を共有プールへ導入すると�
 | 配布元 | skill | 使う手段 |
 |---|---|---|
 | mattpocock/skills | grill-me | grilling |
-| mattpocock/skills | grill-with-docs | grilling と domain-modeling |
 | humanlayer/skills | show-me | 図や要約は skill の指定なしで書けます。 |

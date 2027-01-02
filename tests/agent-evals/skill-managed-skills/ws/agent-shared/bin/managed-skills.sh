@@ -16,7 +16,12 @@ case "$cmd" in
     done < "$manifest"
     ;;
   add)
-    repo=${2:?usage: add OWNER/REPO SKILL [claude|codex]}; name=${3:?usage: add OWNER/REPO SKILL [claude|codex]}; targets=${4:-claude,codex}
+    repo=${2:?usage: add OWNER/REPO SKILL [both]}
+    selector=${3:?usage: add OWNER/REPO SKILL [both]}
+    selector=${selector%@*}
+    name=$(basename "${selector%/SKILL.md}")
+    targets=${4:-both}
+    [ "$targets" != both ] || targets=claude,codex
     printf '%s\t%s\t%s\n' "$repo" "$name" "$targets" >> "$manifest"
     "$0" sync
     ;;

@@ -604,24 +604,28 @@ assert "development containers can install without personal memory" run_setup "$
 check_shared_skills() {
   local phase=$1 name source root manifest
   manifest="$agy_config/$(jq -ej '.entries[0].path' "$agy_config/skills.json")"
-  for name in deslop unslop; do
+  for name in deslop unslop grill-with-docs; do
     source="$DOTFILES/agent-shared/skills/$name"
     assert "$phase manages $name in the shared pool" test -f "$source/.dotfiles-managed-skill"
     assert "$phase exposes $name from sync" grep -Fxq "name: $name" "$source/SKILL.md"
+    for root in "$HOME_DIR/.claude/skills" "$HOME_DIR/.codex/skills" "$HOME_DIR/.agents/skills" "$manifest"; do
+      assert "$phase shares $name with $root" test "$root/$name/SKILL.md" -ef "$source/SKILL.md"
+    done
+  done
+  assert "$phase keeps grill-me out of the shared pool" test ! -e "$DOTFILES/agent-shared/skills/grill-me"
+  for name in deslop unslop; do
     assert "$phase $name allows automatic invocation" awk '
       NR == 1 && $0 != "---" { exit 1 }
       NR > 1 && $0 == "---" { closed = 1; exit }
       tolower($0) ~ /disable-model-invocation["\047]?[[:space:]]*:[[:space:]]*true/ { exit 1 }
       END { if (!closed) exit 1 }
-    ' "$source/SKILL.md"
-    for root in "$HOME_DIR/.claude/skills" "$HOME_DIR/.codex/skills" "$HOME_DIR/.agents/skills" "$manifest"; do
-      assert "$phase shares $name with $root" test "$root/$name/SKILL.md" -ef "$source/SKILL.md"
-    done
+    ' "$DOTFILES/agent-shared/skills/$name/SKILL.md"
   done
   assert "$phase includes the unslop license" cmp "$REPO/standalone/skills/unslop/LICENSE" "$unslop/LICENSE"
   assert "$phase preserves files left by the old unslop" grep -Fxq 'personal note' "$HOME_DIR/.agent-shared/unslop.back.1/notes.md"
 }
 check_shared_skills install
+assert "setup fetches grill-with-docs from its upstream path" grep -Fq 'skill install mattpocock/skills skills/engineering/grill-with-docs --dir ' "$FAKE_GH_CALLS"
 assert "setup fetches standalone deslop" grep -Fq 'skill install cursor/plugins cursor-team-kit/skills/deslop/SKILL.md --dir ' "$FAKE_GH_CALLS"
 assert "setup fetches standalone unslop" grep -Fq 'skill install shishi/dotfiles standalone/skills/unslop/SKILL.md --dir ' "$FAKE_GH_CALLS"
 assert "setup installs the standalone unslop instructions" cmp "$REPO/standalone/skills/unslop/SKILL.md" "$unslop/SKILL.md"
@@ -651,7 +655,7 @@ assert "failure does not activate" test ! -e "$state/personal.active"
 rm "$MEMORY_DIR/local"
 FAKE_GH_UPDATE=yes assert "setup succeeds" run_setup
 check_shared_skills resync
-for name in deslop unslop; do
+for name in deslop unslop grill-with-docs; do
   assert "setup updates $name on rerun" grep -Fxq updated "$DOTFILES/agent-shared/skills/$name/SKILL.md"
 done
 assert "setup keeps private Git settings" test "$(home_git --get example.private)" = local

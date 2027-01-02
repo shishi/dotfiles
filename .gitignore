@@ -69,6 +69,7 @@ __pycache__/
 
 # BEGIN managed external skills
 /agent-shared/skills/deslop
+/agent-shared/skills/grill-with-docs
 /agent-shared/skills/grilling
 /agent-shared/skills/unslop
 # END managed external skills

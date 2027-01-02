@@ -29,7 +29,7 @@ Claude Code と Codex の設定・skill・hook をこの repo で管理する。
 | precedent-research | 自作 | agent-shared/skills/precedent-research |
 | relational-data-modeling | 自作 | agent-shared/skills/relational-data-modeling |
 | review-gate | 自作 | agent-shared/skills/review-gate |
-| grilling | mattpocock/skills の grill-me・grill-with-docs を取り込んで自作化 | agent-shared/skills/grilling |
+| grilling | mattpocock/skills の質問手順をもとに自作化 | agent-shared/skills/grilling |
 | domain-modeling | mattpocock/skills の同名 skill を fork | agent-shared/skills/domain-modeling |
 | brainstorming | obra/superpowers (managed-skills で自動取得) | 編集しない (fork で移す) |
 | secrets-scan | 自作 | agent-shared/skills/secrets-scan |
