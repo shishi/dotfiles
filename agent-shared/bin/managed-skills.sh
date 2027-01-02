@@ -139,6 +139,7 @@ skill_name_from_selector() {
 }
 
 refresh_gitignore() {
+  local LC_ALL=C
   local ignore_path="$REPO_ROOT/.gitignore" tmp name root marker
   [ -e "$ignore_path" ] || : >"$ignore_path"
   tmp="$(mktemp "$REPO_ROOT/.managed-skills-gitignore.XXXXXX")" || return 1

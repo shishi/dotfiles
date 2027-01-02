@@ -604,6 +604,8 @@ assert "development containers can install without personal memory" run_setup "$
 check_shared_skills() {
   local phase=$1 name source root manifest
   manifest="$agy_config/$(jq -ej '.entries[0].path' "$agy_config/skills.json")"
+  sed -n '/^# BEGIN managed external skills$/,/^# END managed external skills$/{ /^\//p; }' "$DOTFILES/.gitignore" >"$TMP/managed-rules" || exit 1
+  assert "$phase writes managed ignore rules in byte order" env LC_ALL=C sort -c "$TMP/managed-rules"
   for name in deslop unslop grill-with-docs; do
     source="$DOTFILES/agent-shared/skills/$name"
     assert "$phase manages $name in the shared pool" test -f "$source/.dotfiles-managed-skill"
