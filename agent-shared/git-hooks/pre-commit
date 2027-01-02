@@ -95,7 +95,8 @@ setup_changes() {
     agent-shared/bin/memory-sqlite 'agent-shared/bin/memory_*.py' agent-shared/hooks/lib/personal_memory.py \
     tests/setup-home-links.sh tests/setup-emacs-clone.sh tests/setup-ssh-fixture.sh tests/install-memory-collector.sh
 }
-if setup_changes || hook_changes || staged agent-shared/skills claude/skills codex/skills docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
+skill_dirs=(agent-shared/skills standalone/skills claude/skills codex/skills)
+if setup_changes || hook_changes || staged "${skill_dirs[@]}" docs claude/agents codex/agents codex/hooks.json agent-shared/policy agent-shared/bin/apply-action-policy claude/settings.json codex/config.toml; then
   snapshot=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-pre-commit.XXXXXX")
   trap 'rm -rf "$snapshot"' EXIT
   git checkout-index -a --prefix="$snapshot/"
@@ -121,7 +122,7 @@ if setup_changes || hook_changes || staged agent-shared/skills claude/skills cod
     fail 'the staged reviewer agent or action rule changes need Python 3.11 or later (tomllib) to be checked.'
   }
   # skill は docs/ の見出しにもリンクするので、docs だけの変更でもリンクを確かめる。
-  if staged agent-shared/skills claude/skills codex/skills docs claude/agents; then
+  if staged "${skill_dirs[@]}" docs claude/agents; then
     check "$python" "$snapshot/tests/skill-lint.py" "$snapshot" ||
       fail 'the staged skills have a broken link, heading, or frontmatter (see above).'
   fi
@@ -149,7 +150,7 @@ fi
 refresh="$(git rev-parse --git-common-dir)/dotfiles-hooks/refresh-skill-sources"
 if [ -x "$refresh" ] && {
   ! git diff --cached --quiet -- ':(glob)*/skills/*.skill-source' agent-shared/bin/skill-sources.py ||
-  ! git diff --cached --quiet --diff-filter=ADRT -- agent-shared/skills claude/skills codex/skills
+  ! git diff --cached --quiet --diff-filter=ADRT -- "${skill_dirs[@]}"
 }; then
   "$refresh"
 fi

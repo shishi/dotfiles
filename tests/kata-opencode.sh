@@ -122,12 +122,17 @@ if command -v opencode >/dev/null; then
       exit 1
     fi
   done
+  for name in deslop unslop; do
+    shared="$repo/agent-shared/skills/$name/SKILL.md"
+    if [ -f "$shared" ]; then
+      path=$(jq -er --arg id "$name" '[.data[] | select(.id == $id)] | select(length == 1) | .[0].path' <<<"$skills")
+      test "$path" -ef "$shared"
+      test ! "$path" -ef "$dist/skills/$name/SKILL.md"
+    fi
+  done
   for file in "$dist"/skills/*/SKILL.md; do
     retired="$(basename "$(dirname "$file")")"
-    if [ "$retired" = unslop ]; then
-      path=$(jq -er '[.data[] | select(.id == "unslop")] | select(length == 1) | .[0].path' <<<"$skills")
-      test "$path" -ef "$repo/agent-shared/skills/unslop/SKILL.md"
-      test ! "$path" -ef "$file"
+    if [ "$retired" = unslop ] && [ -f "$repo/agent-shared/skills/unslop/SKILL.md" ]; then
       continue
     fi
     if jq -e --arg name "$retired" '.data | any(.name == $name)' <<<"$commands" >/dev/null ||

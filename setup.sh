@@ -550,6 +550,18 @@ ensure_skills_home() {
   link_agent_path "$shared" "$home_skills" -d
 }
 
+archive_legacy_unslop() {
+  local old="$1" tracked special
+  [ -d "$old" ] && [ ! -L "$old" ] || return 0
+  [ ! -L "$DOTDIR/agent-shared" ] && [ ! -L "$DOTDIR/agent-shared/skills" ] || return 0
+  [ ! -e "$old/SKILL.md" ] && [ ! -L "$old/SKILL.md" ] || return 0
+  [ ! -e "$old/.dotfiles-managed-skill" ] && [ ! -L "$old/.dotfiles-managed-skill" ] || return 0
+  tracked=$(git -C "$DOTDIR" ls-files -- agent-shared/skills/unslop) || return 1
+  special=$(find "$old" \( -name .git -o \! -type d \! -type f \) -print) || return 1
+  [ -z "$tracked$special" ] || return 0
+  backup_path "$old" "$HOME/.agent-shared/unslop.back" >/dev/null
+}
+
 archive_duplicate_skills() {
   local manifest="$DOTDIR/agent-shared/managed-skills.tsv" name targets host shared old tracked special link backup
   [ -f "$manifest" ] && dotdir_is_git || return 0
@@ -557,6 +569,9 @@ archive_duplicate_skills() {
     [ "$targets" = "claude,codex" ] || continue
     case "$name" in '' | *[!a-z0-9-]* | -*) continue ;; esac
     shared="$DOTDIR/agent-shared/skills/$name"
+    if [ "$name" = unslop ]; then
+      archive_legacy_unslop "$shared" || return 1
+    fi
     [ -f "$shared/.dotfiles-managed-skill" ] && [ -f "$shared/SKILL.md" ] || continue
     [ "$HOME/.claude/skills/$name" -ef "$shared" ] && [ "$HOME/.codex/skills/$name" -ef "$shared" ] || continue
     [ "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/$name" -ef "$shared" ] || continue

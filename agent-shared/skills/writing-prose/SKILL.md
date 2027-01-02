@@ -24,7 +24,7 @@ description: 人が読む文面を作る・直すときは、短い一文やチ�
 
 ## 併用する skill
 
-この skill はどの手順でも適用し、実装変更に付随して README・docs 等を作成・更新するときも書き始める前に開きます。自然文の検証後は [unslop](../unslop/SKILL.md) も使い、主言語の規約・公開境界・置き場は writing-prose を優先します。読者と依頼から主言語を決め、書き始める前に該当する skill をすべて開きます。README・skill・コメント・commit 本文を含め、草稿ができたらレビュー・commit・投稿前に「推敲」を適用します。
+この skill はどの手順でも適用し、実装変更に付随して README・docs 等を作成・更新するときも書き始める前に開きます。自然文の検証後は `unslop`（`~/.agent-shared/skills/unslop/SKILL.md`）も使い、主言語の規約・公開境界・置き場は writing-prose を優先します。読者と依頼から主言語を決め、書き始める前に該当する skill をすべて開きます。README・skill・コメント・commit 本文を含め、草稿ができたらレビュー・commit・投稿前に「推敲」を適用します。
 
 | 書くもの | 併用する skill |
 |---|---|

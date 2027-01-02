@@ -19,7 +19,10 @@ cd "$upstream"
 mkdir -p agent-shared/bin agent-shared/git-hooks agent-shared/skills/sample
 cp "$root/agent-shared/bin/"{check-dotfiles-portability.py,install-dotfiles-hooks.sh,skill-sources.py} agent-shared/bin/
 cp "$root/agent-shared/git-hooks/"* agent-shared/git-hooks/
-echo '# Sample' > agent-shared/skills/sample/SKILL.md
+mkdir -p tests standalone/skills
+cp "$root/tests/skill-lint.py" tests/
+printf '%s\n' '---' 'name: sample' 'description: Sample' '---' > agent-shared/skills/sample/SKILL.md
+printf './\tIndependent\thttps://example.org/standalone\n' > standalone/skills/independent.skill-source
 source_file=agent-shared/skills/sample.skill-source
 printf './\tOriginal\thttps://example.org/one\n' > "$source_file"
 git add .
@@ -130,4 +133,18 @@ git checkout -q "$after"
 grep -Fq $'sample/\tUpdated\thttps://example.org/two\tshared' "$cache"
 test ! -e worktree-generator-ran
 test ! -e worktree-runner-ran
+git checkout -q --detach "$before"
+skill=standalone/skills/independent/SKILL.md
+mkdir -p "${skill%/*}"
+echo '# Invalid' > "$skill"
+git add "$skill"
+if bash "$tmp/empty legacy hooks/pre-commit" > "$tmp/lint.log" 2>&1; then
+  echo 'pre-commit accepted a standalone skill without frontmatter' >&2
+  exit 1
+fi
+grep -Fq "$skill: frontmatter is missing" "$tmp/lint.log"
+printf '%s\n' '---' 'name: independent' 'description: Independent' '---' > "$skill"
+git add "$skill"
+bash "$tmp/empty legacy hooks/pre-commit"
+grep -Fq $'independent/\tIndependent\thttps://example.org/standalone\tshared' "$cache"
 echo 'ok: setup, checkout, pull, linked worktrees, installed generator, existing and shared hooks'

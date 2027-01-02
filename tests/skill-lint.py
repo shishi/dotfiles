@@ -94,7 +94,7 @@ def frontmatter(path):
 
 
 errors = []
-files = tracked("agent-shared/skills", "claude/skills", "codex/skills")
+files = tracked("agent-shared/skills", "standalone/skills", "claude/skills", "codex/skills")
 for path in files:
     rel = path.relative_to(ROOT).as_posix()
     if path.name == "SKILL.md":

@@ -110,7 +110,6 @@ for skill in agent-delegation review-gate; do
   cp "$REPO/agent-shared/skills/$skill/SKILL.md" "$DOTFILES/agent-shared/skills/$skill/" || exit 1
 done
 cp -R "$REPO/agent-shared/skills/kata" "$DOTFILES/agent-shared/skills/" || exit 1
-cp -R "$REPO/agent-shared/skills/unslop" "$DOTFILES/agent-shared/skills/" || exit 1
 cp "$REPO/agent-shared/bin/kata-record.py" "$DOTFILES/agent-shared/bin/" || exit 1
 instruction_paths=(codex/AGENTS.md claude/CLAUDE.md opencode/AGENTS.md)
 reviewer_paths=(antigravity/plugins/dotfiles-reviewers/agents/{correctness-reviewer,spec-scope-reviewer}.md)
@@ -234,22 +233,29 @@ case "${1:-} ${2:-}" in
   "skill --help") exit 0 ;;
   "skill install")
     name="${4%@*}"
+    repo=$3
     case "$name" in */SKILL.md) name="$(basename "$(dirname "$name")")" ;; *) name="$(basename "$name")" ;; esac
     dest=""
     while [ $# -gt 0 ]; do [ "$1" = --dir ] && dest=$2; shift; done
+    if [ "$repo" = shishi/dotfiles ] && [ "$name" = unslop ]; then
+      exec cp -R "$FAKE_GH_UNSLOP" "$dest/$name"
+    fi
     mkdir -p "$dest/$name"
     printf -- '---\nname: %s\ndescription: synced\n---\n' "$name" >"$dest/$name/SKILL.md"
     exit 0 ;;
   "skill update")
     name=$3; dest=""
     while [ $# -gt 0 ]; do [ "$1" = --dir ] && dest=$2; shift; done
-    printf 'updated\n' >>"$dest/$name/SKILL.md"
+    if [ "${FAKE_GH_UPDATE:-}" = yes ]; then
+      printf 'updated\n' >>"$dest/$name/SKILL.md"
+    fi
     exit 0 ;;
 esac
 exit 1
 EOF
 chmod +x "$TMP/bin/gh"
 export FAKE_GH_CALLS="$TMP/gh-calls"
+export FAKE_GH_UNSLOP="$REPO/standalone/skills/unslop"
 
 mkdir -p "$DOTFILES/wezterm" "$DOTFILES/ghostty" "$TMP/emacs"
 git -C "$TMP/emacs" init -q || exit 1
@@ -273,13 +279,11 @@ esac
 printf '{"old": true}\n' >"$app_home/keys.json"
 printf '{"font_size":19,"local":true}\n' >"$app_home/settings.json"
 # 移行前の配備先に残る生成・管理 skill は、リンク切替前にプールへ引き継がれる。
-mkdir -p "$DOTFILES/claude/skills/herdr-core" "$DOTFILES/claude/skills/deslop" \
+mkdir -p "$DOTFILES/claude/skills/herdr-core" \
   "$DOTFILES/claude/skills/custom-managed" "$DOTFILES/claude/skills/single-only" \
   "$TMP/external-terminal-browser" "$TMP/external-codexonly-managed" "$TMP/old-codex-skills" \
   "$HOME_DIR/.agent-shared/skills/agentonly-managed"
 printf 'custom herdr core\n' >"$DOTFILES/claude/skills/herdr-core/SKILL.md"
-printf 'managed deslop\n' >"$DOTFILES/claude/skills/deslop/SKILL.md"
-: >"$DOTFILES/claude/skills/deslop/.dotfiles-managed-skill"
 printf 'custom managed\n' >"$DOTFILES/claude/skills/custom-managed/SKILL.md"
 : >"$DOTFILES/claude/skills/custom-managed/.dotfiles-managed-skill"
 printf 'single only\n' >"$DOTFILES/claude/skills/single-only/SKILL.md"
@@ -586,8 +590,41 @@ for interpreter in python3 python; do
   chmod +x "$TMP/bin/$interpreter"
 done
 reject_setup() { ! run_setup "$@" && ! grep -q 'please reload shell' "$TMP/setup.log"; }
+unslop="$DOTFILES/agent-shared/skills/unslop"
+mkdir -p "$unslop"
+printf 'personal note\n' >"$unslop/../notes.md"
+ln -s ../notes.md "$unslop/notes.md" || exit 1
 assert "setup reports missing Python" reject_setup
+assert "setup leaves personal links in place" test "$unslop/notes.md" -ef "$unslop/../notes.md"
+unlink "$unslop/notes.md" || exit 1
+mv "$unslop/../notes.md" "$unslop/notes.md" || exit 1
+mkdir "$TMP/prior-backup" || exit 1
+ln -s "$TMP/prior-backup" "$HOME_DIR/.agent-shared/unslop.back" || exit 1
 assert "development containers can install without personal memory" run_setup "$MEMORY_DIR" true
+check_shared_skills() {
+  local phase=$1 name source root manifest
+  manifest="$agy_config/$(jq -ej '.entries[0].path' "$agy_config/skills.json")"
+  for name in deslop unslop; do
+    source="$DOTFILES/agent-shared/skills/$name"
+    assert "$phase manages $name in the shared pool" test -f "$source/.dotfiles-managed-skill"
+    assert "$phase exposes $name from sync" grep -Fxq "name: $name" "$source/SKILL.md"
+    assert "$phase $name allows automatic invocation" awk '
+      NR == 1 && $0 != "---" { exit 1 }
+      NR > 1 && $0 == "---" { closed = 1; exit }
+      tolower($0) ~ /disable-model-invocation["\047]?[[:space:]]*:[[:space:]]*true/ { exit 1 }
+      END { if (!closed) exit 1 }
+    ' "$source/SKILL.md"
+    for root in "$HOME_DIR/.claude/skills" "$HOME_DIR/.codex/skills" "$HOME_DIR/.agents/skills" "$manifest"; do
+      assert "$phase shares $name with $root" test "$root/$name/SKILL.md" -ef "$source/SKILL.md"
+    done
+  done
+  assert "$phase includes the unslop license" cmp "$REPO/standalone/skills/unslop/LICENSE" "$unslop/LICENSE"
+  assert "$phase preserves files left by the old unslop" grep -Fxq 'personal note' "$HOME_DIR/.agent-shared/unslop.back.1/notes.md"
+}
+check_shared_skills install
+assert "setup fetches standalone deslop" grep -Fq 'skill install cursor/plugins cursor-team-kit/skills/deslop/SKILL.md --dir ' "$FAKE_GH_CALLS"
+assert "setup fetches standalone unslop" grep -Fq 'skill install shishi/dotfiles standalone/skills/unslop/SKILL.md --dir ' "$FAKE_GH_CALLS"
+assert "setup installs the standalone unslop instructions" cmp "$REPO/standalone/skills/unslop/SKILL.md" "$unslop/SKILL.md"
 home_git example.private local || exit 1
 assert "global Git writes stay outside dotfiles" test -z "$(git config --file "$git_source" --get example.private)"
 assert "container setup skips migration" test ! -e "$HOME_DIR/.local/state/agent-memory/personal.active"
@@ -612,7 +649,11 @@ assert "unsaved file survives" grep -qx edit "$MEMORY_DIR/local"
 assert "failed adoption retains links" resolves_to "$HOME_DIR/.agent-shared/memory" "$MEMORY_DIR"
 assert "failure does not activate" test ! -e "$state/personal.active"
 rm "$MEMORY_DIR/local"
-assert "setup succeeds" run_setup
+FAKE_GH_UPDATE=yes assert "setup succeeds" run_setup
+check_shared_skills resync
+for name in deslop unslop; do
+  assert "setup updates $name on rerun" grep -Fxq updated "$DOTFILES/agent-shared/skills/$name/SKILL.md"
+done
 assert "setup keeps private Git settings" test "$(home_git --get example.private)" = local
 assert "setup includes shared Git settings once" test "$(home_git --get-all example.shared)" = yes
 since() { HOME="$HOME_DIR" CODEX_HOME="$TMP/other-codex" python3 "$DOTFILES/agent-shared/bin/memory-collector" status | jq -ej 'select(.enabled and .failed==0) | .since'; }
@@ -668,8 +709,8 @@ assert "custom herdr-core copy stays readable from the claude farm" grep -Fxq 'c
 assert "custom herdr-core copy does not enter the pool" bash -c '! grep -Fxq "custom herdr core" "$1" 2>/dev/null' bash "$DOTFILES/agent-shared/skills/herdr-core/SKILL.md"
 assert "custom herdr-app link stays readable from the claude farm" grep -Fxq 'custom herdr app' "$HOME_DIR/.claude/skills/herdr-app/SKILL.md"
 assert "custom codex herdr-core stays readable from the codex farm" grep -Fxq 'custom codex herdr' "$HOME_DIR/.codex/skills/herdr-core/SKILL.md"
-assert "setup migrates previously managed skills into the pool" test -f "$HOME_DIR/.claude/skills/deslop/.dotfiles-managed-skill"
-assert "setup migrates manifest-registered skills of any name into the pool" test -f "$HOME_DIR/.claude/skills/custom-managed/SKILL.md"
+assert "setup migrates previously managed skills into the pool" test -f "$HOME_DIR/.claude/skills/custom-managed/.dotfiles-managed-skill"
+assert "setup migrates manifest-registered skills of any name into the pool" grep -Fxq 'custom managed' "$HOME_DIR/.claude/skills/custom-managed/SKILL.md"
 assert "setup migrates the terminal-browser link into the pool" test -f "$HOME_DIR/.claude/skills/terminal-browser/SKILL.md"
 assert "setup materializes a linked managed skill into the pool" bash -c 'test -d "$1" && test ! -L "$1"' bash "$DOTFILES/agent-shared/skills/codexonly-managed"
 assert "previously codex-only managed skill is readable from the pool" test -f "$HOME_DIR/.codex/skills/codexonly-managed/SKILL.md"
@@ -692,7 +733,6 @@ assert "codex does not receive the claude fork copy" bash -c '! grep -Fxq "fork2
 assert "skill installed by sync on first setup reaches codex" test -f "$HOME_DIR/.codex/skills/freshsync/SKILL.md"
 assert "skill installed by sync on first setup reaches claude" test -f "$HOME_DIR/.claude/skills/freshsync/SKILL.md"
 assert "host farm links pool skills" test -f "$HOME_DIR/.claude/skills/review-gate/SKILL.md"
-assert "skills installed by sync reach Codex on the first setup" test -f "$HOME_DIR/.codex/skills/deslop/SKILL.md"
 assert "setup never installs Codex builtins" test ! -e "$HOME_DIR/.codex/skills/.system"
 assert "original builtins remain with the old directory" grep -qx 'system marker' "$TMP/old-codex-skills/.system/marker.txt"
 assert "no unused Codex backup directory" test ! -e "$HOME_DIR/.codex/skills.back.d"
@@ -736,8 +776,6 @@ done
 assert "collection boundary survives setup" test "$baseline" = "$(since)"
 assert "compatibility link resolves to shared tools" resolves_to "$HOME_DIR/.agents" "$HOME_DIR/.agent-shared"
 assert "setup exposes the shared validation recorder" env HOME="$HOME_DIR" python3 "$HOME_DIR/.agent-shared/bin/kata-record.py" --help
-assert "setup exposes standalone unslop" cmp "$HOME_DIR/.agent-shared/skills/unslop/SKILL.md" "$REPO/agent-shared/skills/unslop/SKILL.md"
-assert "setup exposes standalone deslop" test -f "$HOME_DIR/.agent-shared/skills/deslop/SKILL.md"
 assert "Claude keeps unrelated registrations" jq -e '.plugins == {"other@local":[]}' "$HOME_DIR/.claude/plugins/installed_plugins.json"
 assert "Codex cannot discover cached setup-kata" test ! -e "$HOME_DIR/.codex/plugins/cache/kata-codex"
 assert "Antigravity retires pstack" test ! -e "$agy_config/plugins/pstack"

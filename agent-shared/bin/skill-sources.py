@@ -71,7 +71,7 @@ def read_rows(manifest, name, root):
 
 
 def generate(root):
-    # 共有 skill の実体は agent-shared/skills。各 CLI への配備はホーム側リンクの仕事であり、出典は実体で一度だけ数える。
+    # 複数の CLI に配備する共有 skill の出典は一度だけ数える。
     # 片ホスト限定の fork を収録した旧配置 (claude/skills・codex/skills) の出典も、そのホスト名で載せる。
     deployments = {}
 
@@ -98,6 +98,7 @@ def generate(root):
                 deployments.setdefault(row, set()).add(deployment)
 
     scan(root / "agent-shared" / "skills", "shared")
+    scan(root / "standalone" / "skills", "shared")
     for product in ("claude", "codex"):
         scan(root / product / "skills", product)
     return HEADER + "".join(

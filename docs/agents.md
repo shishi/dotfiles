@@ -178,6 +178,17 @@ checkout・merge ではセットアップ時に Git の管理領域に配置し�
 
 導入・同期・削除・fork の手順は [managed-skills](../agent-shared/skills/managed-skills/SKILL.md) にあります。
 
+### コードの整理と文章の推敲に使うスキル
+
+`setup.sh` は GitHub から `deslop` と `unslop` を個別に取得します。Claude Code・Codex・Antigravity・OpenCode はそれぞれ `agent-shared/skills/` の同じファイルを読みます。製品別の生成や旧プラグインの導入は不要です。
+
+- `deslop` は `cursor/plugins` の `cursor-team-kit/skills/deslop/SKILL.md` を使います。
+- `unslop` は `shishi/dotfiles` の[共通版](../standalone/skills/unslop/SKILL.md)を使います。Claude Code からも自動で呼び出せるように、上流版の `disable-model-invocation: true` を外しています。更新時は配布用の `standalone/skills/unslop/` と[出典](../standalone/skills/unslop.skill-source)を確認し、[ライセンス](../standalone/skills/unslop/LICENSE)を同梱します。
+
+既存環境では GitHub から変更を取得した後、`bash setup.sh` でスキルと Git フックを更新します。旧 `agent-shared/skills/unslop/` に通常の補助ファイルだけが残っていれば、セットアップがフォルダーごと `~/.agent-shared/unslop.back` に退避してから共通版を導入します。退避先が使用中なら末尾に連番を付けます。個人の `SKILL.md` やシンボリックリンク、別の Git リポジトリがある場合は、そのまま残して共通版の導入を見送ります。
+
+以後のスキル更新には `bash ~/.agent-shared/bin/managed-skills.sh sync` を使います。`bash ~/.agent-shared/bin/managed-skills.sh list` で両方が `shared=installed` と表示されることを確認します。
+
 ### Herdr の skill
 
 Herdr Core の端末で作業すると、エージェントは独立して進められる仕事を子端末に割り当て、親から進捗を確認して結果を回収します。作業や成果を画面に表示する依頼には Herdr App を使います。委譲の判断は [agent-delegation](../agent-shared/skills/agent-delegation/SKILL.md)、端末と画面の手順は生成された各 skill にあります。
@@ -258,7 +269,7 @@ Claude Code・Codex・Antigravity・OpenCode は [共有の kata](../agent-share
 
 ### 旧プラグインの一時停止
 
-`setup.sh` は共有の手順書とフックを配備します。旧プラグインの[生成元と配布物](../agent-shared/kata/)は復旧用に残しています。`deslop` は共有プールに単体で同期します。`unslop` は出典とライセンスを添えて[共有フォルダー](../agent-shared/skills/unslop/SKILL.md)に収録しています。検証記録ツールとレビュー担当も旧配布物に依存しません。
+`setup.sh` は共有の手順書とフックを配備します。旧プラグインの[生成元と配布物](../agent-shared/kata/)は復旧用に残しています。検証記録ツールとレビュー担当も旧配布物に依存しません。
 
 - Claude Code と Codex では旧版の kata と pstack の登録と専用の配布元を外します。キャッシュと Claude Code の旧モデル指定ファイルは設定フォルダー内の `.retired-plugins-*` に退避します。旧版の生成時も `profiles.json` の `deployCodexAgents` が `false` なら Codex の役割を配備しません。
 - OpenCode は共有の `/kata` と `/review-gate` を登録します。旧版専用のコマンドと役割は登録しません。
