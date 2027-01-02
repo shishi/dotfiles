@@ -361,13 +361,14 @@ if [ "${1:-}" = --entries ]; then
     # 移行した記憶は、データベースから取り出した本文で比べる。
     memory_sql checkout "$TMP/documents" >/dev/null || exit 1
     python3 - "$TMP" <<'PY'
-import hashlib, os, sys
+import hashlib, os, re, sys
 from pathlib import Path
 root = Path(sys.argv[1])
 for folder, dirs, files in os.walk(root):
     for name in sorted(dirs + files):
         path = Path(folder, name)
         relative = path.relative_to(root).as_posix()
+        relative = re.sub(r"^home/\.codex/\.retired-plugins-[^/]+", "home/.codex/.retired-plugins-<random>", relative)
         # PowerShell が起動しただけで書く自分のキャッシュ
         if f"{relative}/".startswith("home/AppData/Local/Microsoft/"):
             continue
